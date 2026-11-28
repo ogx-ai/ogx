@@ -481,13 +481,15 @@ async def convert_response_text_to_chat_response_format(
 
 async def get_message_type_by_role(role: str) -> type[OpenAIMessageParam] | None:
     """Get the appropriate OpenAI message parameter type for a given role."""
-    role_to_type = {
+    # The explicit value type is required: pydantic models use ModelMetaclass, so the
+    # inferred class-object type does not match the declared return type.
+    role_to_type: dict[str, type[OpenAIMessageParam]] = {
         "user": OpenAIUserMessageParam,
         "system": OpenAISystemMessageParam,
         "assistant": OpenAIAssistantMessageParam,
         "developer": OpenAIDeveloperMessageParam,
     }
-    return role_to_type.get(role)  # type: ignore[return-value]  # Pydantic models use ModelMetaclass
+    return role_to_type.get(role)
 
 
 CITATION_MARKER_REGEX = re.compile(

@@ -81,7 +81,7 @@ def create_api_client_class(protocol: type[Any]) -> type[Any]:
             _, sig = self.routes[method_name]
 
             if sig.return_annotation is None:
-                return_type = None
+                return_type: type[Any] | None = None
             else:
                 return_type = extract_non_async_iterator_type(sig.return_annotation)
                 assert return_type, f"Could not extract return type for {sig.return_annotation}"
@@ -95,7 +95,11 @@ def create_api_client_class(protocol: type[Any]) -> type[Any]:
                 if j is None:
                     return None
                 # print(f"({protocol.__name__}) Returning {j}, type {return_type}")
-                return parse_obj_as(return_type, j)  # type: ignore[arg-type]
+                if return_type is None:
+                    # A missing return annotation means the endpoint is expected to return
+                    # nothing; keep the historical behavior of validating against NoneType.
+                    return parse_obj_as(type(None), j)
+                return parse_obj_as(return_type, j)
 
         async def _call_streaming(self, method_name: str, *args: Any, **kwargs: Any) -> Any:
             webmethod, sig = self.routes[method_name]
