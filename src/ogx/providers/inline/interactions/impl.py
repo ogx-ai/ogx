@@ -383,7 +383,7 @@ class BuiltinInteractionsImpl(Interactions):
             temperature=gen_config.temperature,
             top_p=gen_config.top_p,
             stream=request.stream or False,
-            tools=tools,  # type: ignore[arg-type]
+            tools=tools,
             **(extra_body or {}),
         )
         return params

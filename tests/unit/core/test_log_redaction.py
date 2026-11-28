@@ -21,6 +21,7 @@ import pytest
 import structlog.contextvars
 import structlog.stdlib
 
+import ogx.log
 from ogx.log import _configure_structlog, _reset_logging_state, get_logger
 
 # Keys that must always be redacted in log output.
@@ -214,7 +215,8 @@ class TestSensitiveDataRedactedFromLogOutput:
         catches those injected values.
         """
         _configure_structlog()
-        shared_processors = _configure_structlog._shared_processors  # type: ignore[attr-defined]
+        assert ogx.log._shared_processors is not None
+        shared_processors = ogx.log._shared_processors
 
         formatter = structlog.stdlib.ProcessorFormatter(
             processors=[
