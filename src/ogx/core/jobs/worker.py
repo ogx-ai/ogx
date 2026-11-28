@@ -28,7 +28,7 @@ from multiprocessing.synchronize import Event as EventType
 
 from pydantic import BaseModel, Field
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import RequestProviderDataContext
 from ogx.core.storage.datatypes import SqlStoreReference, StorageBackendConfig
 from ogx.core.storage.sqlstore.sqlstore import get_system_sqlstore, register_sqlstore_backends

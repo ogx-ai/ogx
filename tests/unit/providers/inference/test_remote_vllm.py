@@ -14,15 +14,16 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
+from ogx.core.datatypes import ModelWithOwner
 from ogx.core.routers.inference import InferenceRouter
 from ogx.core.routing_tables.models import ModelsRoutingTable
+from ogx.providers.registry import inference as inference_registry
 from ogx.providers.remote.inference.vllm.config import VLLMInferenceAdapterConfig
 from ogx.providers.remote.inference.vllm.vllm import VLLMInferenceAdapter
 from ogx.testing.api_recorder import APIRecordingMode, api_recording
 from ogx_api import (
     HealthStatus,
-    Model,
     ModelType,
     OpenAIChatCompletion,
     OpenAIChatCompletionRequestWithExtraBody,
@@ -260,11 +261,15 @@ async def test_vllm_completion_extra_body():
     config = VLLMInferenceAdapterConfig(base_url="http://mocked.localhost:12345")
     vllm_adapter = VLLMInferenceAdapter(config=config)
     vllm_adapter.__provider_id__ = "vllm"
+    # Mirror the resolver, which attaches the provider spec at instantiation.
+    vllm_adapter.__provider_spec__ = next(
+        spec for spec in inference_registry.available_providers() if spec.provider_type == "remote::vllm"
+    )
     await vllm_adapter.initialize()
 
     # Create a mock model store
     mock_model_store = AsyncMock()
-    mock_model = Model(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
+    mock_model = ModelWithOwner(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
     mock_model_store.get_model.return_value = mock_model
     mock_model_store.has_model.return_value = True
 
@@ -333,11 +338,15 @@ async def test_vllm_chat_completion_extra_body():
     config = VLLMInferenceAdapterConfig(base_url="http://mocked.localhost:12345")
     vllm_adapter = VLLMInferenceAdapter(config=config)
     vllm_adapter.__provider_id__ = "vllm"
+    # Mirror the resolver, which attaches the provider spec at instantiation.
+    vllm_adapter.__provider_spec__ = next(
+        spec for spec in inference_registry.available_providers() if spec.provider_type == "remote::vllm"
+    )
     await vllm_adapter.initialize()
 
     # Create a mock model store
     mock_model_store = AsyncMock()
-    mock_model = Model(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
+    mock_model = ModelWithOwner(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
     mock_model_store.get_model.return_value = mock_model
     mock_model_store.has_model.return_value = True
 

@@ -17,12 +17,14 @@ from ogx.core.datatypes import (
 from ogx.core.request_headers import PROVIDER_DATA_VAR, NeedsRequestProviderData, get_authenticated_user
 from ogx.core.utils.dynamic import instantiate_class_type
 from ogx.log import get_logger
+from ogx.web_search import WebSearch
 from ogx_api import (
     AnthropicListModelsResponse,
     AnthropicModelInfo,
     GetModelRequest,
     GoogleListModelsResponse,
     GoogleModelInfo,
+    Inference,
     ListModelsResponse,
     Model,
     ModelNotFoundError,
@@ -34,6 +36,7 @@ from ogx_api import (
     TypeSafeListModelsResponse,
     TypeSafeModelInfo,
     UnregisterModelRequest,
+    VectorIO,
 )
 
 from .common import CommonRoutingTableImpl, _is_inference_impl, lookup_model
@@ -236,7 +239,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
 
     async def _get_all_models(self) -> list[Model]:
         """Fetch all models from registry and provider_data, deduplicating by identifier."""
-        registry_models = await self.get_all_with_type("model")
+        registry_models = [m for m in await self.get_all_with_type("model") if isinstance(m, ModelWithOwner)]
         dynamic_models = await self._get_dynamic_models_from_provider_data()
         registry_identifiers = {m.identifier for m in registry_models}
         unique_dynamic_models = [m for m in dynamic_models if m.identifier not in registry_identifiers]
@@ -343,7 +346,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         ]
         return TypeSafeListModelsResponse(models=typesafe_models)
 
-    async def get_model(self, request_or_model_id: GetModelRequest | str) -> Model:
+    async def get_model(self, request_or_model_id: GetModelRequest | str) -> ModelWithOwner:
         # Support both the public Models API (GetModelRequest) and internal ModelStore interface (string)
         if isinstance(request_or_model_id, GetModelRequest):
             model_id = request_or_model_id.model_id
@@ -351,7 +354,11 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             model_id = request_or_model_id
         return await lookup_model(self, model_id)
 
-    async def get_provider_impl(self, model_id: str) -> Any:
+    async def get_provider_impl(
+        self, model_id: str, provider_id: str | None = None
+    ) -> Inference | VectorIO | WebSearch:
+        # provider_id is accepted for signature compatibility with the base table; the models
+        # table always resolves the serving provider through the model registry.
         model = await lookup_model(self, model_id)
         if model.provider_id not in self.impls_by_provider_id:
             raise ValueError(f"Provider {model.provider_id} not found in the routing table")
@@ -443,6 +450,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             source=RegistryEntrySource.via_register_api,
         )
         registered_model = await self.register_object(model)
+        if not isinstance(registered_model, ModelWithOwner):
+            raise ValueError("Failed to register model: provider did not return a model object")
         return registered_model
 
     async def unregister_model(
@@ -468,20 +477,20 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         provider_id: str,
         models: list[Model],
     ) -> None:
-        existing_models = await self.get_all_with_type("model")
+        existing_models = [m for m in await self.get_all_with_type("model") if isinstance(m, ModelWithOwner)]
 
         # we may have an alias for the model registered by the user (or during initialization
         # from config.yaml) that we need to keep track of
         model_ids = {}
-        for model in existing_models:
-            if model.provider_id != provider_id:
+        for existing_model in existing_models:
+            if existing_model.provider_id != provider_id:
                 continue
-            if model.source == RegistryEntrySource.via_register_api:
-                model_ids[model.provider_resource_id] = model.identifier
+            if existing_model.source == RegistryEntrySource.via_register_api:
+                model_ids[existing_model.provider_resource_id] = existing_model.identifier
                 continue
 
-            logger.debug("Unregistering model", model=model.identifier)
-            await self.unregister_object(model)
+            logger.debug("Unregistering model", model=existing_model.identifier)
+            await self.unregister_object(existing_model)
 
         for model in models:
             # Determine what the identifier will be for this provider-listed model

@@ -71,13 +71,14 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
 
     async def list_vector_stores(self) -> list[VectorStoreWithOwner]:
         """List all registered vector stores."""
-        return await self.get_all_with_type(ResourceType.vector_store.value)
+        objects = await self.get_all_with_type(ResourceType.vector_store.value)
+        return [obj for obj in objects if isinstance(obj, VectorStoreWithOwner)]
 
     async def register_vector_store(
         self,
         vector_store_id: str,
         embedding_model: str | None = None,
-        embedding_dimension: int | None = 384,
+        embedding_dimension: int = 384,
         provider_id: str | None = None,
         provider_vector_store_id: str | None = None,
         vector_store_name: str | None = None,
@@ -102,7 +103,7 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
 
         vector_store = VectorStoreWithOwner(
             identifier=vector_store_id,
-            type=ResourceType.vector_store.value,
+            type=ResourceType.vector_store,
             provider_id=provider_id,
             provider_resource_id=provider_vector_store_id,
             embedding_model=embedding_model,

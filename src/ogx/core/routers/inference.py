@@ -49,6 +49,7 @@ from ogx_api import (
     OpenAIChatCompletionResponseMessage,
     OpenAIChatCompletionToolCall,
     OpenAIChatCompletionToolCallFunction,
+    OpenAIChatCompletionWithReasoning,
     OpenAIChoice,
     OpenAIChoiceLogprobs,
     OpenAICompletion,
@@ -150,11 +151,15 @@ class InferenceRouter(Inference):
 
     async def _get_model_provider(self, model_id: str, expected_model_type: ModelType) -> tuple[Inference, str]:
         model = await self.routing_table.get_object_by_identifier("model", model_id)
-        if model:
+        if model is not None and not isinstance(model, ModelWithOwner):
+            raise ModelNotFoundError(model_id)
+        if isinstance(model, ModelWithOwner):
             if model.model_type != expected_model_type:
                 raise ModelTypeError(model_id, model.model_type, expected_model_type)
 
             provider = await self.routing_table.get_provider_impl(model.identifier)
+            if not _is_inference_impl(provider):
+                raise ModelNotFoundError(model_id)
             provider_resource_id = model.provider_resource_id
             if provider_resource_id is None:
                 raise ModelNotFoundError(model_id)
@@ -240,12 +245,18 @@ class InferenceRouter(Inference):
 
         if params.stream:
             response_stream = await provider.openai_completion(params)
+            if not isinstance(response_stream, AsyncIterator):
+                raise ValueError("Failed to stream completion: provider did not return a stream response")
             # Providers respond with their internal model id, so rewrite each
             # chunk to carry the fully qualified model id the client requested
             # (mirrors the non-streaming path below and the chat-streaming path).
             return self._rewrite_completion_stream_model_id(response_stream, request_model_id)
 
         response = await provider.openai_completion(params)
+        if isinstance(response, AsyncIterator):
+            raise ValueError(
+                "Failed to process completion: provider returned a stream response for a non-streaming request"
+            )
         response.model = request_model_id
         return response
 
@@ -293,6 +304,8 @@ class InferenceRouter(Inference):
 
         if params.stream:
             response_stream = await provider.openai_chat_completion(params)
+            if not isinstance(response_stream, AsyncIterator):
+                raise ValueError("Failed to stream chat completion: provider did not return a stream response")
 
             # For streaming, the provider returns AsyncIterator[OpenAIChatCompletionChunk]
             # We need to add metrics to each chunk and store the final completion
@@ -347,7 +360,7 @@ class InferenceRouter(Inference):
     async def openai_chat_completions_with_reasoning(
         self,
         params: OpenAIChatCompletionRequestWithExtraBody,
-    ) -> AsyncIterator[OpenAIChatCompletionChunkWithReasoning]:
+    ) -> OpenAIChatCompletionWithReasoning | AsyncIterator[OpenAIChatCompletionChunkWithReasoning]:
         """Called by the Responses layer when a user requests reasoning.
 
         Routes to the provider's reasoning-aware CC implementation, which
@@ -431,6 +444,10 @@ class InferenceRouter(Inference):
         self, provider: Inference, params: OpenAIChatCompletionRequestWithExtraBody
     ) -> OpenAIChatCompletion:
         response = await provider.openai_chat_completion(params)
+        if isinstance(response, AsyncIterator):
+            raise ValueError(
+                "Failed to process chat completion: provider returned a stream response for a non-streaming request"
+            )
         for choice in response.choices:
             # some providers return an empty list for no tool calls in non-streaming responses
             # but the OpenAI API returns None. So, set tool_calls to None if it's empty

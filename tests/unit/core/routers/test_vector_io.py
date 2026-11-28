@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from ogx.core.datatypes import ModelWithOwner
 from ogx.core.routers.vector_io import VectorIORouter
 from ogx_api import (
     Api,
@@ -35,10 +36,19 @@ async def test_single_provider_auto_selection():
     mock_routing_table.impls_by_provider_id = {"inline::faiss": "mock_provider"}
     mock_routing_table.get_all_with_type = AsyncMock(
         return_value=[
-            Mock(identifier="all-MiniLM-L6-v2", model_type="embedding", metadata={"embedding_dimension": 384})
+            ModelWithOwner(
+                identifier="all-MiniLM-L6-v2",
+                provider_id="test-provider",
+                model_type=ModelType.embedding,
+                metadata={"embedding_dimension": 384},
+            )
         ]
     )
-    mock_routing_table.get_object_by_identifier = AsyncMock(return_value=Mock(model_type=ModelType.embedding))
+    mock_routing_table.get_object_by_identifier = AsyncMock(
+        return_value=ModelWithOwner(
+            identifier="all-MiniLM-L6-v2", provider_id="test-provider", model_type=ModelType.embedding
+        )
+    )
     mock_routing_table.register_vector_store = AsyncMock(
         return_value=Mock(identifier="vs_123", provider_id="inline::faiss", provider_resource_id="vs_123")
     )
@@ -64,10 +74,19 @@ async def test_create_vector_stores_multiple_providers_missing_provider_id_error
     }
     mock_routing_table.get_all_with_type = AsyncMock(
         return_value=[
-            Mock(identifier="all-MiniLM-L6-v2", model_type="embedding", metadata={"embedding_dimension": 384})
+            ModelWithOwner(
+                identifier="all-MiniLM-L6-v2",
+                provider_id="test-provider",
+                model_type=ModelType.embedding,
+                metadata={"embedding_dimension": 384},
+            )
         ]
     )
-    mock_routing_table.get_object_by_identifier = AsyncMock(return_value=Mock(model_type=ModelType.embedding))
+    mock_routing_table.get_object_by_identifier = AsyncMock(
+        return_value=ModelWithOwner(
+            identifier="all-MiniLM-L6-v2", provider_id="test-provider", model_type=ModelType.embedding
+        )
+    )
     router = VectorIORouter(mock_routing_table)
     request = OpenAICreateVectorStoreRequestWithExtraBody.model_validate(
         {"name": "test_store", "embedding_model": "all-MiniLM-L6-v2"}
@@ -144,7 +163,11 @@ async def test_register_vector_store_only_once():
 
     mock_routing_table = _mock_routing_table()
     mock_routing_table.impls_by_provider_id = {"inline::faiss": mock_provider}
-    mock_routing_table.get_object_by_identifier = AsyncMock(return_value=Mock(model_type=ModelType.embedding))
+    mock_routing_table.get_object_by_identifier = AsyncMock(
+        return_value=ModelWithOwner(
+            identifier="nomic-ai/nomic-embed-text-v1.5", provider_id="nomic-ai", model_type=ModelType.embedding
+        )
+    )
     mock_routing_table.register_vector_store = AsyncMock(
         return_value=Mock(identifier="vs_123", provider_id="inline::faiss", provider_resource_id="vs_123")
     )
@@ -181,7 +204,9 @@ async def test_create_vector_store_with_unknown_embedding_model_raises_error():
 async def test_create_vector_store_with_wrong_model_type_raises_error():
     """Test that creating a vector store with a non-embedding model raises ModelTypeError."""
     mock_routing_table = _mock_routing_table(impls_by_provider_id={"provider": "mock"})
-    mock_routing_table.get_object_by_identifier = AsyncMock(return_value=Mock(model_type=ModelType.llm))
+    mock_routing_table.get_object_by_identifier = AsyncMock(
+        return_value=ModelWithOwner(identifier="text-model", provider_id="provider", model_type=ModelType.llm)
+    )
 
     router = VectorIORouter(mock_routing_table)
     request = OpenAICreateVectorStoreRequestWithExtraBody.model_validate(
@@ -194,8 +219,6 @@ async def test_create_vector_store_with_wrong_model_type_raises_error():
 
 async def test_query_rewrite_functionality():
     """Test query rewriting at the router level."""
-    from unittest.mock import MagicMock
-
     from ogx.core.datatypes import QualifiedModel, RewriteQueryParams, VectorStoresConfig
     from ogx_api import VectorStoreSearchResponsePage
 
@@ -208,7 +231,7 @@ async def test_query_rewrite_functionality():
     # Mock inference API for query rewriting
     mock_inference_api = Mock()
     mock_inference_api.openai_chat_completion = AsyncMock(
-        return_value=MagicMock(choices=[MagicMock(message=MagicMock(content="rewritten test query"))])
+        return_value=Mock(choices=[Mock(message=Mock(content="rewritten test query"))])
     )
 
     # Create config with rewrite params
@@ -276,8 +299,6 @@ async def test_query_rewrite_error_when_not_configured():
 
 async def test_query_rewrite_with_custom_prompt():
     """Test query rewriting with custom prompt."""
-    from unittest.mock import MagicMock
-
     from ogx.core.datatypes import QualifiedModel, RewriteQueryParams, VectorStoresConfig
     from ogx_api import VectorStoreSearchResponsePage
 
@@ -288,7 +309,7 @@ async def test_query_rewrite_with_custom_prompt():
 
     mock_inference_api = Mock()
     mock_inference_api.openai_chat_completion = AsyncMock(
-        return_value=MagicMock(choices=[MagicMock(message=MagicMock(content="custom rewrite"))])
+        return_value=Mock(choices=[Mock(message=Mock(content="custom rewrite"))])
     )
 
     vector_stores_config = VectorStoresConfig(
@@ -381,7 +402,11 @@ async def test_create_vector_store_rejects_non_vector_io_provider():
     """The resolved provider impl must actually serve the vector_io API."""
     mock_routing_table = _mock_routing_table()
     mock_routing_table.impls_by_provider_id = {"inline::faiss": "mock_provider"}
-    mock_routing_table.get_object_by_identifier = AsyncMock(return_value=Mock(model_type=ModelType.embedding))
+    mock_routing_table.get_object_by_identifier = AsyncMock(
+        return_value=ModelWithOwner(
+            identifier="test-model", provider_id="test-provider", model_type=ModelType.embedding
+        )
+    )
     mock_routing_table.register_vector_store = AsyncMock(
         return_value=Mock(identifier="vs_123", provider_id="inline::faiss", provider_resource_id="vs_123")
     )

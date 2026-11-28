@@ -824,6 +824,8 @@ class TestInferenceRouterRBACBypass:
         mock_get_user.return_value = admin_user
         mock_routing_table.get_object_by_identifier.return_value = admin_model
         provider_mock = AsyncMock()
+        provider_mock.__provider_spec__ = MagicMock()
+        provider_mock.__provider_spec__.api = Api.inference
         mock_routing_table.get_provider_impl.return_value = provider_mock
 
         provider, resource_id = await router._get_model_provider("admin-model", "llm")
