@@ -15,6 +15,7 @@ from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Body, Query
 
+from ogx_api.datatypes import ProviderSpec
 from ogx_api.vector_stores import VectorStore
 
 from .models import (
@@ -50,6 +51,24 @@ class VectorStoreTable(Protocol):
 @runtime_checkable
 class VectorIO(Protocol):
     """Protocol for vector database operations and OpenAI-compatible vector store management."""
+
+    # Set by the provider resolver when the impl is instantiated by the distribution system
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
+    async def initialize(self) -> None: ...
+
+    async def shutdown(self) -> None: ...
+
+    # Provider-side registration; the VectorStoresRoutingTable calls these on the
+    # provider impl serving a vector store (see register_object_with_provider).
+    async def register_vector_store(self, vector_store: VectorStore) -> None:
+        """Register a vector store with this provider impl."""
+        ...
+
+    async def unregister_vector_store(self, vector_store_id: str) -> None:
+        """Remove a previously registered vector store from this provider impl."""
+        ...
 
     vector_store_table: VectorStoreTable | None = None
 

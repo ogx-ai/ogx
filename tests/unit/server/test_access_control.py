@@ -778,7 +778,10 @@ class TestInferenceRouterRBACBypass:
     def mock_routing_table(self):
         """Create a mock routing table for testing."""
         routing_table = AsyncMock()
-        routing_table.impls_by_provider_id = {"test-provider": AsyncMock()}
+        provider_mock = AsyncMock()
+        provider_mock.__provider_spec__ = MagicMock()
+        provider_mock.__provider_spec__.api = Api.inference
+        routing_table.impls_by_provider_id = {"test-provider": provider_mock}
         routing_table.policy = []
         return routing_table
 

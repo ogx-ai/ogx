@@ -12,6 +12,8 @@ from typing import Annotated
 from fastapi import Body
 
 from ogx.core.datatypes import VectorStoresConfig
+from ogx.core.routing_tables.common import _is_vector_io_impl
+from ogx.core.routing_tables.vector_stores import VectorStoresRoutingTable
 from ogx.log import get_logger
 from ogx.providers.utils.vector_io.filters import parse_filter
 from ogx.telemetry.vector_io_metrics import (
@@ -44,10 +46,11 @@ from ogx_api import (
     OpenAIUpdateVectorStoreFileRequest,
     OpenAIUpdateVectorStoreRequest,
     OpenAIUserMessageParam,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
-    RoutingTable,
     VectorIO,
+    VectorStore,
     VectorStoreChunkingStrategyStatic,
     VectorStoreChunkingStrategyStaticConfig,
     VectorStoreDeleteResponse,
@@ -69,9 +72,14 @@ logger = get_logger(name=__name__, category="core::routers")
 class VectorIORouter(VectorIO):
     """Routes to an provider based on the vector db identifier"""
 
+    # Declared to satisfy the VectorIO protocol; the router is not a provider impl,
+    # so these are never populated (provider impls set them via the resolver).
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
     def __init__(
         self,
-        routing_table: RoutingTable,
+        routing_table: VectorStoresRoutingTable,
         vector_stores_config: VectorStoresConfig | None = None,
         inference_api: Inference | None = None,
     ) -> None:
@@ -86,6 +94,12 @@ class VectorIORouter(VectorIO):
     async def shutdown(self) -> None:
         logger.debug("VectorIORouter.shutdown")
         pass
+
+    async def register_vector_store(self, vector_store: VectorStore) -> None:
+        raise NotImplementedError("VectorIORouter does not register vector stores; use the routing table")
+
+    async def unregister_vector_store(self, vector_store_id: str) -> None:
+        raise NotImplementedError("VectorIORouter does not unregister vector stores; use the routing table")
 
     async def _get_provider_id(self, vector_store_id: str) -> str:
         """Get the provider ID for a vector store for metrics labeling (best-effort).
@@ -179,13 +193,12 @@ class VectorIORouter(VectorIO):
         )
 
         try:
-            result = await self.routing_table.insert_chunks(request)
+            await self.routing_table.insert_chunks(request)
             duration = time.perf_counter() - start_time
             success_attrs = {**metric_attrs, "status": "success"}
             vector_inserts_total.add(1, success_attrs)
             vector_insert_duration.record(duration, metric_attrs)
             vector_chunks_processed_total.add(num_chunks, metric_attrs)
-            return result
         except asyncio.CancelledError:
             duration = time.perf_counter() - start_time
             error_attrs = {**metric_attrs, "status": "error"}
@@ -261,7 +274,7 @@ class VectorIORouter(VectorIO):
         # Extract ogx-specific parameters from extra_body or metadata
         extra = params.model_extra or {}
         metadata = params.metadata or {}
-        embedding_model = extra.get("embedding_model", metadata.get("embedding_model"))
+        embedding_model: str | None = extra.get("embedding_model", metadata.get("embedding_model"))
         embedding_dimension = extra.get("embedding_dimension", metadata.get("embedding_dimension"))
         provider_id = extra.get("provider_id", metadata.get("provider_id"))
 
@@ -329,6 +342,8 @@ class VectorIORouter(VectorIO):
             vector_store_name=params.name,
         )
         provider = await self.routing_table.get_provider_impl(registered_vector_store.identifier)
+        if not _is_vector_io_impl(provider):
+            raise ValueError("Failed to resolve vector_io provider for registered vector store")
 
         # Build extra fields to pass to provider with registered values
         extra_fields: dict[str, str | int | None] = {
@@ -373,6 +388,7 @@ class VectorIORouter(VectorIO):
         logger.debug("VectorIORouter.openai_list_vector_stores", limit=limit)
         # Route to default provider for now - could aggregate from all providers in the future
         # call retrieve on each vector dbs to get list of vector stores
+        limit = 20 if limit is None else limit
         vector_stores = await self.routing_table.get_all_with_type("vector_store")
 
         async def _retrieve_safe(identifier: str) -> VectorStoreObject | None:
