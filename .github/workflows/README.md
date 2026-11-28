@@ -28,6 +28,7 @@ OGX uses GitHub Actions for Continuous Integration (CI). Below is a table detail
 | Pre-commit | [pre-commit.yml](pre-commit.yml) | Run pre-commit checks |
 | Prepare release | [prepare-release.yml](prepare-release.yml) | Prepare release |
 | Test OGX Build | [providers-build.yml](providers-build.yml) | Test ogx build and list-deps |
+| PyPI Index Audit | [pypi-index-audit.yml](pypi-index-audit.yml) | PyPI Index Audit |
 | Build, test, and publish packages | [pypi.yml](pypi.yml) | Build, test, and publish packages |
 | Quickstart Smoke Test | [quickstart-tests.yml](quickstart-tests.yml) | Run the docs quickstart against a fresh ogx install |
 | Integration Tests (Record) | [record-integration-tests.yml](record-integration-tests.yml) | Auto-record missing test recordings for PR |

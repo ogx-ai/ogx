@@ -35,6 +35,7 @@ scripts/
    openai_coverage.py           # OpenAI API coverage analysis
    systemone_coverage.py        # TypeSafe SystemOne API conformance analysis
    provider_compat_matrix.py    # Provider compatibility matrix
+  pypi_index_audit.py          # Audit live PyPI index pages for stale/truncated listings (CI canary)
   responses_test_coverage.py   # Responses API test coverage
 ```
 

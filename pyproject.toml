@@ -356,6 +356,7 @@ convention = "google"
     "F403",
 ] # Using import * is acceptable (or at least tolerated) in an __init__.py of a package API
 # Security rule suppressions for known false positives
+"scripts/pypi_index_audit.py" = ["S310"] # Fixed https://pypi.org URLs only; http_get rejects anything else
 "src/ogx/core/datatypes.py" = ["S105"] # Enum values like OAUTH2_TOKEN are not hardcoded secrets
 "src/ogx/distributions/**/*.py" = ["S106"] # Env var template defaults (e.g. ${env.PGVECTOR_PASSWORD:=})
 "src/ogx/providers/remote/vector_io/neo4j/config.py" = ["S107"] # Env var template defaults in sample_run_config

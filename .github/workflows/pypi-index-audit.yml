@@ -1,0 +1,65 @@
+name: PyPI Index Audit
+
+# Canary for the transient PyPI index poisoning observed on 2026-11-27/28,
+# when stale/truncated version listings were served to some GitHub runners and
+# unconstrained re-resolution silently installed a 2015-era package cluster
+# (boto3 0.0.3 / botocore 0.76.0 / ... / bcdoc 0.12.2), breaking CI.
+#
+# The audit job checks the live index from a runner vantage point against
+# uv.lock and preserves the raw responses as an artifact. The dry-run step
+# (pull requests and manual runs only) resolves the anchor set against the
+# live index constrained to the lock -- the same failure mode as the CI
+# provider-deps install step, without the 30-minute test suite.
+#
+# Schedule runs are the continuous canary: a poisoned window turns the canary
+# red within one interval, and the following interval re-checks automatically.
+
+on:
+  pull_request:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit live PyPI index
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1e862dfacbd1d6d858c55d9b792c756523627244 # v7.1.4
+        with:
+          python-version: "3.13"
+
+      - name: Audit live PyPI index against uv.lock
+        run: uv run --no-project python scripts/pypi_index_audit.py
+
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pypi-index-audit
+          path: pypi-audit-artifacts/
+
+      # Prove that the anchor set is still resolvable at locked versions from
+      # the live index. A poisoned listing makes this unsatisfiable and fails
+      # loudly in seconds, the same way the real install step would.
+      - name: Dry-run anchor resolution against the live index
+        if: github.event_name != 'schedule'
+        run: |
+          set -euo pipefail
+          uv venv /tmp/probe-venv --python 3.13
+          uv export --no-hashes -o /tmp/uv-export.txt
+          grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*==' /tmp/uv-export.txt > /tmp/constraints.txt
+          uv pip install --python /tmp/probe-venv --dry-run --constraint /tmp/constraints.txt \
+            boto3 botocore six jmespath python-dateutil elasticsearch google-genai websockets pydantic httpx
