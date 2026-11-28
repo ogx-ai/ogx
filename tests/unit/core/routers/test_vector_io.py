@@ -10,6 +10,7 @@ import pytest
 
 from ogx.core.routers.vector_io import VectorIORouter
 from ogx_api import (
+    Api,
     ModelNotFoundError,
     ModelType,
     ModelTypeError,
@@ -41,9 +42,10 @@ async def test_single_provider_auto_selection():
     mock_routing_table.register_vector_store = AsyncMock(
         return_value=Mock(identifier="vs_123", provider_id="inline::faiss", provider_resource_id="vs_123")
     )
-    mock_routing_table.get_provider_impl = AsyncMock(
-        return_value=Mock(openai_create_vector_store=AsyncMock(return_value=Mock(id="vs_123")))
-    )
+    mock_provider = Mock(openai_create_vector_store=AsyncMock(return_value=Mock(id="vs_123")))
+    mock_provider.__provider_spec__ = Mock()
+    mock_provider.__provider_spec__.api = Api.vector_io
+    mock_routing_table.get_provider_impl = AsyncMock(return_value=mock_provider)
     router = VectorIORouter(mock_routing_table)
     request = OpenAICreateVectorStoreRequestWithExtraBody.model_validate(
         {"name": "test_store", "embedding_model": "all-MiniLM-L6-v2"}
@@ -135,6 +137,8 @@ async def test_update_vector_store_same_provider_id_succeeds():
 
 async def test_register_vector_store_only_once():
     mock_provider = Mock()
+    mock_provider.__provider_spec__ = Mock()
+    mock_provider.__provider_spec__.api = Api.vector_io
     mock_provider.register_vector_store = AsyncMock()
     mock_provider.openai_create_vector_store = AsyncMock(return_value=Mock(id="vs_123"))
 
@@ -371,3 +375,47 @@ async def test_list_vector_stores_before_cursor_returns_previous_page():
     assert previous_page.first_id == "vs_3"
     assert previous_page.last_id == "vs_4"
     assert previous_page.has_more is True
+
+
+async def test_create_vector_store_rejects_non_vector_io_provider():
+    """The resolved provider impl must actually serve the vector_io API."""
+    mock_routing_table = _mock_routing_table()
+    mock_routing_table.impls_by_provider_id = {"inline::faiss": "mock_provider"}
+    mock_routing_table.get_object_by_identifier = AsyncMock(return_value=Mock(model_type=ModelType.embedding))
+    mock_routing_table.register_vector_store = AsyncMock(
+        return_value=Mock(identifier="vs_123", provider_id="inline::faiss", provider_resource_id="vs_123")
+    )
+    wrong_provider = Mock()
+    wrong_provider.__provider_spec__ = Mock(api=Api.inference)
+    mock_routing_table.get_provider_impl = AsyncMock(return_value=wrong_provider)
+
+    router = VectorIORouter(mock_routing_table)
+    request = OpenAICreateVectorStoreRequestWithExtraBody.model_validate(
+        {"name": "test_store", "embedding_model": "test-model", "embedding_dimension": 768}
+    )
+    with pytest.raises(ValueError, match="Failed to resolve vector_io provider"):
+        await router.openai_create_vector_store(request)
+
+
+async def test_list_vector_stores_limit_none_uses_default():
+    """An explicit limit=None falls back to the default page size (20) instead of failing."""
+    stores = {
+        f"vs_{i}": VectorStoreObject(
+            id=f"vs_{i}",
+            created_at=i,
+            name=f"store {i}",
+            usage_bytes=0,
+            status="completed",
+            file_counts=VectorStoreFileCounts(completed=0, cancelled=0, failed=0, in_progress=0, total=0),
+        )
+        for i in range(1, 26)
+    }
+    mock_routing_table = _mock_routing_table()
+    mock_routing_table.get_all_with_type = AsyncMock(return_value=[Mock(identifier=store_id) for store_id in stores])
+    mock_routing_table.openai_retrieve_vector_store = AsyncMock(side_effect=lambda store_id: stores[store_id])
+    router = VectorIORouter(mock_routing_table)
+
+    result = await router.openai_list_vector_stores(limit=None, order="asc")
+
+    assert len(result.data) == 20
+    assert result.has_more is True

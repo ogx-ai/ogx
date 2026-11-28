@@ -15,8 +15,11 @@ from openai.types.chat import ChatCompletionToolParam as OpenAIChatCompletionToo
 from pydantic import TypeAdapter
 
 from ogx.core.access_control.access_control import is_action_allowed
+from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import ModelWithOwner
 from ogx.core.request_headers import PROVIDER_DATA_VAR, get_authenticated_user
+from ogx.core.routing_tables.common import _is_inference_impl
+from ogx.core.routing_tables.models import ModelsRoutingTable
 from ogx.log import get_logger
 from ogx.providers.utils.inference.inference_store import InferenceStore
 from ogx.telemetry.inference_metrics import (
@@ -41,6 +44,7 @@ from ogx_api import (
     OpenAIChatCompletion,
     OpenAIChatCompletionChunk,
     OpenAIChatCompletionChunkWithReasoning,
+    OpenAIChatCompletionCustomToolCall,
     OpenAIChatCompletionRequestWithExtraBody,
     OpenAIChatCompletionResponseMessage,
     OpenAIChatCompletionToolCall,
@@ -58,7 +62,6 @@ from ogx_api import (
     Order,
     RegisterModelRequest,
     RerankResponse,
-    RoutingTable,
 )
 from ogx_api.inference.models import RerankRequest
 from ogx_api.inference.systemone import SystemOneRequest, SystemOneResponse
@@ -109,7 +112,7 @@ class InferenceRouter(Inference):
 
     def __init__(
         self,
-        routing_table: RoutingTable,
+        routing_table: ModelsRoutingTable,
         store: InferenceStore | None = None,
     ) -> None:
         logger.debug("Initializing InferenceRouter")
@@ -127,7 +130,7 @@ class InferenceRouter(Inference):
             except Exception as e:
                 logger.warning("Error during InferenceStore shutdown", error=str(e))
 
-    async def register_model(
+    async def register_model_via_table(
         self,
         model_id: str,
         provider_model_id: str | None = None,
@@ -135,6 +138,7 @@ class InferenceRouter(Inference):
         metadata: dict[str, Any] | None = None,
         model_type: ModelType | None = None,
     ) -> None:
+        """Register a model through the models routing table (not a provider method)."""
         request = RegisterModelRequest(
             model_id=model_id,
             provider_model_id=provider_model_id,
@@ -144,7 +148,7 @@ class InferenceRouter(Inference):
         )
         await self.routing_table.register_model(request)
 
-    async def _get_model_provider(self, model_id: str, expected_model_type: str) -> tuple[Inference, str]:
+    async def _get_model_provider(self, model_id: str, expected_model_type: ModelType) -> tuple[Inference, str]:
         model = await self.routing_table.get_object_by_identifier("model", model_id)
         if model:
             if model.model_type != expected_model_type:
@@ -152,6 +156,8 @@ class InferenceRouter(Inference):
 
             provider = await self.routing_table.get_provider_impl(model.identifier)
             provider_resource_id = model.provider_resource_id
+            if provider_resource_id is None:
+                raise ModelNotFoundError(model_id)
         else:
             # Handles cases where clients use the provider format directly
             provider, provider_resource_id = await self._get_provider_by_fallback(model_id, expected_model_type)
@@ -159,7 +165,7 @@ class InferenceRouter(Inference):
         _normalize_provider_data_key(provider)
         return provider, provider_resource_id
 
-    async def _get_provider_by_fallback(self, model_id: str, expected_model_type: str) -> tuple[Inference, str]:
+    async def _get_provider_by_fallback(self, model_id: str, expected_model_type: ModelType) -> tuple[Inference, str]:
         """
         Handle fallback case where model_id is in provider_id/provider_resource_id format.
         """
@@ -185,10 +191,13 @@ class InferenceRouter(Inference):
 
         # Perform RBAC check
         user = get_authenticated_user()
-        if not is_action_allowed(self.routing_table.policy, "read", temp_model, user):
+        if not is_action_allowed(self.routing_table.policy, Action.READ, temp_model, user):
             raise ModelNotFoundError(model_id)
 
-        return self.routing_table.impls_by_provider_id[provider_id], provider_resource_id
+        provider = self.routing_table.impls_by_provider_id[provider_id]
+        if not _is_inference_impl(provider):
+            raise ModelNotFoundError(model_id)
+        return provider, provider_resource_id
 
     async def rerank(
         self,
@@ -597,7 +606,7 @@ class InferenceRouter(Inference):
                 assembled_choices: list[OpenAIChoice] = []
                 for choice_idx, choice_data in choices_data.items():
                     content_str = "".join(choice_data["content_parts"])
-                    assembled_tool_calls: list[OpenAIChatCompletionToolCall] = []
+                    assembled_tool_calls: list[OpenAIChatCompletionToolCall | OpenAIChatCompletionCustomToolCall] = []
                     if choice_data["tool_calls_builder"]:
                         for tc_build_data in choice_data["tool_calls_builder"].values():
                             if tc_build_data["id"]:

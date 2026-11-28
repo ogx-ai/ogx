@@ -17,13 +17,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from ogx.core.routing_tables.models import ModelsRoutingTable
-from ogx_api import Model, ModelType
+from ogx_api import Api, Model, ModelType
 
 
 @pytest.fixture
 def mock_provider():
     """Create a mock provider with list_models capability."""
     provider = AsyncMock()
+    provider.__provider_spec__ = MagicMock()
+    provider.__provider_spec__.api = Api.inference
     return provider
 
 

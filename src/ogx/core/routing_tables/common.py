@@ -4,12 +4,13 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-from typing import Any
+from typing import TypeIs
 
 from ogx.core.access_control.access_control import AccessDeniedError, is_action_allowed
 from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import (
     AccessRule,
+    ModelWithOwner,
     RoutableObject,
     RoutableObjectWithProvider,
     RoutedProtocol,
@@ -17,12 +18,12 @@ from ogx.core.datatypes import (
 from ogx.core.request_headers import get_authenticated_user
 from ogx.core.store import DistributionRegistry
 from ogx.log import get_logger
-from ogx_api import Api, Model, ModelNotFoundError, ResourceType, RoutingTable
+from ogx_api import Api, Inference, Model, ModelNotFoundError, ResourceType, RoutingTable, VectorIO, VectorStore
 
 logger = get_logger(name=__name__, category="core::routing_tables")
 
 
-def get_impl_api(p: Any) -> Api:
+def get_impl_api(p: RoutedProtocol) -> Api:
     """Get the API type from a provider implementation's spec.
 
     Args:
@@ -34,7 +35,17 @@ def get_impl_api(p: Any) -> Api:
     return p.__provider_spec__.api
 
 
-async def register_object_with_provider(obj: RoutableObject, p: Any) -> RoutableObject:
+def _is_inference_impl(p: RoutedProtocol) -> TypeIs[Inference]:
+    """Narrow a routed protocol to an Inference impl based on its provider spec's API."""
+    return get_impl_api(p) == Api.inference
+
+
+def _is_vector_io_impl(p: RoutedProtocol) -> TypeIs[VectorIO]:
+    """Narrow a routed protocol to a VectorIO impl based on its provider spec's API."""
+    return get_impl_api(p) == Api.vector_io
+
+
+async def register_object_with_provider(obj: RoutableObject, p: RoutedProtocol) -> RoutableObject:
     """Register a routable object with the appropriate provider based on its API type.
 
     Args:
@@ -47,19 +58,22 @@ async def register_object_with_provider(obj: RoutableObject, p: Any) -> Routable
     Raises:
         ValueError: If the provider's API type is unknown.
     """
-    api = get_impl_api(p)
-
     assert obj.provider_id != "remote", "Remote provider should not be registered"
 
-    if api == Api.inference:
+    if _is_inference_impl(p):
+        if not isinstance(obj, Model):
+            raise ValueError("Failed to register object: inference providers only accept model objects")
         return await p.register_model(obj)
-    elif api == Api.vector_io:
-        return await p.register_vector_store(obj)
+    elif _is_vector_io_impl(p):
+        if not isinstance(obj, VectorStore):
+            raise ValueError("Failed to register object: vector_io providers only accept vector store objects")
+        await p.register_vector_store(obj)
+        return obj
     else:
-        raise ValueError(f"Unknown API {api} for registering object with provider")
+        raise ValueError(f"Unknown API {get_impl_api(p)} for registering object with provider")
 
 
-async def unregister_object_from_provider(obj: RoutableObject, p: Any) -> None:
+async def unregister_object_from_provider(obj: RoutableObject, p: RoutedProtocol) -> None:
     """Unregister a routable object from the appropriate provider based on its API type.
 
     Args:
@@ -69,13 +83,12 @@ async def unregister_object_from_provider(obj: RoutableObject, p: Any) -> None:
     Raises:
         ValueError: If the provider's API type does not support unregistration.
     """
-    api = get_impl_api(p)
-    if api == Api.vector_io:
+    if _is_vector_io_impl(p):
         return await p.unregister_vector_store(obj.identifier)
-    elif api == Api.inference:
+    elif _is_inference_impl(p):
         return await p.unregister_model(obj.identifier)
     else:
-        raise ValueError(f"Unregister not supported for {api}")
+        raise ValueError(f"Unregister not supported for {get_impl_api(p)}")
 
 
 Registry = dict[str, list[RoutableObjectWithProvider]]
@@ -95,24 +108,7 @@ class CommonRoutingTableImpl(RoutingTable):
         self.policy = policy
 
     async def initialize(self) -> None:
-        async def add_objects(objs: list[RoutableObjectWithProvider], provider_id: str, cls) -> None:
-            for obj in objs:
-                if cls is None:
-                    obj.provider_id = provider_id
-                else:
-                    # Create a copy of the model data and explicitly set provider_id
-                    model_data = obj.model_dump()
-                    model_data["provider_id"] = provider_id
-                    obj = cls(**model_data)
-                await self.dist_registry.register(obj)
-
-        # Register all objects from providers
-        for _pid, p in self.impls_by_provider_id.items():
-            api = get_impl_api(p)
-            if api == Api.inference:
-                p.model_store = self
-            elif api == Api.vector_io:
-                p.vector_store_store = self
+        pass
 
     async def shutdown(self) -> None:
         for p in self.impls_by_provider_id.values():
@@ -121,7 +117,7 @@ class CommonRoutingTableImpl(RoutingTable):
     async def refresh(self) -> None:
         pass
 
-    async def get_provider_impl(self, routing_key: str, provider_id: str | None = None) -> Any:
+    async def get_provider_impl(self, routing_key: str, provider_id: str | None = None) -> RoutedProtocol:
         from .models import ModelsRoutingTable
         from .vector_stores import VectorStoresRoutingTable
 
@@ -164,7 +160,7 @@ class CommonRoutingTableImpl(RoutingTable):
             return None
 
         # Check if user has permission to access this object
-        if not is_action_allowed(self.policy, "read", obj, get_authenticated_user()):
+        if not is_action_allowed(self.policy, Action.READ, obj, get_authenticated_user()):
             logger.debug("Access denied", resource_type=type, identifier=identifier)
             return None
 
@@ -172,7 +168,7 @@ class CommonRoutingTableImpl(RoutingTable):
 
     async def unregister_object(self, obj: RoutableObjectWithProvider) -> None:
         user = get_authenticated_user()
-        if not is_action_allowed(self.policy, "delete", obj, user):
+        if not is_action_allowed(self.policy, Action.DELETE, obj, user):
             raise AccessDeniedError("delete", obj, user)
         await self.dist_registry.delete(obj.type, obj.identifier)
         if obj.provider_id in self.impls_by_provider_id:
@@ -190,7 +186,7 @@ class CommonRoutingTableImpl(RoutingTable):
 
         # If object supports access control but no attributes set, use creator's attributes
         creator = get_authenticated_user()
-        if not is_action_allowed(self.policy, "create", obj, creator):
+        if not is_action_allowed(self.policy, Action.CREATE, obj, creator):
             raise AccessDeniedError("create", obj, creator)
         if creator:
             obj.owner = creator
@@ -211,6 +207,10 @@ class CommonRoutingTableImpl(RoutingTable):
 
         # TODO: This needs to be fixed for all APIs once they return the registered object
         if obj.type == ResourceType.model.value:
+            # Providers take the object and return it (possibly modified); the registry
+            # needs the ownership-typed variant, so verify the provider returned one.
+            if not isinstance(registered_obj, ModelWithOwner):
+                raise ValueError("Failed to register object: provider did not return a model object")
             await self.dist_registry.register(registered_obj)
             return registered_obj
         else:
@@ -238,7 +238,9 @@ class CommonRoutingTableImpl(RoutingTable):
         # Apply attribute-based access control filtering
         if filtered_objs:
             filtered_objs = [
-                obj for obj in filtered_objs if is_action_allowed(self.policy, "read", obj, get_authenticated_user())
+                obj
+                for obj in filtered_objs
+                if is_action_allowed(self.policy, Action.READ, obj, get_authenticated_user())
             ]
 
         return filtered_objs

@@ -30,6 +30,7 @@ from ogx_api import (
     Inference,
     InsertChunksRequest,
     OpenAIAttachFileRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -324,6 +325,10 @@ class QdrantIndex(EmbeddingIndex):
 
 class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """Vector I/O adapter for remote Qdrant instances."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     # QdrantIndex.query_hybrid ignores reranker_type and reranker_params: it runs a vector search
     # restricted to chunks matching a query word, so there are no keyword ranks to weight.

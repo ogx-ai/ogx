@@ -10,7 +10,7 @@ from typing import Any
 from ogx.log import get_logger
 from ogx.telemetry.tool_metrics import tool_duration, tool_invocations_total
 from ogx.web_search import WebSearch, WebSearchResult
-from ogx_api import ToolDef
+from ogx_api import ProviderSpec, ToolDef
 
 from ..routing_tables.web_search import WebSearchRoutingTable
 
@@ -23,6 +23,11 @@ class WebSearchRouter(WebSearch):
     Dispatches each request to the selected backend via the routing table
     (routing key: provider_id) and records tool-invocation metrics.
     """
+
+    # Declared to satisfy the WebSearch protocol; the router is not a provider impl,
+    # so these are never populated (provider impls set them via the resolver).
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(self, routing_table: WebSearchRoutingTable) -> None:
         self.routing_table = routing_table

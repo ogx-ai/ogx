@@ -6,6 +6,7 @@
 
 from typing import Any
 
+from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import (
     VectorStoreWithOwner,
 )
@@ -25,6 +26,7 @@ from ogx_api import (
     QueryChunksRequest,
     QueryChunksResponse,
     ResourceType,
+    VectorIO,
     VectorStoreDeleteResponse,
     VectorStoreFileBatchObject,
     VectorStoreFileContentResponse,
@@ -37,7 +39,7 @@ from ogx_api import (
     VectorStoreSearchResponsePage,
 )
 
-from .common import CommonRoutingTableImpl, lookup_model
+from .common import CommonRoutingTableImpl, _is_vector_io_impl, lookup_model
 
 logger = get_logger(name=__name__, category="core::routing_tables")
 
@@ -60,6 +62,13 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
 
     # Internal methods only - no public API exposure
 
+    async def _get_vector_io_impl(self, vector_store_id: str) -> VectorIO:
+        """Fetch the vector_io provider impl serving the given vector store."""
+        provider = await self.get_provider_impl(vector_store_id)
+        if not _is_vector_io_impl(provider):
+            raise ValueError(f"Provider for vector store `{vector_store_id}` is not a vector_io provider")
+        return provider
+
     async def list_vector_stores(self) -> list[VectorStoreWithOwner]:
         """List all registered vector stores."""
         return await self.get_all_with_type(ResourceType.vector_store.value)
@@ -67,12 +76,14 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
     async def register_vector_store(
         self,
         vector_store_id: str,
-        embedding_model: str,
+        embedding_model: str | None = None,
         embedding_dimension: int | None = 384,
         provider_id: str | None = None,
         provider_vector_store_id: str | None = None,
         vector_store_name: str | None = None,
     ) -> Any:
+        if embedding_model is None:
+            raise ValueError("Failed to register vector store: embedding_model is required")
         if provider_id is None:
             if len(self.impls_by_provider_id) > 0:
                 provider_id = list(self.impls_by_provider_id.keys())[0]
@@ -105,24 +116,24 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         self,
         request: InsertChunksRequest,
     ) -> None:
-        await self.assert_action_allowed("update", "vector_store", request.vector_store_id)
-        provider = await self.get_provider_impl(request.vector_store_id)
+        await self.assert_action_allowed(Action.UPDATE, "vector_store", request.vector_store_id)
+        provider = await self._get_vector_io_impl(request.vector_store_id)
         return await provider.insert_chunks(request)
 
     async def query_chunks(
         self,
         request: QueryChunksRequest,
     ) -> QueryChunksResponse:
-        await self.assert_action_allowed("read", "vector_store", request.vector_store_id)
-        provider = await self.get_provider_impl(request.vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", request.vector_store_id)
+        provider = await self._get_vector_io_impl(request.vector_store_id)
         return await provider.query_chunks(request)
 
     async def openai_retrieve_vector_store(
         self,
         vector_store_id: str,
     ) -> VectorStoreObject:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_retrieve_vector_store(vector_store_id)
 
     async def openai_update_vector_store(
@@ -130,16 +141,16 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         vector_store_id: str,
         request: OpenAIUpdateVectorStoreRequest,
     ) -> VectorStoreObject:
-        await self.assert_action_allowed("update", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.UPDATE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_update_vector_store(vector_store_id, request)
 
     async def openai_delete_vector_store(
         self,
         vector_store_id: str,
     ) -> VectorStoreDeleteResponse:
-        await self.assert_action_allowed("delete", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.DELETE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         result = await provider.openai_delete_vector_store(vector_store_id)
         await self.unregister_vector_store(vector_store_id)
         return result
@@ -161,8 +172,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         vector_store_id: str,
         request: OpenAISearchVectorStoreRequest,
     ) -> VectorStoreSearchResponsePage:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_search_vector_store(vector_store_id, request)
 
     async def openai_attach_file_to_vector_store(
@@ -170,8 +181,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         vector_store_id: str,
         request: OpenAIAttachFileRequest,
     ) -> VectorStoreFileObject:
-        await self.assert_action_allowed("update", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.UPDATE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_attach_file_to_vector_store(vector_store_id, request)
 
     async def openai_list_files_in_vector_store(
@@ -183,8 +194,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         before: str | None = None,
         filter: VectorStoreFileStatus | None = None,
     ) -> VectorStoreListFilesResponse:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_list_files_in_vector_store(
             vector_store_id=vector_store_id,
             limit=limit,
@@ -199,8 +210,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         vector_store_id: str,
         file_id: str,
     ) -> VectorStoreFileObject:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_retrieve_vector_store_file(
             vector_store_id=vector_store_id,
             file_id=file_id,
@@ -213,9 +224,9 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         include_embeddings: bool | None = False,
         include_metadata: bool | None = False,
     ) -> VectorStoreFileContentResponse:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
 
-        provider = await self.get_provider_impl(vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_retrieve_vector_store_file_contents(
             vector_store_id=vector_store_id,
             file_id=file_id,
@@ -229,8 +240,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         file_id: str,
         request: OpenAIUpdateVectorStoreFileRequest,
     ) -> VectorStoreFileObject:
-        await self.assert_action_allowed("update", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.UPDATE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_update_vector_store_file(
             vector_store_id=vector_store_id,
             file_id=file_id,
@@ -242,8 +253,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         vector_store_id: str,
         file_id: str,
     ) -> VectorStoreFileDeleteResponse:
-        await self.assert_action_allowed("delete", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.DELETE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_delete_vector_store_file(
             vector_store_id=vector_store_id,
             file_id=file_id,
@@ -254,8 +265,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         vector_store_id: str,
         params: OpenAICreateVectorStoreFileBatchRequestWithExtraBody,
     ) -> VectorStoreFileBatchObject:
-        await self.assert_action_allowed("update", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.UPDATE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_create_vector_store_file_batch(
             vector_store_id=vector_store_id,
             params=params,
@@ -266,8 +277,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         batch_id: str,
         vector_store_id: str,
     ) -> VectorStoreFileBatchObject:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_retrieve_vector_store_file_batch(
             batch_id=batch_id,
             vector_store_id=vector_store_id,
@@ -283,8 +294,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         limit: int | None = 20,
         order: str | None = "desc",
     ) -> VectorStoreFilesListInBatchResponse:
-        await self.assert_action_allowed("read", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.READ, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_list_files_in_vector_store_file_batch(
             batch_id=batch_id,
             vector_store_id=vector_store_id,
@@ -300,8 +311,8 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         batch_id: str,
         vector_store_id: str,
     ) -> VectorStoreFileBatchObject:
-        await self.assert_action_allowed("update", "vector_store", vector_store_id)
-        provider = await self.get_provider_impl(vector_store_id)
+        await self.assert_action_allowed(Action.UPDATE, "vector_store", vector_store_id)
+        provider = await self._get_vector_io_impl(vector_store_id)
         return await provider.openai_cancel_vector_store_file_batch(
             batch_id=batch_id,
             vector_store_id=vector_store_id,

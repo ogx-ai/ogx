@@ -26,9 +26,11 @@ from ogx.core.request_headers import PROVIDER_DATA_VAR
 from ogx.core.routers.inference import InferenceRouter, _normalize_provider_data_key
 from ogx.providers.utils.inference.model_registry import RemoteInferenceProviderConfig
 from ogx_api import (
+    Api,
     GetChatCompletionRequest,
     ListChatCompletionMessagesRequest,
     ListChatCompletionsRequest,
+    ModelNotFoundError,
     ModelType,
     ModelTypeError,
     OpenAICompletion,
@@ -751,3 +753,33 @@ async def test_get_model_provider_without_provider_data_is_unchanged(mock_llm_ro
         PROVIDER_DATA_VAR.reset(token)
 
     assert captured["provider_data"] == {}
+
+
+async def test_get_model_provider_missing_provider_resource_id():
+    """A registry model without a provider_resource_id cannot be routed to a provider."""
+    routing_table = MagicMock()
+    mock_model = MagicMock()
+    mock_model.identifier = "model-without-resource"
+    mock_model.model_type = ModelType.llm
+    mock_model.provider_resource_id = None
+    routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
+    routing_table.get_provider_impl = AsyncMock(return_value=MagicMock())
+    router = InferenceRouter(routing_table=routing_table)
+
+    with pytest.raises(ModelNotFoundError):
+        await router._get_model_provider("model-without-resource", ModelType.llm)
+
+
+async def test_fallback_rejects_non_inference_provider():
+    """The fallback path only resolves impls that actually serve the inference API."""
+    routing_table = MagicMock()
+    wrong_provider = MagicMock()
+    wrong_provider.__provider_spec__ = MagicMock()
+    wrong_provider.__provider_spec__.api = Api.vector_io
+    routing_table.impls_by_provider_id = {"test-provider": wrong_provider}
+    routing_table.policy = []
+    routing_table.get_object_by_identifier = AsyncMock(return_value=None)
+    router = InferenceRouter(routing_table=routing_table)
+
+    with pytest.raises(ModelNotFoundError):
+        await router._get_model_provider("test-provider/some-model", ModelType.llm)

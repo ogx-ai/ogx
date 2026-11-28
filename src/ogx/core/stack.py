@@ -50,40 +50,11 @@ from ogx.log import get_logger
 from ogx.telemetry import initialize_telemetry
 from ogx_api import (
     Api,
-    Batches,
-    Connectors,
-    Conversations,
-    Files,
-    Inference,
-    Inspect,
-    Models,
     ModelType,
-    Prompts,
-    Providers,
     RegisterModelRequest,
-    Responses,
-    VectorIO,
 )
 
 logger = get_logger(name=__name__, category="core")
-
-
-class OGX(
-    Providers,
-    Inference,
-    Responses,
-    Batches,
-    VectorIO,
-    Models,
-    Inspect,
-    Files,
-    Prompts,
-    Conversations,
-    Connectors,
-):
-    """Composite protocol combining all OGX API interfaces."""
-
-    pass
 
 
 # Resources to register based on configuration.

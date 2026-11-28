@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ogx.core.access_control.access_control import is_action_allowed
+from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import (
     ModelWithOwner,
     RegistryEntrySource,
@@ -35,7 +36,7 @@ from ogx_api import (
     UnregisterModelRequest,
 )
 
-from .common import CommonRoutingTableImpl, lookup_model
+from .common import CommonRoutingTableImpl, _is_inference_impl, lookup_model
 
 logger = get_logger(name=__name__, category="core::routing_tables")
 
@@ -51,6 +52,14 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
     ) -> None:
         super().__init__(impls_by_provider_id, dist_registry, policy)
         self.listed_providers: set[str] = set()
+
+    async def initialize(self) -> None:
+        # Inject the routing table into the inference providers so they can look up
+        # registered models (the ModelStore interface).
+        for p in self.impls_by_provider_id.values():
+            if not _is_inference_impl(p):
+                continue
+            p.model_store = self
 
     async def _resolve_auto_model(self, provider_id: str, model_type: ModelType) -> str:
         """Resolve provider_model_id="auto" to an actual model from the provider.
@@ -72,6 +81,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             raise ValueError(f"Provider '{provider_id}' not found in routing table")
 
         provider = self.impls_by_provider_id[provider_id]
+        if not _is_inference_impl(provider):
+            raise ValueError(f"Provider '{provider_id}' is not an inference provider")
 
         try:
             models = await provider.list_models()
@@ -94,6 +105,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         # - Prefer recently-used models (likely cached/warm)
         # - Validate availability with a lightweight health check
         selected_model = matching_models[0]
+        if not selected_model.provider_resource_id:
+            raise ValueError(f"Provider '{provider_id}' model {selected_model.identifier} has no provider resource id")
         return selected_model.provider_resource_id
 
     async def refresh(self) -> None:
@@ -113,6 +126,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
                 self.listed_providers.discard(model.provider_id)
 
         for provider_id, provider in self.impls_by_provider_id.items():
+            if not _is_inference_impl(provider):
+                continue
             refresh = await provider.should_refresh_models()
             refresh = refresh or provider_id not in self.listed_providers
             if not refresh:
@@ -156,6 +171,9 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             if not isinstance(provider, NeedsRequestProviderData):
                 continue
 
+            if not _is_inference_impl(provider):
+                continue
+
             # Check if provider has a validator (some providers like ollama don't need per-request credentials)
             spec = getattr(provider, "__provider_spec__", None)
             if not spec or not getattr(spec, "provider_data_validator", None):
@@ -193,7 +211,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
                     )
 
                     # Apply RBAC check - only include models user has read permission for
-                    if is_action_allowed(self.policy, "read", temp_model, user):
+                    if is_action_allowed(self.policy, Action.READ, temp_model, user):
                         dynamic_models.append(model)
                     else:
                         logger.debug(
