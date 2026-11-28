@@ -85,7 +85,6 @@ dependencies = [
     "jinja2>=3.1.6",
     "ogx-api",                                # API and provider specifications (local dev via tool.uv.sources)
     "openai>=3.55.1",                          # 3.x is the first series built on httpx2; we pass httpx2 clients to it
-    "python-dotenv>=1.2.3",                              # CVE-2026-28684: arbitrary file overwrite via symlink following
     "pyjwt[crypto]>=2.15.1",                          # Pull crypto to support RS256 for jwt. CVE-2026-48526: auth bypass via forged JWTs.
     "pydantic>=2.11.9",
     "pypdf>=7.1.1",                             # vector store utils (imported at server startup)
@@ -195,6 +194,7 @@ dev = [
     "psycopg2-binary>=2.9.13",
     "pymilvus>=3.0.3",
     "pymongo>=4.20.0",
+    "python-dotenv>=1.2.3",              # integration test conftest and benchmarking (load_dotenv); floor avoids CVE-2026-28684
     "pypdf>=7.1.1",
     "qdrant-client>=1.20.0",
     "requests",

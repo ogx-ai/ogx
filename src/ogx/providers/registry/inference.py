@@ -27,7 +27,7 @@ def available_providers() -> list[ProviderSpec]:
             pip_packages=[
                 "torch torchvision torchao>=0.12.0 --extra-index-url https://download.pytorch.org/whl/cpu",
                 # Floor must match the `starter` extra in pyproject.toml -- update both
-                "sentence-transformers>=6.2.0",  # we installed cpu versions of pytorch so sentence-transformers doesn't pull in cuda deps
+                "sentence-transformers>=6.3.0",  # Floor must match the starter extra in pyproject.toml -- update both; CPU torch so sentence-transformers doesn't pull in cuda deps
                 # required by some SentenceTransformers architectures for tensor rearrange/merge ops
                 "einops",
                 # fast HF tokenization backend used by SentenceTransformers models
