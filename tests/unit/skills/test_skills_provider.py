@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import RequestProviderDataContext
 from ogx.core.storage.datatypes import KVStoreReference, SqliteSqlStoreConfig, SqlStoreReference
 from ogx.core.storage.sqlstore.authorized_sqlstore import AuthorizedSqlStore

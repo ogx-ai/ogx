@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+from ogx.core.datatypes import ModelWithOwner
 from ogx.core.request_headers import PROVIDER_DATA_VAR
 from ogx.core.routers.inference import InferenceRouter, _normalize_provider_data_key
 from ogx.providers.utils.inference.model_registry import RemoteInferenceProviderConfig
@@ -60,13 +61,17 @@ def mock_routing_table():
     """Create a mock routing table with model and provider setup"""
     routing_table = MagicMock(spec=RoutingTable)
 
-    mock_model = MagicMock()
-    mock_model.identifier = "test-rerank-model"
-    mock_model.model_type = ModelType.rerank
-    mock_model.provider_resource_id = "provider-rerank-model-123"
+    mock_model = ModelWithOwner(
+        identifier="test-rerank-model",
+        provider_id="test_provider",
+        provider_resource_id="provider-rerank-model-123",
+        model_type=ModelType.rerank,
+    )
 
     mock_provider = MagicMock()
     mock_provider.__provider_id__ = "test_provider"
+    mock_provider.__provider_spec__ = MagicMock()
+    mock_provider.__provider_spec__.api = Api.inference
 
     routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
     routing_table.get_provider_impl = AsyncMock(return_value=mock_provider)
@@ -79,13 +84,17 @@ def mock_llm_routing_table():
     """Create a mock routing table with an LLM model registered under a fully qualified id"""
     routing_table = MagicMock(spec=RoutingTable)
 
-    mock_model = MagicMock()
-    mock_model.identifier = "test_provider/test-llm-model"
-    mock_model.model_type = ModelType.llm
-    mock_model.provider_resource_id = "test-llm-model"
+    mock_model = ModelWithOwner(
+        identifier="test_provider/test-llm-model",
+        provider_id="test_provider",
+        provider_resource_id="test-llm-model",
+        model_type=ModelType.llm,
+    )
 
     mock_provider = MagicMock()
     mock_provider.__provider_id__ = "test_provider"
+    mock_provider.__provider_spec__ = MagicMock()
+    mock_provider.__provider_spec__.api = Api.inference
 
     routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
     routing_table.get_provider_impl = AsyncMock(return_value=mock_provider)
@@ -98,13 +107,17 @@ def mock_systemone_routing_table():
     """Create a mock routing table with a SystemOne (judgment) model and provider."""
     routing_table = MagicMock(spec=RoutingTable)
 
-    mock_model = MagicMock()
-    mock_model.identifier = "typesafe/jev-latest"
-    mock_model.model_type = ModelType.systemone
-    mock_model.provider_resource_id = "jev-latest"
+    mock_model = ModelWithOwner(
+        identifier="typesafe/jev-latest",
+        provider_id="typesafe",
+        provider_resource_id="jev-latest",
+        model_type=ModelType.systemone,
+    )
 
     mock_provider = MagicMock()
     mock_provider.__provider_id__ = "typesafe"
+    mock_provider.__provider_spec__ = MagicMock()
+    mock_provider.__provider_spec__.api = Api.inference
 
     routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
     routing_table.get_provider_impl = AsyncMock(return_value=mock_provider)
@@ -363,8 +376,9 @@ async def test_judge_rejects_non_systemone_model(mock_systemone_routing_table):
     """A model that is not ModelType.systemone is rejected before the provider is called."""
     routing_table, mock_provider = mock_systemone_routing_table
     routing_table.get_object_by_identifier = AsyncMock(
-        return_value=MagicMock(
+        return_value=ModelWithOwner(
             identifier="typesafe/gpt-4o",
+            provider_id="typesafe",
             model_type=ModelType.llm,
             provider_resource_id="gpt-4o",
         )
@@ -758,12 +772,16 @@ async def test_get_model_provider_without_provider_data_is_unchanged(mock_llm_ro
 async def test_get_model_provider_missing_provider_resource_id():
     """A registry model without a provider_resource_id cannot be routed to a provider."""
     routing_table = MagicMock()
-    mock_model = MagicMock()
-    mock_model.identifier = "model-without-resource"
-    mock_model.model_type = ModelType.llm
-    mock_model.provider_resource_id = None
+    mock_model = ModelWithOwner(
+        identifier="model-without-resource",
+        provider_id="test-provider",
+        model_type=ModelType.llm,
+    )
+    mock_provider = MagicMock()
+    mock_provider.__provider_spec__ = MagicMock()
+    mock_provider.__provider_spec__.api = Api.inference
     routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
-    routing_table.get_provider_impl = AsyncMock(return_value=MagicMock())
+    routing_table.get_provider_impl = AsyncMock(return_value=mock_provider)
     router = InferenceRouter(routing_table=routing_table)
 
     with pytest.raises(ModelNotFoundError):

@@ -246,7 +246,7 @@ class CommonRoutingTableImpl(RoutingTable):
         return filtered_objs
 
 
-async def lookup_model(routing_table: CommonRoutingTableImpl, model_id: str) -> Model:
+async def lookup_model(routing_table: CommonRoutingTableImpl, model_id: str) -> ModelWithOwner:
     """Look up a model by identifier from the routing table.
 
     Args:
@@ -261,5 +261,8 @@ async def lookup_model(routing_table: CommonRoutingTableImpl, model_id: str) -> 
     """
     model = await routing_table.get_object_by_identifier("model", model_id)
     if not model:
+        raise ModelNotFoundError(model_id)
+    if not isinstance(model, ModelWithOwner):
+        # The registry stores model entries as ModelWithOwner; anything else is a corrupt entry.
         raise ModelNotFoundError(model_id)
     return model

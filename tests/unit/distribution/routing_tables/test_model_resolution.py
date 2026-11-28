@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from ogx.core.datatypes import ModelWithOwner
 from ogx.core.routing_tables.models import ModelsRoutingTable
 from ogx_api import Api, Model, ModelType
 
@@ -137,7 +138,7 @@ class TestRegisterModelWithAuto:
 
         # Mock the register_object method to avoid database operations
         routing_table.register_object = AsyncMock(
-            return_value=Model(
+            return_value=ModelWithOwner(
                 identifier="test-provider/actual-model",
                 provider_resource_id="actual-model",
                 provider_id="test-provider",

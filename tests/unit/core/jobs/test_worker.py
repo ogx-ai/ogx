@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.jobs import worker
 from ogx.core.jobs.queue import JobQueue
 from ogx.core.jobs.worker import WorkerConfig, WorkerPool, _execute_job, _worker_main

@@ -26,6 +26,7 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import AccessRule, Action, Scope
 from ogx.core.conversations.conversations import (
     ITEM_KEY_COLUMNS,
@@ -34,7 +35,6 @@ from ogx.core.conversations.conversations import (
     ITEMS_V1_TABLE,
     MIGRATIONS_TABLE,
 )
-from ogx.core.datatypes import User
 from ogx.core.storage.datatypes import (
     PostgresSqlStoreConfig,
     SqlAlchemySqlStoreConfig,

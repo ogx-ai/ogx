@@ -7,11 +7,12 @@
 import asyncio
 import time
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Body
 
-from ogx.core.datatypes import VectorStoresConfig
+from ogx.core.datatypes import ModelWithOwner, VectorStoresConfig
 from ogx.core.routing_tables.common import _is_vector_io_impl
 from ogx.core.routing_tables.vector_stores import VectorStoresRoutingTable
 from ogx.log import get_logger
@@ -148,6 +149,8 @@ class VectorIORouter(VectorIO):
 
         try:
             response = await self.inference_api.openai_chat_completion(request)
+            if isinstance(response, AsyncIterator):
+                raise RuntimeError("Query rewrite failed due to an internal error")
             content = response.choices[0].message.content
             if content is None:
                 logger.error("LLM returned None content for query rewriting. Model", model_id=model_id)
@@ -160,7 +163,7 @@ class VectorIORouter(VectorIO):
 
     async def _get_embedding_model_dimension(self, embedding_model_id: str) -> int:
         """Get the embedding dimension for a specific embedding model."""
-        all_models = await self.routing_table.get_all_with_type("model")
+        all_models = [m for m in await self.routing_table.get_all_with_type("model") if isinstance(m, ModelWithOwner)]
 
         for model in all_models:
             if model.identifier == embedding_model_id and model.model_type == ModelType.embedding:
@@ -298,10 +301,13 @@ class VectorIORouter(VectorIO):
                 embedding_dimension = self.vector_stores_config.default_embedding_model.embedding_dimensions
             else:
                 embedding_dimension = await self._get_embedding_model_dimension(embedding_model)
+        if embedding_dimension is None:
+            raise ValueError("Failed to create vector store: embedding_dimension is required")
+
         # Validate that embedding model exists and is of the correct type
         if embedding_model is not None:
             model = await self.routing_table.get_object_by_identifier("model", embedding_model)
-            if model is None:
+            if model is None or not isinstance(model, ModelWithOwner):
                 raise ModelNotFoundError(embedding_model)
             if model.model_type != ModelType.embedding:
                 raise ModelTypeError(embedding_model, model.model_type, ModelType.embedding)

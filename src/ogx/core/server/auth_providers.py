@@ -18,6 +18,7 @@ from jwt.exceptions import PyJWKClientConnectionError
 from pydantic import BaseModel, Field
 from starlette.types import Scope
 
+from ogx.core.access_control.conditions import User
 from ogx.core.datatypes import (
     AuthenticationConfig,
     CustomAuthConfig,
@@ -26,7 +27,6 @@ from ogx.core.datatypes import (
     LocalApiKeyAuthConfig,
     OAuth2TokenAuthConfig,
     UpstreamHeaderAuthConfig,
-    User,
     _validate_tenant_id,
 )
 from ogx.log import get_logger
