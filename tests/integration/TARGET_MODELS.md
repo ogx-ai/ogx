@@ -11,17 +11,15 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | Suite | Setup | Notes |
 |-------|-------|-------|
 | `base` | `ollama` |  |
-| `bedrock` | `bedrock` | library client only; 3 roots |
 | `base` | `ollama-postgres` | server client only; Postgres store |
 | `vision` | `ollama-vision` | `test_vision_inference.py` only |
-| `responses` | `gpt` | `responses` only; Responses coverage: 117/131 (89%) |
-| `responses` | `azure` | `responses` only; Responses coverage: 112/131 (85%) |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 117/131 (89%) |
-| `responses` | `bedrock` | `responses` only; Responses coverage: 22/131 (17%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 114/128 (89%) |
+| `responses` | `azure` | `responses` only; Responses coverage: 109/128 (85%) |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 114/128 (89%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 3/131 (2%) |
-| `reasoning` | `ollama-reasoning` | 4 roots; Responses coverage: 4/131 (3%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 3/128 (2%) |
+| `reasoning` | `ollama-reasoning` | 4 roots; Responses coverage: 4/128 (3%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -37,6 +35,8 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `systemone` | `llama-cpp-server-systemone` | server client only; `test_systemone.py` only |
 | `systemone` | `sglang-systemone` | server client only; `test_systemone.py` only |
 | `systemone` | `vllm-systemone` | server client only; `test_systemone.py` only |
+| `web_search` | `web-search-tavily` | server client only; `web_search` only |
+| `web_search` | `web-search-placeholder` | server client only; `web_search` only |
 
 ## CI-backed Setups
 
@@ -44,7 +44,6 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
 | `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages` | — |
 | `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `responses` | — |
-| `bedrock` | bedrock/openai.gpt-oss-20b-1:0 | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `bedrock`, `responses` | — |
 | `deepseek` | deepseek/deepseek-chat | — | — | — | `messages` | — |
 | `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages` | — |
 | `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions` | — |
@@ -63,12 +62,15 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `typesafe` | — | — | — | — | `systemone` | — |
 | `vllm` | vllm/Qwen/Qwen3-0.6B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference`, `reasoning`, `messages` | — |
 | `vllm-systemone` | — | — | — | — | `systemone` | — |
+| `web-search-placeholder` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `web_search` | — |
+| `web-search-tavily` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `web_search` | — |
 
 ## Additional Named Setups
 
 | Setup | Text Model | Vision Model | Embedding Model | Safety Model | Default CI | Scheduled CI |
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
 | `auth` | openai/gpt-5-nano | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
+| `bedrock` | bedrock/openai.gpt-oss-20b-1:0 | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
 | `cerebras` | cerebras/gpt-oss-120b | — | — | — | — | — |
 | `databricks` | databricks/databricks-meta-llama-3-3-70b-instruct | — | databricks/databricks-bge-large-en | — | — | — |
 | `groq` | groq/llama-3.3-70b-versatile | — | — | — | — | — |
@@ -78,6 +80,12 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `together` | together/meta-llama/Llama-3.3-70B-Instruct-Turbo-Free | — | together/togethercomputer/m2-bert-80M-32k-retrieval | — | — | — |
 | `vertexai` | vertexai/publishers/google/models/gemini-2.0-flash | vertexai/publishers/google/models/gemini-2.0-flash | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
 | `watsonx` | watsonx/meta-llama/llama-3-3-70b-instruct | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
+| `web-search-bing` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
+| `web-search-brave` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
+| `web-search-exa` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
+| `web-search-nimble` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
+| `web-search-searchapi` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
+| `web-search-serply` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
 
 ## Responses Coverage Summary
 
@@ -85,10 +93,9 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 117 | 117 | 89% |
-| Azure | 112 | 112 | 85% |
-| Bedrock | 22 | 22 | 17% |
+| OpenAI | 114 | 114 | 89% |
+| Azure | 109 | 109 | 85% |
 | Ollama | 4 | 4 | 3% |
 | vLLM | 3 | 3 | 2% |
 
-Total Responses features counted: 131.
+Total Responses features counted: 128.

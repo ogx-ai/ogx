@@ -1,13 +1,11 @@
 {
   "default": [
     {"suite": "base", "setup": "ollama"},
-    {"suite": "bedrock", "setup": "bedrock", "allowed_clients": ["library"]},
     {"suite": "base", "setup": "ollama-postgres", "allowed_clients": ["server"], "stack_config": "server:ci-tests::run-with-postgres-store.yaml"},
     {"suite": "vision", "setup": "ollama-vision"},
     {"suite": "responses", "setup": "gpt"},
     {"suite": "responses", "setup": "azure"},
     {"suite": "reasoning", "setup": "gpt"},
-    {"suite": "responses", "setup": "bedrock"},
     {"suite": "inference", "setup": "vllm"},
     {"suite": "inference", "setup": "sglang"},
     {"suite": "reasoning", "setup": "vllm"},
@@ -26,6 +24,8 @@
     {"suite": "systemone", "setup": "ollama-systemone", "allowed_clients": ["server"]},
     {"suite": "systemone", "setup": "llama-cpp-server-systemone", "allowed_clients": ["server"]},
     {"suite": "systemone", "setup": "sglang-systemone", "allowed_clients": ["server"]},
-    {"suite": "systemone", "setup": "vllm-systemone", "allowed_clients": ["server"]}
+    {"suite": "systemone", "setup": "vllm-systemone", "allowed_clients": ["server"]},
+    {"suite": "web_search", "setup": "web-search-tavily", "allowed_clients": ["server"], "stack_config": "server:ci-tests::web-search.yaml"},
+    {"suite": "web_search", "setup": "web-search-placeholder", "allowed_clients": ["server"], "stack_config": "server:ci-tests::web-search.yaml"}
   ]
 }

@@ -104,7 +104,6 @@ CATEGORIES = [
     "files",
     "file_processors",
     "vector_io",
-    "tool_runtime",
     "cli",
     "tests",
     "telemetry",
@@ -120,6 +119,10 @@ _category_levels: dict[str, int] = dict.fromkeys(CATEGORIES, DEFAULT_LOG_LEVEL)
 # Track whether structlog has been configured
 _structlog_configured = False
 
+# Shared structlog processors stashed by _configure_structlog() so that
+# setup_logging() can reuse them in the ProcessorFormatter's foreign_pre_chain.
+_shared_processors: list[structlog.types.Processor] | None = None
+
 # Registry mapping logger names to their categories, so setup_logging() can
 # retroactively re-apply levels to loggers created before it was called.
 _logger_categories: dict[str, str] = {}
@@ -127,11 +130,12 @@ _logger_categories: dict[str, str] = {}
 
 def _reset_logging_state() -> None:
     """Reset module-level logging state. For use in tests only."""
-    global _category_levels, _logger_categories, _structlog_configured
+    global _category_levels, _logger_categories, _shared_processors, _structlog_configured
     _category_levels.clear()
     _category_levels.update(dict.fromkeys(CATEGORIES, DEFAULT_LOG_LEVEL))
     _logger_categories.clear()
     _structlog_configured = False
+    _shared_processors = None
     for handler in logging.root.handlers[:]:
         logging.root.removeHandler(handler)
 
@@ -327,7 +331,7 @@ def _configure_structlog(json_output: bool = False) -> None:
     Parameters:
         json_output (bool): If True, output JSON format. Otherwise, use human-readable console format.
     """
-    global _structlog_configured
+    global _structlog_configured, _shared_processors
 
     # Shared processors applied to all structlog-originated log entries
     # before they are passed to the stdlib logging infrastructure.
@@ -361,8 +365,7 @@ def _configure_structlog(json_output: bool = False) -> None:
     _structlog_configured = True
 
     # Stash for setup_logging() to build ProcessorFormatter instances
-    _configure_structlog._shared_processors = shared_processors  # type: ignore[attr-defined]
-    _configure_structlog._json_output = json_output  # type: ignore[attr-defined]
+    _shared_processors = shared_processors
 
 
 def setup_logging(category_levels: dict[str, int] | None = None, log_file: str | None = None) -> None:
@@ -421,7 +424,8 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
     # Build the ProcessorFormatter that structlog uses to render the final
     # log line.  For JSON mode we render JSON; for console mode we extract
     # the event message so Rich can display it nicely.
-    shared_processors = _configure_structlog._shared_processors  # type: ignore[attr-defined]
+    assert _shared_processors is not None, "structlog must be configured before setup_logging() builds formatters"
+    shared_processors = _shared_processors
 
     if json_output:
         # JSON renderer for production
@@ -607,5 +611,7 @@ def get_logger(
     stdlib_logger.setLevel(log_level)
 
     # Create a structlog logger bound to the same stdlib logger name
-    # and bind the category as structured context
-    return structlog.get_logger(name, category=category)  # type: ignore[no-any-return]  # structlog.get_logger returns BoundLogger at runtime when configured with stdlib.BoundLogger
+    # and bind the category as structured context. structlog.get_logger returns
+    # a BoundLogger at runtime when configured with stdlib.BoundLogger.
+    bound_logger: structlog.stdlib.BoundLogger = structlog.get_logger(name, category=category)
+    return bound_logger

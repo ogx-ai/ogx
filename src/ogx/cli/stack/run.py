@@ -10,14 +10,13 @@ import os
 import ssl
 import subprocess
 import sys
-import warnings
 from pathlib import Path
+from typing import Literal, TypedDict
 
 import uvicorn
 import yaml
 from termcolor import cprint
 
-from ogx.cli.subcommand import Subcommand
 from ogx.core.datatypes import StackConfig
 from ogx.core.distribution import builtin_automatically_routed_apis, get_provider_registry
 from ogx.core.resolver import validate_and_prepare_providers
@@ -147,6 +146,22 @@ def _dry_run_validate(config: StackConfig, config_file: Path) -> None:
     print(yaml.dump(clean_config, indent=2, default_flow_style=False, sort_keys=False))
 
 
+class _UvicornRunConfig(TypedDict, total=False):
+    """Subset of uvicorn.run() kwargs used by the stack run command."""
+
+    factory: bool
+    host: str
+    port: int
+    lifespan: Literal["on"]
+    log_level: int
+    workers: int
+    ssl_keyfile: str
+    ssl_certfile: str
+    ssl_ca_certs: str
+    ssl_cert_reqs: int
+    ssl_ciphers: str
+
+
 def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     import tempfile
 
@@ -170,7 +185,11 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
     resolved_config = reveal_secret_fields(config.model_dump())
     fd, resolved_path = tempfile.mkstemp(suffix=".yaml", prefix="ogx-run-")
     resolved_file = Path(resolved_path)
-    atexit.register(lambda p=resolved_file: p.unlink(missing_ok=True))
+
+    def _remove_resolved_config() -> None:
+        resolved_file.unlink(missing_ok=True)
+
+    atexit.register(_remove_resolved_config)
     with os.fdopen(fd, "w") as f:
         yaml.dump(resolved_config, f, default_flow_style=False, sort_keys=False)
 
@@ -187,7 +206,7 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
 
     os.environ["OGX_CONFIG"] = str(resolved_file)
 
-    uvicorn_config = {
+    uvicorn_config: _UvicornRunConfig = {
         "factory": True,
         "host": host,
         "port": port,
@@ -199,8 +218,8 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
     keyfile = config.server.tls_keyfile
     certfile = config.server.tls_certfile
     if keyfile and certfile:
-        uvicorn_config["ssl_keyfile"] = config.server.tls_keyfile
-        uvicorn_config["ssl_certfile"] = config.server.tls_certfile
+        uvicorn_config["ssl_keyfile"] = keyfile
+        uvicorn_config["ssl_certfile"] = certfile
         if config.server.tls_cafile:
             uvicorn_config["ssl_ca_certs"] = config.server.tls_cafile
             uvicorn_config["ssl_cert_reqs"] = ssl.CERT_REQUIRED
@@ -222,7 +241,7 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
     logger.info("Listening on", host=host, port=port)
 
     try:
-        uvicorn.run("ogx.core.server.server:create_app", **uvicorn_config)  # type: ignore[arg-type]
+        uvicorn.run("ogx.core.server.server:create_app", **uvicorn_config)
     except OSError as e:
         if e.errno in (97, 99):
             logger.error(
@@ -273,31 +292,3 @@ def _start_ui_development_server(stack_server_port: int) -> None:
         )
     except Exception as e:
         logger.error("Failed to start UI development server", ui_dir=ui_dir, error=str(e))
-
-
-class StackRun(Subcommand):
-    """CLI subcommand to start a OGX distribution server (deprecated, use 'ogx run' instead)."""
-
-    def __init__(self, subparsers: argparse._SubParsersAction) -> None:
-        super().__init__()
-        self.parser = subparsers.add_parser(
-            "run",
-            prog="ogx stack run",
-            description="""Start the server for a OGX Distribution. You should have already built (or downloaded) and configured the distribution.
-
-NOTE: 'ogx stack run' is deprecated. Use 'ogx run' instead.""",
-            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        )
-        self._add_arguments()
-        self.parser.set_defaults(func=self._run_stack_run_cmd)
-
-    def _add_arguments(self) -> None:
-        add_run_arguments(self.parser)
-
-    def _run_stack_run_cmd(self, args: argparse.Namespace) -> None:
-        warnings.warn(
-            "'ogx stack run' is deprecated and will be removed in a future release. Use 'ogx run' instead.",
-            FutureWarning,
-            stacklevel=1,
-        )
-        run_stack_cmd(args, self.parser)
