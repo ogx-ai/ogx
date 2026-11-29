@@ -6,17 +6,27 @@
 
 from typing import Protocol
 
+from pydantic import BaseModel
 
-class User(Protocol):
-    """Protocol for user identity with principal and attribute information."""
+
+class User(BaseModel):
+    """An authenticated user with a principal identity, optional tenant, and access control attributes."""
 
     principal: str
-    tenant_id: str | None
-    attributes: dict[str, list[str]] | None
+    tenant_id: str | None = None
+    attributes: dict[str, list[str]] | None = None
+
+    def __init__(self, principal: str, attributes: dict[str, list[str]] | None, *, tenant_id: str | None = None):
+        super().__init__(principal=principal, tenant_id=tenant_id, attributes=attributes)
 
 
-class ProtectedResource(Protocol):
-    """Protocol for resources subject to access control."""
+class ProtectedResource:
+    """Base class for resources subject to access control.
+
+    Plain class (not a Protocol) so that Pydantic resource models, SQL records,
+    and route contexts can inherit it nominally; mypy compares protocol
+    attributes invariantly, which the former structural Protocol could not satisfy.
+    """
 
     type: str
     identifier: str
