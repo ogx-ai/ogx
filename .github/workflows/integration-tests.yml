@@ -241,3 +241,19 @@ jobs:
           suite: ${{ matrix.config.suite }}
           target-branch: ${{ inputs.pr_head_ref || '' }}
           is-fork-pr: ${{ inputs.is_fork_pr && 'true' || (github.event_name != 'merge_group' && github.event.pull_request.head.repo.full_name != github.repository && 'true' || 'false') }}
+
+      # 2026-11 index-poisoning instrumentation: when the job fails, capture the
+      # exact package list sent to the unconstrained list-deps install and the
+      # shadow --dry-run of that list (written by scripts/integration-tests.sh)
+      # to show whether the resolver saw a poisoned listing at install time.
+      - name: Upload list-deps instrumentation
+        if: ${{ failure() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listdeps-${{ strategy.job-index || 'job' }}-${{ github.run_id }}
+          path: |
+            dep-install.packages
+            dep-install-dryrun.log
+          if-no-exist: warn
+          retention-days: 7

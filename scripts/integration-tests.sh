@@ -481,6 +481,18 @@ check_provider_dependencies() {
     fi
 
     if [[ "$INSTALL_DEPS" == true ]]; then
+        # 2026-11 index-poisoning instrumentation: capture the exact package
+        # list sent to the unconstrained install, plus a shadow --dry-run of
+        # the same list on this runner at this moment. If a poisoned listing
+        # recurs, these artifacts (uploaded on job failure) show whether the
+        # resolver saw it here too (the dry-run plan lists the 2015 cluster)
+        # or only in the real install (per-request targeting).
+        if ! ogx stack list-deps "$config_name" >dep-install.packages 2>/dev/null; then
+            : >dep-install.packages
+        fi
+        # shellcheck disable=SC2046
+        uv pip install --dry-run $(cat dep-install.packages) >dep-install-dryrun.log 2>&1 \
+            || echo "Shadow dry-run failed; see dep-install-dryrun.log"
         echo "Installing missing provider dependencies: ${missing[*]}"
         if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install; then
             echo "Failed to install provider dependencies for '$config_name'" >&2

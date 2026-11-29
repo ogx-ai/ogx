@@ -227,6 +227,16 @@ jobs:
 
       - name: Build OGX
         run: |
+          # 2026-11 index-poisoning instrumentation: capture the exact package
+          # list sent to the unconstrained install, plus a shadow --dry-run of
+          # the same list on this runner at this moment. On job failure the
+          # files are uploaded, showing whether the resolver saw a poisoned
+          # listing here too (dry-run plan lists the 2015 cluster) or only in
+          # the real install.
+          uv run --no-sync ogx stack list-deps ci-tests > dep-install.packages
+          # shellcheck disable=SC2046
+          uv pip install --dry-run $(cat dep-install.packages) > dep-install-dryrun.log 2>&1 \
+            || echo "Shadow dry-run failed; see dep-install-dryrun.log"
           uv run --no-sync ogx stack list-deps ci-tests | xargs -L1 uv pip install
 
       - name: Pre-download embedding model
@@ -316,3 +326,15 @@ jobs:
           path: |
             *.log
           retention-days: 1
+
+      - name: Upload list-deps instrumentation
+        if: ${{ failure() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listdeps-${{ strategy.job-index || 'job' }}-${{ github.run_id }}
+          path: |
+            dep-install.packages
+            dep-install-dryrun.log
+          if-no-exist: warn
+          retention-days: 7
