@@ -491,10 +491,13 @@ check_provider_dependencies() {
             : >dep-install.packages
         fi
         # shellcheck disable=SC2046
-        uv pip install --dry-run $(cat dep-install.packages) >dep-install-dryrun.log 2>&1 \
+        uv pip install --dry-run -v $(cat dep-install.packages) >dep-install-dryrun.log 2>&1 \
             || echo "Shadow dry-run failed; see dep-install-dryrun.log"
         echo "Installing missing provider dependencies: ${missing[*]}"
-        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install; then
+        # -v logs per-package what the resolver saw (versions found per
+        # package, cache hit vs fresh fetch, selection decisions); tee'd so a
+        # poisoned resolve is captured in dep-install-real.log on job failure.
+        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log; then
             echo "Failed to install provider dependencies for '$config_name'" >&2
             return 1
         fi
