@@ -16,6 +16,34 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: PyPI index audit (poison canary)
+      id: pypi-audit
+      shell: bash
+      run: |
+        # Canary for the 2026-11 transient PyPI index poisoning: a stale or
+        # truncated version listing served to this runner's edge made
+        # unconstrained resolution install a 2015-era cluster (boto3 0.0.3 /
+        # botocore 0.76.0 / bcdoc 0.12.2 / ...), breaking the suite 30 min
+        # later. Auditing here — before any index query in this job — means a
+        # poisoned edge fails the job in ~30s with the raw responses captured
+        # as an artifact, instead of as an unexplained test failure.
+        # Stdlib-only on the runner's system python, deliberately before uv.
+        set +e
+        python3 scripts/pypi_index_audit.py
+        status=$?
+        set -e
+        echo "failed=$([ $status -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        exit $status
+
+    - name: Upload PyPI audit evidence
+      if: ${{ always() && steps.pypi-audit.outputs.failed == 'true' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: pypi-audit-${{ strategy.job-index || 'job' }}-${{ github.run_id }}-att${{ github.run_attempt }}
+        path: pypi-audit-artifacts/
+        if-no-exist: warn
+        retention-days: 7
+
     - name: Install uv
       uses: astral-sh/setup-uv@1e862dfacbd1d6d858c55d9b792c756523627244 # v7.1.4
       with:
