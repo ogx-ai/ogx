@@ -28,27 +28,18 @@ def available_providers() -> list[ProviderSpec]:
         InlineProviderSpec(
             api=Api.responses,
             provider_type="inline::builtin",
-            pip_packages=[
-                "matplotlib",
-                "fonttools>=4.60.2",
-                "pillow",
-                "pandas",
-                "mcp>=2.0",
-            ]
-            + KVSTORE_DEPS,  # TODO make this dynamic based on the kvstore config
+            pip_packages=KVSTORE_DEPS,  # TODO make this dynamic based on the kvstore config
             module="ogx.providers.inline.responses.builtin",
             config_class="ogx.providers.inline.responses.builtin.BuiltinResponsesImplConfig",
             api_dependencies=[
                 Api.inference,
                 Api.vector_io,
-                Api.tool_runtime,
-                Api.tool_groups,
                 Api.conversations,
                 Api.prompts,
                 Api.files,
                 Api.connectors,
             ],
-            optional_api_dependencies=[Api.skills],
+            optional_api_dependencies=[Api.skills, Api.web_search],
             description="Meta's reference implementation of an agent system that can use tools, access vector databases, and perform complex reasoning tasks.",
         ),
     ]

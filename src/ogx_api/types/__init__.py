@@ -75,7 +75,6 @@ from ogx_api.common.errors import (
     ResponseNotFoundError,
     ServiceNotEnabledError,
     TokenValidationError,
-    ToolGroupNotFoundError,
     UnsupportedModelError,
     VectorStoreNotFoundError,
 )
@@ -366,7 +365,6 @@ from ogx_api.openai_responses import (
     OpenAIResponseObjectStreamResponseWebSearchCallCompleted,
     OpenAIResponseObjectStreamResponseWebSearchCallInProgress,
     OpenAIResponseObjectStreamResponseWebSearchCallSearching,
-    OpenAIResponseObjectWithInput,
     OpenAIResponseOutput,
     OpenAIResponseOutputMessageContent,
     OpenAIResponseOutputMessageContentOutputText,
@@ -383,6 +381,9 @@ from ogx_api.openai_responses import (
     OpenAIResponseReasoning,
     OpenAIResponseText,
     OpenAIResponseTextFormat,
+    OpenAIResponseTextFormatJSONObject,
+    OpenAIResponseTextFormatJSONSchema,
+    OpenAIResponseTextFormatText,
     OpenAIResponseTool,
     OpenAIResponseToolMCP,
     OpenAIResponseUsage,
@@ -444,11 +445,7 @@ from ogx_api.responses import (
 # Tools
 from ogx_api.tools import (
     ListToolDefsResponse,
-    ListToolGroupsResponse,
-    ListToolsRequest,
-    SpecialToolGroup,
     ToolDef,
-    ToolGroup,
     ToolGroupInput,
     ToolInvocationResult,
 )
@@ -547,7 +544,6 @@ __all__ = [
     "ResponseNotFoundError",
     "ServiceNotEnabledError",
     "TokenValidationError",
-    "ToolGroupNotFoundError",
     "UnsupportedModelError",
     "VectorStoreNotFoundError",
     # Common job types
@@ -818,7 +814,6 @@ __all__ = [
     "OpenAIResponseObjectStreamResponseWebSearchCallCompleted",
     "OpenAIResponseObjectStreamResponseWebSearchCallInProgress",
     "OpenAIResponseObjectStreamResponseWebSearchCallSearching",
-    "OpenAIResponseObjectWithInput",
     "OpenAIResponseOutput",
     "OpenAIResponseOutputMessageContent",
     "OpenAIResponseOutputMessageContentOutputText",
@@ -835,6 +830,9 @@ __all__ = [
     "OpenAIResponseReasoning",
     "OpenAIResponseText",
     "OpenAIResponseTextFormat",
+    "OpenAIResponseTextFormatJSONObject",
+    "OpenAIResponseTextFormatJSONSchema",
+    "OpenAIResponseTextFormatText",
     "OpenAIResponseTool",
     "OpenAIResponseToolMCP",
     "OpenAIResponseUsage",
@@ -882,11 +880,7 @@ __all__ = [
     "RetrieveResponseRequest",
     # Tools
     "ListToolDefsResponse",
-    "ListToolGroupsResponse",
-    "ListToolsRequest",
-    "SpecialToolGroup",
     "ToolDef",
-    "ToolGroup",
     "ToolGroupInput",
     "ToolInvocationResult",
     # Vector IO

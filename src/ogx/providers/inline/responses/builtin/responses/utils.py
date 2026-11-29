@@ -57,6 +57,8 @@ from ogx_api import (
     OpenAIResponseOutputMessageWebSearchToolCall,
     OpenAIResponseReasoning,
     OpenAIResponseText,
+    OpenAIResponseTextFormatJSONObject,
+    OpenAIResponseTextFormatText,
     OpenAISystemMessageParam,
     OpenAIToolMessageParam,
     OpenAIUserMessageParam,
@@ -462,34 +464,32 @@ async def convert_response_text_to_chat_response_format(
     """
     Convert an OpenAI Response text parameter into an OpenAI Chat Completion response format.
     """
-    if not text.format or text.format["type"] == "text":
+    text_format = text.format
+    if text_format is None or isinstance(text_format, OpenAIResponseTextFormatText):
         return OpenAIResponseFormatText(type="text")
-    if text.format["type"] == "json_object":
+    if isinstance(text_format, OpenAIResponseTextFormatJSONObject):
         return OpenAIResponseFormatJSONObject()
-    if text.format["type"] == "json_schema":
-        # Assert name exists for json_schema format
-        assert text.format.get("name"), "json_schema format requires a name"
-        schema_name: str = text.format["name"]  # type: ignore[assignment]
-        json_schema = OpenAIJSONSchema(name=schema_name, schema_=text.format["schema"])
-        # Only set fields the client explicitly provided; unset fields must
-        # stay out of the provider request (strict omitted = best-effort).
-        if (description := text.format.get("description")) is not None:
-            json_schema.description = description
-        if (strict := text.format.get("strict")) is not None:
-            json_schema.strict = strict
-        return OpenAIResponseFormatJSONSchema(json_schema=json_schema)
-    raise ValueError(f"Unsupported text format: {text.format}")
+    json_schema = OpenAIJSONSchema(name=text_format.name, schema_=text_format.schema_)
+    # Only set fields the client explicitly provided; unset fields must
+    # stay out of the provider request (strict omitted = best-effort).
+    if text_format.description is not None:
+        json_schema.description = text_format.description
+    if text_format.strict is not None:
+        json_schema.strict = text_format.strict
+    return OpenAIResponseFormatJSONSchema(json_schema=json_schema)
 
 
 async def get_message_type_by_role(role: str) -> type[OpenAIMessageParam] | None:
     """Get the appropriate OpenAI message parameter type for a given role."""
-    role_to_type = {
+    # The explicit value type is required: pydantic models use ModelMetaclass, so the
+    # inferred class-object type does not match the declared return type.
+    role_to_type: dict[str, type[OpenAIMessageParam]] = {
         "user": OpenAIUserMessageParam,
         "system": OpenAISystemMessageParam,
         "assistant": OpenAIAssistantMessageParam,
         "developer": OpenAIDeveloperMessageParam,
     }
-    return role_to_type.get(role)  # type: ignore[return-value]  # Pydantic models use ModelMetaclass
+    return role_to_type.get(role)
 
 
 CITATION_MARKER_REGEX = re.compile(
