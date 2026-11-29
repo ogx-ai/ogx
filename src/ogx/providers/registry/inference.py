@@ -127,7 +127,12 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="bedrock",
             provider_type="remote::bedrock",
-            pip_packages=["boto3"],
+            # Temporary workaround (2026-11 index poisoning): pin dateutil to the
+            # 2.x line so an intermittent PyPI index state cannot flip
+            # python-dateutil to 4.0.0 and cascade boto3/botocore down to 2015
+            # releases (botocore requires <3.0.0 anyway). Remove once the index
+            # state settles.
+            pip_packages=["boto3", "python-dateutil>=2.8.1,<3.0.0"],
             module="ogx.providers.remote.inference.bedrock",
             config_class="ogx.providers.remote.inference.bedrock.BedrockConfig",
             provider_data_validator="ogx.providers.remote.inference.bedrock.config.BedrockProviderDataValidator",
