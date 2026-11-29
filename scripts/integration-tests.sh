@@ -493,11 +493,22 @@ check_provider_dependencies() {
         # shellcheck disable=SC2046
         uv pip install --dry-run -v $(cat dep-install.packages) >dep-install-dryrun.log 2>&1 \
             || echo "Shadow dry-run failed; see dep-install-dryrun.log"
+        # Echo the shadow's verdict to the job log (visible even on success): a
+        # poisoned shadow shows the 2015 corner (boto3 0.0.3) and a slow resolve.
+        grep -a -E "Resolved [0-9]+ packages|Selecting: boto3==0\.0\.3" dep-install-dryrun.log \
+            | sed 's/^/shadow-dry-run: /' | head -3 || true
         echo "Installing missing provider dependencies: ${missing[*]}"
         # -v logs per-package what the resolver saw (versions found per
         # package, cache hit vs fresh fetch, selection decisions); tee'd so a
         # poisoned resolve is captured in dep-install-real.log on job failure.
-        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log; then
+        # TEMPORARY workaround (2026-11 index poisoning): append
+        # weaviate-client==4.24.1 to the spec so the resolver cannot take the
+        # weaviate 4.25.0 fork that forces the 2015 backtracking corner
+        # (intersects with the list-deps >=4.24.1 spec to exactly 4.24.1).
+        # The shadow above stays unpinned: on the next hit it shows the poisoned
+        # path while this pinned install should stay clean (same runner, moment).
+        # Remove the sed once the upstream index state settles.
+        if ! ogx stack list-deps "$config_name" | sed '1s/$/ weaviate-client==4.24.1/' | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log; then
             echo "Failed to install provider dependencies for '$config_name'" >&2
             return 1
         fi
