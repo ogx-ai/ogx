@@ -506,7 +506,9 @@ check_provider_dependencies() {
 
     if [[ "$INSTALL_DEPS" == true ]]; then
         echo "Installing missing provider dependencies: ${missing[*]}"
-        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install; then
+        # -v + tee: temporary (2026-11 index poisoning) so a poisoned resolve
+        # is captured in the job log. Remove once the index state settles.
+        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log; then
             echo "Failed to install provider dependencies for '$config_name'" >&2
             return 1
         fi

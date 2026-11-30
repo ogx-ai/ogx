@@ -19,7 +19,7 @@ import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Coroutine, Generator
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, TypeIs, runtime_checkable
 
 import yaml
 from termcolor import cprint
@@ -791,11 +791,17 @@ async def _instantiate_with_timeout(
     config: Any,
 ) -> ProbeableProvider:
     """Call factory function with timeout."""
+
+    def _is_coroutine_result(value: object) -> TypeIs[Awaitable[ProbeableProvider]]:
+        # mypy cannot narrow on inspect.iscoroutine, so wrap it in a TypeIs guard:
+        # the if branch gets the coroutine to await, the else branch the provider.
+        return inspect.iscoroutine(value)
+
     try:
         result = factory_fn(config, {})
-        if inspect.iscoroutine(result):
-            return await asyncio.wait_for(result, timeout=5.0)  # type: ignore[arg-type]
-        return result  # type: ignore[return-value]
+        if _is_coroutine_result(result):
+            return await asyncio.wait_for(result, timeout=5.0)
+        return result
     except TimeoutError:
         raise
 
@@ -949,7 +955,7 @@ async def _probe_provider_availability(
                     factory_name=_FactoryDispatcher.method_name_for_spec(provider_spec),
                 )
                 # Pass empty deps dict {} for single-provider probing
-                provider: ProbeableProvider = await _instantiate_with_timeout(factory_fn, config)  # type: ignore[arg-type]
+                provider: ProbeableProvider = await _instantiate_with_timeout(factory_fn, config)
                 logger.debug("Provider instantiated successfully for provider", provider_type=provider_type)
 
                 # Set required attributes (normally done by resolver)

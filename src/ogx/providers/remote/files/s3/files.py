@@ -138,7 +138,7 @@ def _make_file_object(
     )
 
     if obj.expires_at is not None and obj.expires_at > (obj.created_at + ExpiresAfter.MAX):
-        obj.expires_at = None  # type: ignore
+        obj.expires_at = None
 
     return obj
 

@@ -10,8 +10,8 @@ from unittest.mock import patch
 import pytest
 
 from ogx.core.access_control.access_control import AccessDeniedError, default_policy, is_action_allowed
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import Action
-from ogx.core.datatypes import User
 from ogx.core.storage.sqlstore.authorized_sqlstore import AuthorizedSqlStore, SqlRecord
 from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
 from ogx.core.storage.sqlstore.sqlstore import PostgresSqlStoreConfig, SqliteSqlStoreConfig

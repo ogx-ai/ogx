@@ -141,7 +141,7 @@ class ConnectParser(Subcommand):
                     parsed.connect_api_key = os.getenv("OGX_API_KEY", "").strip()
             return parsed, extras
 
-        parser.parse_known_args = parse_known_args  # type: ignore[method-assign]
+        parser.parse_known_args = parse_known_args
 
     def _print_help_only(self, args: argparse.Namespace) -> None:
         self.parser.print_help()

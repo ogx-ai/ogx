@@ -7,12 +7,12 @@
 import re
 from typing import Any
 
-from ogx.core.datatypes import User
 from ogx.log import get_logger
 
 from .conditions import (
     Condition,
     ProtectedResource,
+    User,
     has_tenant_scope_mismatch,
     parse_conditions,
 )

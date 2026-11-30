@@ -16,16 +16,14 @@ can be reached indirectly.
 
 import re
 
-from ogx.core.access_control.conditions import User as ProtocolUser
-from ogx.core.access_control.conditions import parse_conditions
+from ogx.core.access_control.conditions import ProtectedResource, User, parse_conditions
 from ogx.core.access_control.datatypes import RouteAccessRule
-from ogx.core.datatypes import User
 from ogx.log import get_logger
 
 logger = get_logger(name=__name__, category="core::access_control")
 
 
-class _RouteContext:
+class _RouteContext(ProtectedResource):
     """Placeholder resource for route-level condition evaluation.
 
     Route rules don't operate on actual resources, so we use this context object
@@ -36,7 +34,7 @@ class _RouteContext:
     def __init__(self) -> None:
         self.type = "route"
         self.identifier = "route"
-        self.owner: ProtocolUser | None = None
+        self.owner: User | None = None
 
 
 def _route_matches(request_route: str, rule_patterns: str | list[str]) -> bool:

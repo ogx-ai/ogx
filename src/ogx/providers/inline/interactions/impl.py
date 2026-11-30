@@ -25,7 +25,7 @@ import httpx2
 from fastapi.responses import JSONResponse
 
 from ogx.core.access_control.access_control import is_action_allowed
-from ogx.core.access_control.conditions import User as AccessControlUser
+from ogx.core.access_control.conditions import ProtectedResource, User
 from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import AccessRule
 from ogx.core.request_headers import get_authenticated_user
@@ -125,10 +125,10 @@ class _PassthroughInfo(TypedDict):
 
 
 @dataclass
-class _FallbackModelResource:
+class _FallbackModelResource(ProtectedResource):
     type: str
     identifier: str
-    owner: AccessControlUser | None = None
+    owner: User | None = None
 
 
 class BuiltinInteractionsImpl(Interactions):
@@ -383,7 +383,7 @@ class BuiltinInteractionsImpl(Interactions):
             temperature=gen_config.temperature,
             top_p=gen_config.top_p,
             stream=request.stream or False,
-            tools=tools,  # type: ignore[arg-type]
+            tools=tools,
             **(extra_body or {}),
         )
         return params

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from ogx.core.datatypes import ModelWithOwner
 from ogx.core.routers.inference import InferenceRouter
 from ogx.telemetry.inference_metrics import (
     create_inference_metric_attributes,
@@ -20,6 +21,7 @@ from ogx.telemetry.inference_metrics import (
     inference_tokens_per_second,
 )
 from ogx_api import (
+    Api,
     ModelType,
     OpenAIChatCompletion,
     OpenAIChatCompletionChunk,
@@ -149,13 +151,17 @@ def _make_router_and_provider():
     """Create a mock routing table and provider for testing."""
     routing_table = MagicMock()
 
-    mock_model = MagicMock()
-    mock_model.identifier = "openai/gpt-4o-mini"
-    mock_model.model_type = ModelType.llm
-    mock_model.provider_resource_id = "gpt-4o-mini"
+    mock_model = ModelWithOwner(
+        identifier="openai/gpt-4o-mini",
+        provider_id="openai",
+        model_type=ModelType.llm,
+        provider_resource_id="gpt-4o-mini",
+    )
 
     mock_provider = AsyncMock()
     mock_provider.__provider_id__ = "openai"
+    mock_provider.__provider_spec__ = MagicMock()
+    mock_provider.__provider_spec__.api = Api.inference
 
     routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
     routing_table.get_provider_impl = AsyncMock(return_value=mock_provider)
@@ -424,13 +430,17 @@ class TestModelTypeUsedMetrics:
 
     async def test_embeddings_records_embedding_type(self):
         routing_table = MagicMock()
-        mock_model = MagicMock()
-        mock_model.identifier = "openai/text-embedding-3-small"
-        mock_model.model_type = ModelType.embedding
-        mock_model.provider_resource_id = "text-embedding-3-small"
+        mock_model = ModelWithOwner(
+            identifier="openai/text-embedding-3-small",
+            provider_id="openai",
+            model_type=ModelType.embedding,
+            provider_resource_id="text-embedding-3-small",
+        )
 
         mock_provider = AsyncMock()
         mock_provider.__provider_id__ = "openai"
+        mock_provider.__provider_spec__ = MagicMock()
+        mock_provider.__provider_spec__.api = Api.inference
         mock_provider.openai_embeddings = AsyncMock(return_value=MagicMock(model="text-embedding-3-small"))
 
         routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
@@ -456,13 +466,17 @@ class TestModelTypeUsedMetrics:
 
     async def test_rerank_records_reranker_type(self):
         routing_table = MagicMock()
-        mock_model = MagicMock()
-        mock_model.identifier = "cohere/rerank-v3"
-        mock_model.model_type = ModelType.rerank
-        mock_model.provider_resource_id = "rerank-v3"
+        mock_model = ModelWithOwner(
+            identifier="cohere/rerank-v3",
+            provider_id="cohere",
+            model_type=ModelType.rerank,
+            provider_resource_id="rerank-v3",
+        )
 
         mock_provider = AsyncMock()
         mock_provider.__provider_id__ = "cohere"
+        mock_provider.__provider_spec__ = MagicMock()
+        mock_provider.__provider_spec__.api = Api.inference
         mock_provider.rerank = AsyncMock(return_value=MagicMock())
 
         routing_table.get_object_by_identifier = AsyncMock(return_value=mock_model)
