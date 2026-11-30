@@ -3,6 +3,7 @@
 #
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
+import sqlite3
 import ssl
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, cast
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Delete,
     Float,
     Index,
     Integer,
@@ -28,12 +30,16 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql.dml import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.sqlite.dml import Insert as SqliteInsert
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.ext.asyncio.engine import AsyncEngine
 from sqlalchemy.ext.asyncio.session import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.types import TypeEngine
 
 from ogx.core.storage.datatypes import PostgresSqlStoreConfig, SqlAlchemySqlStoreConfig, SqliteSqlStoreConfig
 from ogx.log import get_logger
@@ -42,7 +48,7 @@ from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperat
 
 logger = get_logger(name=__name__, category="providers::utils")
 
-TYPE_MAPPING: dict[ColumnType, Any] = {
+TYPE_MAPPING: dict[ColumnType, type[TypeEngine[Any]]] = {
     ColumnType.INTEGER: Integer,
     ColumnType.STRING: String,
     ColumnType.FLOAT: Float,
@@ -172,7 +178,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         if self._is_sqlite_backend:
 
             @event.listens_for(engine.sync_engine, "connect")
-            def set_sqlite_pragma(dbapi_conn: Any, connection_record: Any) -> None:
+            def set_sqlite_pragma(dbapi_conn: sqlite3.Connection, connection_record: Any) -> None:
                 cursor = dbapi_conn.cursor()
                 # Enable Write-Ahead Logging for better concurrency
                 cursor.execute("PRAGMA journal_mode=WAL")
@@ -495,7 +501,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         where: Mapping[str, Any],
         where_sql: str | None = None,
         where_sql_params: Mapping[str, Any] | None = None,
-    ) -> tuple[Any, Mapping[str, Any] | None]:
+    ) -> tuple[Delete, Mapping[str, Any] | None]:
         if not where:
             raise ValueError("where is required for delete")
 
@@ -580,7 +586,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         try:
             async with self._engine.begin() as conn:
 
-                def check_column_exists(sync_conn: Any) -> tuple[bool, bool]:
+                def check_column_exists(sync_conn: Connection) -> tuple[bool, bool]:
                     inspector = inspect(sync_conn)
 
                     table_names = inspector.get_table_names()
@@ -629,7 +635,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         await self._ensure_engine()  # Lazy init in current event loop
         assert self._engine is not None  # _ensure_engine guarantees this
 
-        def read_primary_key(sync_conn: Any) -> list[str] | None:
+        def read_primary_key(sync_conn: Connection) -> list[str] | None:
             inspector = inspect(sync_conn)
             if not inspector.has_table(table):
                 return None
@@ -671,7 +677,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
 
         async with self._engine.begin() as conn:
 
-            def reflect_source(sync_conn: Any) -> Table | None:
+            def reflect_source(sync_conn: Connection) -> Table | None:
                 inspector = inspect(sync_conn)
                 if source_table not in inspector.get_table_names():
                     return None
@@ -700,7 +706,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
             result = await conn.execute(insert_missing)
             return int(result.rowcount or 0)
 
-    def _get_dialect_insert(self, table: Table) -> Any:
+    def _get_dialect_insert(self, table: Table) -> PostgresqlInsert | SqliteInsert:
         if self._is_sqlite_backend:
             return sqlite_insert(table)
         else:

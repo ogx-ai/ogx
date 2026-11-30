@@ -382,10 +382,10 @@ class EnvVarError(Exception):
 _ENV_VAR_PATTERN = re.compile(r"\${env\.([A-Z0-9_]+)(?::([=+]?)?([^}]*)?)?}")
 
 
-def extract_env_var_references(config: Any) -> list[str]:
+def extract_env_var_references(config: dict[str, Any] | str) -> list[str]:
     """Return the list of environment variable names referenced in a config object."""
 
-    def _collect(obj: Any, acc: list[str]) -> None:
+    def _collect(obj: object, acc: list[str]) -> None:
         if isinstance(obj, str):
             for m in _ENV_VAR_PATTERN.finditer(obj):
                 acc.append(m.group(1))
@@ -580,7 +580,7 @@ def replace_env_vars(config: Any, path: str = "", ignore_unresolved: bool = Fals
     return config
 
 
-def _convert_string_to_proper_type(value: str) -> Any:
+def _convert_string_to_proper_type(value: str) -> str | int | float | bool | None:
     # This might be tricky depending on what the config type is, if  'str | None' we are
     # good, if 'str' we need to keep the empty string... 'str | None' is more common and
     # providers config should be typed this way.

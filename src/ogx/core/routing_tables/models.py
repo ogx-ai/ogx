@@ -11,10 +11,13 @@ from typing import Any
 from ogx.core.access_control.access_control import is_action_allowed
 from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import (
+    AccessRule,
     ModelWithOwner,
     RegistryEntrySource,
+    RoutedProtocol,
 )
 from ogx.core.request_headers import PROVIDER_DATA_VAR, NeedsRequestProviderData, get_authenticated_user
+from ogx.core.store import DistributionRegistry
 from ogx.core.utils.dynamic import instantiate_class_type
 from ogx.log import get_logger
 from ogx.web_search import WebSearch
@@ -49,9 +52,9 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
 
     def __init__(
         self,
-        impls_by_provider_id: dict[str, Any],
-        dist_registry: Any,
-        policy: list[Any],
+        impls_by_provider_id: dict[str, RoutedProtocol],
+        dist_registry: DistributionRegistry,
+        policy: list[AccessRule],
     ) -> None:
         super().__init__(impls_by_provider_id, dist_registry, policy)
         self.listed_providers: set[str] = set()
