@@ -12,9 +12,6 @@ from ogx_api import (
     RemoteProviderSpec,
 )
 
-# Common dependencies for all vector IO providers that support document processing
-DEFAULT_VECTOR_IO_DEPS = ["chardet", "pypdf>=6.21.4"]
-
 
 def available_providers() -> list[ProviderSpec]:
     """Return the list of available vector I/O provider specifications.
@@ -26,7 +23,7 @@ def available_providers() -> list[ProviderSpec]:
         InlineProviderSpec(
             api=Api.vector_io,
             provider_type="inline::faiss",
-            pip_packages=["faiss-cpu"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["faiss-cpu"],
             module="ogx.providers.inline.vector_io.faiss",
             config_class="ogx.providers.inline.vector_io.faiss.FaissVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -79,7 +76,7 @@ more details about Faiss in general.
         InlineProviderSpec(
             api=Api.vector_io,
             provider_type="inline::sqlite-vec",
-            pip_packages=["sqlite-vec"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["sqlite-vec"],
             module="ogx.providers.inline.vector_io.sqlite_vec",
             config_class="ogx.providers.inline.vector_io.sqlite_vec.SQLiteVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -287,7 +284,7 @@ See [sqlite-vec's GitHub repo](https://github.com/asg017/sqlite-vec/tree/main) f
             api=Api.vector_io,
             adapter_type="chromadb",
             provider_type="remote::chromadb",
-            pip_packages=["chromadb-client"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["chromadb-client"],
             module="ogx.providers.remote.vector_io.chroma",
             config_class="ogx.providers.remote.vector_io.chroma.ChromaVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -329,7 +326,7 @@ See [Chroma's documentation](https://docs.trychroma.com/docs/overview/introducti
         InlineProviderSpec(
             api=Api.vector_io,
             provider_type="inline::chromadb",
-            pip_packages=["chromadb"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["chromadb"],
             module="ogx.providers.inline.vector_io.chroma",
             config_class="ogx.providers.inline.vector_io.chroma.ChromaVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -373,7 +370,7 @@ See [Chroma's documentation](https://docs.trychroma.com/docs/overview/introducti
             api=Api.vector_io,
             adapter_type="pgvector",
             provider_type="remote::pgvector",
-            pip_packages=["asyncpg", "pgvector>=0.5.0"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["asyncpg", "pgvector>=0.5.0"],
             module="ogx.providers.remote.vector_io.pgvector",
             config_class="ogx.providers.remote.vector_io.pgvector.PGVectorVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -506,7 +503,13 @@ See [PGVector's documentation](https://github.com/pgvector/pgvector) for more de
             api=Api.vector_io,
             adapter_type="weaviate",
             provider_type="remote::weaviate",
-            pip_packages=["weaviate-client>=4.24.1"] + DEFAULT_VECTOR_IO_DEPS,
+            # Temporary workaround (2026-11): an intermittent PyPI index state
+            # makes the resolver backtrack to weaviate-client 4.25.0, whose
+            # httpx<0.29.0 pin then collides with an installed httpx 0.29.0 and
+            # cascades into a slow 2015-era dependency corner. Capping the
+            # range at <4.25.0 keeps the resolver on 4.24.1. Remove the cap
+            # once the index state settles and 4.25.0 is verified.
+            pip_packages=["weaviate-client>=4.24.1,<4.25.0"],
             module="ogx.providers.remote.vector_io.weaviate",
             config_class="ogx.providers.remote.vector_io.weaviate.WeaviateVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -546,7 +549,7 @@ See [Weaviate's documentation](https://weaviate.io/developers/weaviate) for more
         InlineProviderSpec(
             api=Api.vector_io,
             provider_type="inline::qdrant",
-            pip_packages=["qdrant-client"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["qdrant-client"],
             module="ogx.providers.inline.vector_io.qdrant",
             config_class="ogx.providers.inline.vector_io.qdrant.QdrantVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -599,7 +602,7 @@ See the [Qdrant documentation](https://qdrant.tech/documentation/) for more deta
             api=Api.vector_io,
             adapter_type="qdrant",
             provider_type="remote::qdrant",
-            pip_packages=["qdrant-client"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["qdrant-client"],
             module="ogx.providers.remote.vector_io.qdrant",
             config_class="ogx.providers.remote.vector_io.qdrant.QdrantVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -612,7 +615,7 @@ Please refer to the inline provider documentation.
             api=Api.vector_io,
             adapter_type="neo4j",
             provider_type="remote::neo4j",
-            pip_packages=["neo4j"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["neo4j"],
             module="ogx.providers.remote.vector_io.neo4j",
             config_class="ogx.providers.remote.vector_io.neo4j.Neo4jVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -645,7 +648,7 @@ docker run -d --name ogx-neo4j -p 7474:7474 -p 7687:7687 \\
             api=Api.vector_io,
             adapter_type="milvus",
             provider_type="remote::milvus",
-            pip_packages=["pymilvus>=3.0.1"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["pymilvus>=3.0.1"],
             module="ogx.providers.remote.vector_io.milvus",
             config_class="ogx.providers.remote.vector_io.milvus.MilvusVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -855,8 +858,7 @@ For more details on TLS configuration, refer to the [TLS setup guide](https://mi
                 "pymilvus[milvus-lite]>=3.0.1",
                 # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts
                 "milvus-lite>=2.5.1,<3.0",
-            ]
-            + DEFAULT_VECTOR_IO_DEPS,
+            ],
             module="ogx.providers.inline.vector_io.milvus",
             config_class="ogx.providers.inline.vector_io.milvus.MilvusVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -869,7 +871,7 @@ Please refer to the remote provider documentation.
             api=Api.vector_io,
             adapter_type="elasticsearch",
             provider_type="remote::elasticsearch",
-            pip_packages=["elasticsearch>=8.16.0,<9.0.0"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["elasticsearch>=8.16.0,<9.0.0"],
             module="ogx.providers.remote.vector_io.elasticsearch",
             config_class="ogx.providers.remote.vector_io.elasticsearch.ElasticsearchVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -918,7 +920,7 @@ See [Elasticsearch's documentation](https://www.elastic.co/docs/solutions/search
             api=Api.vector_io,
             adapter_type="oci",
             provider_type="remote::oci",
-            pip_packages=["oracledb", "numpy"] + DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=["oracledb", "numpy"],
             module="ogx.providers.remote.vector_io.oci",
             config_class="ogx.providers.remote.vector_io.oci.OCI26aiVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -967,7 +969,7 @@ for more details about Oracle 26ai in general.
             api=Api.vector_io,
             adapter_type="infinispan",
             provider_type="remote::infinispan",
-            pip_packages=DEFAULT_VECTOR_IO_DEPS,
+            pip_packages=[],
             module="ogx.providers.remote.vector_io.infinispan",
             config_class="ogx.providers.remote.vector_io.infinispan.InfinispanVectorIOConfig",
             api_dependencies=[Api.inference],

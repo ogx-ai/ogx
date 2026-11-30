@@ -21,8 +21,8 @@ import time
 
 import pytest
 
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import AccessRule, Action, Scope
-from ogx.core.datatypes import User
 from ogx.core.request_headers import PROVIDER_DATA_VAR
 from ogx.core.storage.datatypes import InferenceStoreReference, SqliteSqlStoreConfig
 from ogx.core.storage.sqlstore.sqlstore import register_sqlstore_backends

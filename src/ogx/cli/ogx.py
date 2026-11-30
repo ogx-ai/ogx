@@ -11,10 +11,10 @@ from ogx.log import setup_logging
 # Initialize logging early before any loggers get created
 setup_logging()
 
-from .connect import ConnectParser  # type: ignore[attr-defined]
+from .connect import ConnectParser
 from .letsgo import LetsGo
 from .run import Run
-from .stack import StackParser  # type: ignore[attr-defined]
+from .stack import StackParser
 from .stack.utils import print_subcommand_description
 
 
