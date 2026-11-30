@@ -58,6 +58,5 @@ import ReactMarkdown from 'react-markdown';
 
 Try out OGX's capabilities through our detailed Jupyter notebooks:
 
-- [Building AI Applications Notebook](./getting_started.ipynb) - A comprehensive guide to building production-ready AI applications using OGX
 - [Zero-to-Hero Guide](./zero_to_hero_guide) - Step-by-step guide for getting started with OGX
 - [Migrating from Agent objects to Responses](./notebooks/responses-api-agent-migration.ipynb) - A guide to migrating from legacy OGX Agent APIs to the OpenAI-compatible Responses API
