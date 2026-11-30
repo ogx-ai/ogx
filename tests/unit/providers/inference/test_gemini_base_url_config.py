@@ -23,6 +23,14 @@ class TestGeminiBaseURLConfig:
 
         assert adapter.get_base_url() == "https://generativelanguage.googleapis.com/v1beta/openai/"
 
+    def test_explicit_null_base_url_falls_back_to_default(self):
+        """Test that an explicitly null base_url falls back to the default Gemini URL."""
+        config = GeminiConfig(api_key="test-key", base_url=None)
+        adapter = GeminiInferenceAdapter(config=config)
+        adapter.provider_data_api_key_field = None  # Disable provider data for this test
+
+        assert adapter.get_base_url() == "https://generativelanguage.googleapis.com/v1beta/openai/"
+
     def test_custom_base_url_from_config(self):
         """Test that the adapter uses a custom base URL when provided in config."""
         custom_url = "https://custom.gemini-proxy.com/v1"
