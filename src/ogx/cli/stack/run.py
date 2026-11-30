@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal, TypedDict
 
 import uvicorn
 import yaml
@@ -145,6 +146,22 @@ def _dry_run_validate(config: StackConfig, config_file: Path) -> None:
     print(yaml.dump(clean_config, indent=2, default_flow_style=False, sort_keys=False))
 
 
+class _UvicornRunConfig(TypedDict, total=False):
+    """Subset of uvicorn.run() kwargs used by the stack run command."""
+
+    factory: bool
+    host: str
+    port: int
+    lifespan: Literal["on"]
+    log_level: int
+    workers: int
+    ssl_keyfile: str
+    ssl_certfile: str
+    ssl_ca_certs: str
+    ssl_cert_reqs: int
+    ssl_ciphers: str
+
+
 def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     import tempfile
 
@@ -168,7 +185,11 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
     resolved_config = reveal_secret_fields(config.model_dump())
     fd, resolved_path = tempfile.mkstemp(suffix=".yaml", prefix="ogx-run-")
     resolved_file = Path(resolved_path)
-    atexit.register(lambda p=resolved_file: p.unlink(missing_ok=True))
+
+    def _remove_resolved_config() -> None:
+        resolved_file.unlink(missing_ok=True)
+
+    atexit.register(_remove_resolved_config)
     with os.fdopen(fd, "w") as f:
         yaml.dump(resolved_config, f, default_flow_style=False, sort_keys=False)
 
@@ -185,7 +206,7 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
 
     os.environ["OGX_CONFIG"] = str(resolved_file)
 
-    uvicorn_config = {
+    uvicorn_config: _UvicornRunConfig = {
         "factory": True,
         "host": host,
         "port": port,
@@ -197,8 +218,8 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
     keyfile = config.server.tls_keyfile
     certfile = config.server.tls_certfile
     if keyfile and certfile:
-        uvicorn_config["ssl_keyfile"] = config.server.tls_keyfile
-        uvicorn_config["ssl_certfile"] = config.server.tls_certfile
+        uvicorn_config["ssl_keyfile"] = keyfile
+        uvicorn_config["ssl_certfile"] = certfile
         if config.server.tls_cafile:
             uvicorn_config["ssl_ca_certs"] = config.server.tls_cafile
             uvicorn_config["ssl_cert_reqs"] = ssl.CERT_REQUIRED
@@ -220,7 +241,7 @@ def _uvicorn_run(config_file: Path | None, args: argparse.Namespace, parser: arg
     logger.info("Listening on", host=host, port=port)
 
     try:
-        uvicorn.run("ogx.core.server.server:create_app", **uvicorn_config)  # type: ignore[arg-type]
+        uvicorn.run("ogx.core.server.server:create_app", **uvicorn_config)
     except OSError as e:
         if e.errno in (97, 99):
             logger.error(

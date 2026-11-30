@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ogx.core.access_control.access_control import AccessDeniedError
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import RequestProviderDataContext, get_authenticated_user
 from ogx.providers.inline.responses.builtin.config import MemoryConfig
 from ogx.providers.inline.responses.builtin.responses import memory as memory_module

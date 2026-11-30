@@ -35,14 +35,14 @@ def network_config_fingerprint(network_config: NetworkConfig) -> str:
 
 def _get_client_network_fingerprint(existing_client: httpx2.AsyncClient | DefaultAsyncHttpxClient) -> str | None:
     if isinstance(existing_client, DefaultAsyncHttpxClient):
-        underlying_client = existing_client._client  # type: ignore[union-attr,attr-defined]
+        underlying_client = existing_client._client  # type: ignore[attr-defined]
         return getattr(underlying_client, _NETWORK_CONFIG_FINGERPRINT_ATTR, None)
     return getattr(existing_client, _NETWORK_CONFIG_FINGERPRINT_ATTR, None)
 
 
 def set_client_network_fingerprint(client: httpx2.AsyncClient | DefaultAsyncHttpxClient, fingerprint: str) -> None:
     if isinstance(client, DefaultAsyncHttpxClient):
-        underlying_client = client._client  # type: ignore[union-attr,attr-defined]
+        underlying_client = client._client  # type: ignore[attr-defined]
         setattr(underlying_client, _NETWORK_CONFIG_FINGERPRINT_ATTR, fingerprint)
     else:
         setattr(client, _NETWORK_CONFIG_FINGERPRINT_ATTR, fingerprint)
@@ -190,17 +190,17 @@ def _extract_client_config(existing_client: httpx2.AsyncClient | DefaultAsyncHtt
 
     # Extract from DefaultAsyncHttpxClient
     if isinstance(existing_client, DefaultAsyncHttpxClient):
-        underlying_client = existing_client._client  # type: ignore[union-attr,attr-defined]
+        underlying_client = existing_client._client  # type: ignore[attr-defined]
         if hasattr(underlying_client, "_auth"):
-            config["auth"] = underlying_client._auth  # type: ignore[attr-defined]
+            config["auth"] = underlying_client._auth
         if hasattr(existing_client, "_headers"):
-            config["headers"] = existing_client._headers  # type: ignore[attr-defined]
+            config["headers"] = existing_client._headers
     else:
         # Extract from plain httpx2.AsyncClient
         if hasattr(existing_client, "_auth"):
-            config["auth"] = existing_client._auth  # type: ignore[attr-defined]
+            config["auth"] = existing_client._auth
         if hasattr(existing_client, "_headers"):
-            config["headers"] = existing_client._headers  # type: ignore[attr-defined]
+            config["headers"] = existing_client._headers
 
     return config
 

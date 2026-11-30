@@ -16,7 +16,7 @@ which prevents two workers from running the same job.
 import time
 import uuid
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.log import get_logger
 from ogx_api.common.job_types import JobStatus
 from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, SqlStore
