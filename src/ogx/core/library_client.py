@@ -671,7 +671,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         super().__init__()
         # Initialize logging from environment variables first
         setup_logging()
-        if in_notebook():  # type: ignore[no-untyped-call]
+        if in_notebook():
             import nest_asyncio
 
             nest_asyncio.apply()
@@ -717,7 +717,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             self.route_impls = None
 
             self.stack = Stack(self.config, self.custom_provider_registry)
-            await self.stack.initialize()  # type: ignore[no-untyped-call]
+            await self.stack.initialize()
             self.impls = self.stack.impls
         except ModuleNotFoundError as _e:
             cprint(_e.msg, color="red", file=sys.stderr)
@@ -729,7 +729,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             if self.config_path_or_distro_name.endswith(".yaml"):
                 print_pip_install_help(self.config)
             else:
-                prefix = "!" if in_notebook() else ""  # type: ignore[no-untyped-call]
+                prefix = "!" if in_notebook() else ""
                 cprint(
                     f"Please run:\n\n{prefix}ogx stack list-deps {self.config_path_or_distro_name} | xargs -L1 uv pip install\n\n",
                     "yellow",
@@ -758,7 +758,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         # We intercept at call_api so the request never reaches the network.
         # Applies to the OpenAPI-generated ogx_client, which exposes api_client.call_api.
         if hasattr(self, "api_client") and hasattr(self.api_client, "call_api"):
-            self.api_client.call_api = self._in_process_call_api  # type: ignore[method-assign]
+            self.api_client.call_api = self._in_process_call_api
 
         return True
 
@@ -810,7 +810,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             await client.shutdown()
         """
         if self.stack:
-            await self.stack.shutdown()  # type: ignore[no-untyped-call]
+            await self.stack.shutdown()
             self.stack = None
 
     async def __aenter__(self) -> "AsyncOGXAsLibraryClient":
@@ -1064,7 +1064,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         # mypy can't track runtime variables inside the [...] of a generic, so ignore that check
         args = get_args(stream_cls)
         stream_cls = AsyncStream[args[0]]  # type: ignore[valid-type]
-        response: AsyncAPIResponse = AsyncAPIResponse(  # type: ignore[call-arg]
+        response: AsyncAPIResponse = AsyncAPIResponse(
             raw=mock_response,
             client=self,
             cast_to=cast_to,

@@ -44,6 +44,7 @@ from ogx_api import (
     Filter,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -477,6 +478,10 @@ class MilvusIndex(EmbeddingIndex):
 
 class MilvusVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """Vector I/O adapter for remote Milvus instances."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(
         self,

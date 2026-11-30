@@ -7,7 +7,7 @@
 from typing import Any
 
 from ogx.web_search import WebSearch, WebSearchResult
-from ogx_api import ToolDef
+from ogx_api import ProviderSpec, ToolDef
 
 from .config import PlaceholderWebSearchConfig
 
@@ -29,6 +29,7 @@ class PlaceholderWebSearchImpl(WebSearch):
 
     # automatically set by the resolver when instantiating the provider
     __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(self, config: PlaceholderWebSearchConfig):
         self.config = config

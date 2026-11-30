@@ -482,7 +482,9 @@ check_provider_dependencies() {
 
     if [[ "$INSTALL_DEPS" == true ]]; then
         echo "Installing missing provider dependencies: ${missing[*]}"
-        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install; then
+        # -v + tee: temporary (2026-11 index poisoning) so a poisoned resolve
+        # is captured in the job log. Remove once the index state settles.
+        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log; then
             echo "Failed to install provider dependencies for '$config_name'" >&2
             return 1
         fi
@@ -643,7 +645,7 @@ if [[ "$STACK_CONFIG" == *"server:"* && "$COLLECT_ONLY" == false ]]; then
 
     # remove "server:" from STACK_CONFIG
     stack_config=$(echo "$STACK_CONFIG" | sed 's/^server://')
-    nohup ogx stack run $stack_config --insecure >server-main.log 2>&1 &
+    nohup ogx run $stack_config --insecure >server-main.log 2>&1 &
 
     echo "Waiting for OGX Server to start on port $OGX_PORT..."
     for i in {1..60}; do

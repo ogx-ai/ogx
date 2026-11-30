@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from starlette.types import Scope
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.log import get_logger
 
 from .utils.dynamic import instantiate_class_type

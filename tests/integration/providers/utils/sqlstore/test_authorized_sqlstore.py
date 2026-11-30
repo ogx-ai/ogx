@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from ogx.core.access_control.access_control import default_policy
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.storage.datatypes import SqlStoreReference
 from ogx.core.storage.sqlstore.authorized_sqlstore import AuthorizedSqlStore
 from ogx.core.storage.sqlstore.sqlstore import (

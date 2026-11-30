@@ -17,16 +17,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import warnings
 from collections.abc import Awaitable, Callable, Coroutine, Generator
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, TypeIs, runtime_checkable
 
 import yaml
 from termcolor import cprint
 
 from ogx.cli.stack.run import _start_ui_development_server, _uvicorn_run
-from ogx.cli.subcommand import Subcommand
 from ogx.core.build import get_provider_dependencies
 from ogx.core.datatypes import Provider, QualifiedModel, StackConfig, VectorStoresConfig
 from ogx.core.distribution import get_provider_registry
@@ -539,7 +537,7 @@ async def _run_letsgo_cmd_impl(args: argparse.Namespace, parser: argparse.Argume
 
 
 def run_letsgo_cmd(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    """Entry point for `ogx letsgo`.
+    """Entry point for `ogx go`.
 
     Provider probing and embedding detection run inside asyncio.run() on
     _run_letsgo_cmd_impl. After it returns, we call _uvicorn_run in a sync
@@ -793,11 +791,17 @@ async def _instantiate_with_timeout(
     config: Any,
 ) -> ProbeableProvider:
     """Call factory function with timeout."""
+
+    def _is_coroutine_result(value: object) -> TypeIs[Awaitable[ProbeableProvider]]:
+        # mypy cannot narrow on inspect.iscoroutine, so wrap it in a TypeIs guard:
+        # the if branch gets the coroutine to await, the else branch the provider.
+        return inspect.iscoroutine(value)
+
     try:
         result = factory_fn(config, {})
-        if inspect.iscoroutine(result):
-            return await asyncio.wait_for(result, timeout=5.0)  # type: ignore[arg-type]
-        return result  # type: ignore[return-value]
+        if _is_coroutine_result(result):
+            return await asyncio.wait_for(result, timeout=5.0)
+        return result
     except TimeoutError:
         raise
 
@@ -951,7 +955,7 @@ async def _probe_provider_availability(
                     factory_name=_FactoryDispatcher.method_name_for_spec(provider_spec),
                 )
                 # Pass empty deps dict {} for single-provider probing
-                provider: ProbeableProvider = await _instantiate_with_timeout(factory_fn, config)  # type: ignore[arg-type]
+                provider: ProbeableProvider = await _instantiate_with_timeout(factory_fn, config)
                 logger.debug("Provider instantiated successfully for provider", provider_type=provider_type)
 
                 # Set required attributes (normally done by resolver)
@@ -1002,31 +1006,3 @@ async def _probe_provider_availability(
         except Exception as e:
             cprint(f"  ✗ Unexpected error during provider probing {provider_type}: {str(e)[:300]}", color="red")
             return _ProbeStatus.UNREACHABLE, [], base_url, base_source, None
-
-
-class StackLetsGo(Subcommand):
-    """Auto-detect providers, generate runtime config, and start the stack (deprecated, use 'ogx go' instead)."""
-
-    def __init__(self, subparsers: Any) -> None:
-        super().__init__()
-        self.parser = subparsers.add_parser(
-            "go",
-            prog="ogx stack go",
-            description="""Auto-detect providers and start the stack.
-
-NOTE: 'ogx stack go' is deprecated. Use 'ogx go' instead.""",
-            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        )
-        self._add_arguments()
-        self.parser.set_defaults(func=self._run_stack_lets_go_cmd)
-
-    def _add_arguments(self) -> None:
-        add_letsgo_arguments(self.parser)
-
-    def _run_stack_lets_go_cmd(self, args: argparse.Namespace) -> None:
-        warnings.warn(
-            "'ogx stack go' is deprecated and will be removed in a future release. Use 'ogx go' instead.",
-            FutureWarning,
-            stacklevel=1,
-        )
-        run_letsgo_cmd(args, self.parser)

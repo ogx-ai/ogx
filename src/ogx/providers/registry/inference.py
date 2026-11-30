@@ -27,7 +27,7 @@ def available_providers() -> list[ProviderSpec]:
             pip_packages=[
                 "torch torchvision torchao>=0.12.0 --extra-index-url https://download.pytorch.org/whl/cpu",
                 # Floor must match the `starter` extra in pyproject.toml -- update both
-                "sentence-transformers>=6.2.0",  # we installed cpu versions of pytorch so sentence-transformers doesn't pull in cuda deps
+                "sentence-transformers>=6.3.0",  # Floor must match the starter extra in pyproject.toml -- update both; CPU torch so sentence-transformers doesn't pull in cuda deps
                 # required by some SentenceTransformers architectures for tensor rearrange/merge ops
                 "einops",
                 # fast HF tokenization backend used by SentenceTransformers models
@@ -83,7 +83,8 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="ollama",
             provider_type="remote::ollama",
-            pip_packages=["ollama", "aiohttp", "h11>=0.16.0", "typesafe-sdk>=0.7.5"],
+            # pip deps (typesafe-sdk, ollama) live in the base install (pyproject.toml) for user convenience.
+            pip_packages=[],
             config_class="ogx.providers.remote.inference.ollama.OllamaImplConfig",
             module="ogx.providers.remote.inference.ollama",
             description="Ollama inference provider for running local models through the Ollama runtime.",
@@ -92,7 +93,8 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="vllm",
             provider_type="remote::vllm",
-            pip_packages=["typesafe-sdk>=0.7.5"],
+            # pip deps (typesafe-sdk) live in the base install (pyproject.toml) for user convenience.
+            pip_packages=[],
             module="ogx.providers.remote.inference.vllm",
             config_class="ogx.providers.remote.inference.vllm.VLLMInferenceAdapterConfig",
             provider_data_validator="ogx.providers.remote.inference.vllm.VLLMProviderDataValidator",
@@ -102,7 +104,8 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="sglang",
             provider_type="remote::sglang",
-            pip_packages=["typesafe-sdk>=0.7.5"],
+            # pip deps (typesafe-sdk) live in the base install (pyproject.toml) for user convenience.
+            pip_packages=[],
             module="ogx.providers.remote.inference.sglang",
             config_class="ogx.providers.remote.inference.sglang.SGLangInferenceAdapterConfig",
             provider_data_validator="ogx.providers.remote.inference.sglang.SGLangProviderDataValidator",
@@ -134,7 +137,12 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="bedrock",
             provider_type="remote::bedrock",
-            pip_packages=["boto3"],
+            # Temporary workaround (2026-11 index poisoning): pin dateutil to the
+            # 2.x line so an intermittent PyPI index state cannot flip
+            # python-dateutil to 4.0.0 and cascade boto3/botocore down to 2015
+            # releases (botocore requires <3.0.0 anyway). Remove once the index
+            # state settles.
+            pip_packages=["boto3", "python-dateutil>=2.8.1,<3.0.0"],
             module="ogx.providers.remote.inference.bedrock",
             config_class="ogx.providers.remote.inference.bedrock.BedrockConfig",
             provider_data_validator="ogx.providers.remote.inference.bedrock.config.BedrockProviderDataValidator",
@@ -157,7 +165,8 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="nvidia",
             provider_type="remote::nvidia",
-            pip_packages=[],
+            # aiohttp is imported directly by the NVIDIA adapter (rerank); it is not a base dep.
+            pip_packages=["aiohttp"],
             module="ogx.providers.remote.inference.nvidia",
             config_class="ogx.providers.remote.inference.nvidia.NVIDIAConfig",
             provider_data_validator="ogx.providers.remote.inference.nvidia.config.NVIDIAProviderDataValidator",
@@ -187,7 +196,7 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="anthropic",
             provider_type="remote::anthropic",
-            pip_packages=["anthropic"],
+            pip_packages=[],
             module="ogx.providers.remote.inference.anthropic",
             config_class="ogx.providers.remote.inference.anthropic.AnthropicConfig",
             provider_data_validator="ogx.providers.remote.inference.anthropic.config.AnthropicProviderDataValidator",
@@ -316,6 +325,7 @@ https://docs.oracle.com/en-us/iaas/Content/generative-ai/home.htm
             api=Api.inference,
             adapter_type="text-embeddings-inference",
             provider_type="remote::text-embeddings-inference",
+            # pip deps live in the base install (pyproject.toml) for user convenience.
             pip_packages=[],
             module="ogx.providers.remote.inference.text_embeddings_inference",
             config_class="ogx.providers.remote.inference.text_embeddings_inference.config.TextEmbeddingsInferenceConfig",
@@ -325,7 +335,8 @@ https://docs.oracle.com/en-us/iaas/Content/generative-ai/home.htm
             api=Api.inference,
             adapter_type="llama-cpp-server",
             provider_type="remote::llama-cpp-server",
-            pip_packages=["typesafe-sdk>=0.7.5"],
+            # pip deps (typesafe-sdk) live in the base install (pyproject.toml) for user convenience.
+            pip_packages=[],
             module="ogx.providers.remote.inference.llama_cpp_server",
             config_class="ogx.providers.remote.inference.llama_cpp_server.config.LlamaCppServerConfig",
             description="llama.cpp inference provider for connecting to llama.cpp servers with OpenAI-compatible API.",
@@ -334,7 +345,7 @@ https://docs.oracle.com/en-us/iaas/Content/generative-ai/home.htm
             api=Api.inference,
             adapter_type="typesafe",
             provider_type="remote::typesafe",
-            pip_packages=["typesafe-sdk>=0.7.5"],
+            pip_packages=[],
             module="ogx.providers.remote.inference.typesafe",
             config_class="ogx.providers.remote.inference.typesafe.config.TypeSafeConfig",
             provider_data_validator="ogx.providers.remote.inference.typesafe.config.TypeSafeProviderDataValidator",

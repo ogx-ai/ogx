@@ -1424,7 +1424,7 @@ class StreamingResponseOrchestrator:
 
                         # Stream tool call arguments as they arrive (differentiate between MCP and function calls)
                         if tool_call.function and tool_call.function.arguments:
-                            tool_call_item_id = tool_call_item_ids[tool_call.index]  # type: ignore[index]
+                            tool_call_item_id = tool_call_item_ids[tool_call.index]
                             self.sequence_number += 1
 
                             # Check if this is an MCP tool call
@@ -1949,7 +1949,7 @@ class StreamingResponseOrchestrator:
                     openai_tool = convert_tooldef_to_chat_tool(t)
                     if self.ctx.chat_tools is None:
                         self.ctx.chat_tools = []
-                    self.ctx.chat_tools.append(openai_tool)  # type: ignore[arg-type]  # Returns dict but ChatCompletionToolParam expects TypedDict
+                    self.ctx.chat_tools.append(openai_tool)
 
                     # Add to MCP tool mapping
                     if t.name in self.mcp_tool_to_server:
