@@ -9,6 +9,7 @@ import json
 import os
 from collections.abc import MutableMapping
 from contextlib import AbstractContextManager
+from types import TracebackType
 from typing import TYPE_CHECKING, Any, cast
 
 from starlette.types import Scope
@@ -44,7 +45,12 @@ class RequestProviderDataContext(AbstractContextManager[None]):
         # Save the current value and set the new one
         self.token = PROVIDER_DATA_VAR.set(self.provider_data)
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         # Restore the previous value
         if self.token is not None:
             PROVIDER_DATA_VAR.reset(self.token)
