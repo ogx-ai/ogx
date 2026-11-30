@@ -20,7 +20,7 @@ from ogx.core.storage.sqlstore.sqlstore import (
     _sqlstore_impl,
     register_sqlstore_backends,
 )
-from ogx_api.internal.sqlstore import ColumnType
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType
 
 
 def get_postgres_config():
@@ -290,3 +290,92 @@ async def test_sqlrecord_created_with_no_owner(mock_get_authenticated_user, auth
     finally:
         # Clean up records
         await cleanup_records(authorized_store.sql_store, table_name, ["1"])
+
+
+@pytest.mark.parametrize("backend_config", BACKEND_CONFIGS)
+@patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user")
+async def test_authorized_store_upsert(mock_get_authenticated_user, authorized_store, request):
+    """upsert inserts a new row and updates the existing row on conflict."""
+    backend_name = request.node.callspec.id
+    table_name = f"test_upsert_{backend_name}"
+    # The conflict column needs a unique index for the dialect upsert to match.
+    await authorized_store.create_table(
+        table_name,
+        {
+            "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+            "data": ColumnType.STRING,
+        },
+    )
+
+    try:
+        mock_get_authenticated_user.return_value = User("upsert-user", {"roles": ["admin"]})
+
+        await authorized_store.upsert(
+            table_name,
+            {"id": "1", "data": "first"},
+            conflict_columns=["id"],
+        )
+        row = await authorized_store.fetch_one(table_name, {"id": "1"})
+        assert row is not None
+        assert row["data"] == "first"
+
+        await authorized_store.upsert(
+            table_name,
+            {"id": "1", "data": "second"},
+            conflict_columns=["id"],
+            update_columns=["data"],
+        )
+        row = await authorized_store.fetch_one(table_name, {"id": "1"})
+        assert row is not None
+        assert row["data"] == "second"
+    finally:
+        await cleanup_records(authorized_store.sql_store, table_name, ["1"])
+
+
+@pytest.mark.parametrize("backend_config", BACKEND_CONFIGS)
+@patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user")
+async def test_authorized_store_fetch_one(mock_get_authenticated_user, authorized_store, request):
+    """fetch_one returns the matching row, or None when nothing matches."""
+    backend_name = request.node.callspec.id
+    table_name = f"test_fetch_one_{backend_name}"
+    await create_test_table(authorized_store, table_name)
+
+    try:
+        mock_get_authenticated_user.return_value = User("fetch-user", {"roles": ["admin"]})
+        await authorized_store.insert(table_name, {"id": "1", "data": "one"})
+        await authorized_store.insert(table_name, {"id": "2", "data": "two"})
+
+        row = await authorized_store.fetch_one(table_name, {"id": "2"})
+        assert row is not None
+        assert row["id"] == "2"
+        assert row["data"] == "two"
+
+        row = await authorized_store.fetch_one(table_name, {"id": "missing"})
+        assert row is None
+    finally:
+        await cleanup_records(authorized_store.sql_store, table_name, ["1", "2"])
+
+
+@pytest.mark.parametrize("backend_config", BACKEND_CONFIGS)
+@patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user")
+async def test_authorized_store_update(mock_get_authenticated_user, authorized_store, request):
+    """update modifies only the rows matching the where clause."""
+    backend_name = request.node.callspec.id
+    table_name = f"test_update_{backend_name}"
+    await create_test_table(authorized_store, table_name)
+
+    try:
+        mock_get_authenticated_user.return_value = User("update-user", {"roles": ["admin"]})
+        await authorized_store.insert(table_name, {"id": "1", "data": "one"})
+        await authorized_store.insert(table_name, {"id": "2", "data": "two"})
+
+        await authorized_store.update(table_name, {"data": "updated"}, {"id": "1"})
+
+        row = await authorized_store.fetch_one(table_name, {"id": "1"})
+        assert row is not None
+        assert row["data"] == "updated"
+        row = await authorized_store.fetch_one(table_name, {"id": "2"})
+        assert row is not None
+        assert row["data"] == "two"
+    finally:
+        await cleanup_records(authorized_store.sql_store, table_name, ["1", "2"])

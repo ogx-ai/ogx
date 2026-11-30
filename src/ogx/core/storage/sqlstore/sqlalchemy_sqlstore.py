@@ -44,7 +44,7 @@ from sqlalchemy.types import TypeEngine
 from ogx.core.storage.datatypes import PostgresSqlStoreConfig, SqlAlchemySqlStoreConfig, SqliteSqlStoreConfig
 from ogx.log import get_logger
 from ogx_api import PaginatedResponse
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore, SqlValue
 
 logger = get_logger(name=__name__, category="providers::utils")
 
@@ -248,7 +248,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         async with self._engine.begin() as connection:
             await connection.run_sync(lambda sync_connection: index.create(sync_connection, checkfirst=True))
 
-    async def insert(self, table: str, data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None:
+    async def insert(self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
         async with self.async_session() as session:
@@ -258,11 +258,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def upsert(
         self,
         table: str,
-        data: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
         conflict_columns: list[str],
         update_columns: list[str] | None = None,
         update_where_sql: str | None = None,
-        update_where_sql_params: Mapping[str, Any] | None = None,
+        update_where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
@@ -292,7 +292,9 @@ class SqlAlchemySqlStoreImpl(SqlStore):
             await session.execute(stmt)
             await session.commit()
 
-    async def insert_do_nothing(self, table: str, data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None:
+    async def insert_do_nothing(
+        self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]
+    ) -> None:
         """Insert rows, skipping any that would violate a unique constraint.
 
         Unlike insert, a conflicting row is dropped silently instead of raising, so it is safe
@@ -309,9 +311,9 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def fetch_all(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
@@ -460,11 +462,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def fetch_one(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, SqlValue] | None:
         result = await self.fetch_all(table, where, where_sql, where_sql_params, limit=1, order_by=order_by)
         if not result.data:
             return None
@@ -473,10 +475,10 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def update(
         self,
         table: str,
-        data: Mapping[str, Any],
-        where: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
@@ -498,10 +500,10 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     def _build_delete_statement(
         self,
         table: str,
-        where: Mapping[str, Any],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
-    ) -> tuple[Delete, Mapping[str, Any] | None]:
+        where_sql_params: Mapping[str, SqlValue] | None = None,
+    ) -> tuple[Delete, Mapping[str, SqlValue] | None]:
         if not where:
             raise ValueError("where is required for delete")
 
@@ -518,9 +520,9 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def delete(
         self,
         table: str,
-        where: Mapping[str, Any],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this

@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import text
 
 from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import RequestProviderDataContext
@@ -325,6 +326,24 @@ class TestGetSkillContent:
         response = await impl.get_skill_content(skill.id)
         assert response.media_type == "application/zip"
         files_api.openai_retrieve_file_content.assert_called_once()
+
+    async def test_get_version_content_corrupted_file_id_raises(self, impl):
+        """A version row whose file_id is not a string is reported as missing, not a crash."""
+        content = _make_zip({"SKILL.md": SKILL_MD})
+        skill = await impl.create_skill(_make_upload_file(content))
+
+        # Poison the version row's file_id with a BLOB, bypassing the typed store API.
+        raw = impl.sql_store.sql_store
+        await raw._ensure_engine()
+        async with raw._engine.connect() as conn:
+            await conn.execute(
+                text("UPDATE skill_versions SET file_id = :fid WHERE skill_id = :sid"),
+                {"fid": b"\x00\x01", "sid": skill.id},
+            )
+            await conn.commit()
+
+        with pytest.raises(ValueError, match="no bundle stored"):
+            await impl.get_skill_version_content(skill.id, "1")
 
 
 class TestSkillAuthorization:
