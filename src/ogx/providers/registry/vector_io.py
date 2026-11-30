@@ -503,13 +503,7 @@ See [PGVector's documentation](https://github.com/pgvector/pgvector) for more de
             api=Api.vector_io,
             adapter_type="weaviate",
             provider_type="remote::weaviate",
-            # Temporary workaround (2026-11): an intermittent PyPI index state
-            # makes the resolver backtrack to weaviate-client 4.25.0, whose
-            # httpx<0.29.0 pin then collides with an installed httpx 0.29.0 and
-            # cascades into a slow 2015-era dependency corner. Capping the
-            # range at <4.25.0 keeps the resolver on 4.24.1. Remove the cap
-            # once the index state settles and 4.25.0 is verified.
-            pip_packages=["weaviate-client>=4.24.1,<4.25.0"],
+            pip_packages=["weaviate-client>=4.24.1"],
             module="ogx.providers.remote.vector_io.weaviate",
             config_class="ogx.providers.remote.vector_io.weaviate.WeaviateVectorIOConfig",
             api_dependencies=[Api.inference],
