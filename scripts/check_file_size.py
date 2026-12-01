@@ -27,11 +27,9 @@ EXCLUDE_PATTERNS = [
 GRANDFATHERED_FILES = {
     "scripts/openapi_generator/schema_transforms.py",
     "src/ogx/cli/stack/lets_go.py",
-    "src/ogx/core/datatypes.py",
     "src/ogx/core/library_client.py",
     "src/ogx/providers/inline/responses/builtin/responses/openai_responses.py",
     "src/ogx/providers/inline/responses/builtin/responses/streaming.py",
-    "src/ogx/providers/inline/scoring/basic/utils/ifeval_word_list.py",  # pure data file
     "src/ogx/providers/utils/memory/openai_vector_store_mixin.py",
     "src/ogx/providers/registry/vector_io.py",
     "src/ogx/testing/api_recorder.py",
@@ -43,7 +41,6 @@ GRANDFATHERED_FILES = {
     "tests/integration/responses/test_tool_responses.py",
     "tests/unit/server/test_auth.py",  # 1000+ lines after auth middleware refactor
     "tests/unit/providers/responses/builtin/test_openai_responses_tools.py",  # sometimes 1000+ depending on ruff
-    "src/ogx/core/stack.py",  # 1000+ lines after type fixes
     "tests/unit/providers/utils/inference/test_anthropic_translation.py",  # 1009 lines
 }
 
