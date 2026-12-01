@@ -7,8 +7,8 @@
 
 """Pre-commit hook to enforce a maximum line count per Python file.
 
-Prevents files from growing beyond 1000 lines. Generated files and
-vendored specs are excluded.
+Prevents files from growing beyond 1000 lines. Generated files, vendored
+specs, and test files are excluded.
 """
 
 import sys
@@ -19,33 +19,26 @@ MAX_LINES = 1000
 EXCLUDE_PATTERNS = [
     "docs/static/",
     "client-sdks/spec/",
-    "tests/integration/recordings/",
+    # Test files are exempt from the line limit as a class: pytest suites
+    # grow by adding cases, so per-file grandfathering was pure churn.
+    "tests/",
 ]
 
-# Pre-existing large files that haven't been split yet.
+# Pre-existing large source files that haven't been split yet.
 # Remove entries from this list as files get refactored.
 GRANDFATHERED_FILES = {
     "scripts/openapi_generator/schema_transforms.py",
     "src/ogx/cli/stack/lets_go.py",
-    "src/ogx/core/datatypes.py",
     "src/ogx/core/library_client.py",
     "src/ogx/providers/inline/responses/builtin/responses/openai_responses.py",
     "src/ogx/providers/inline/responses/builtin/responses/streaming.py",
-    "src/ogx/providers/inline/scoring/basic/utils/ifeval_word_list.py",  # pure data file
     "src/ogx/providers/utils/memory/openai_vector_store_mixin.py",
     "src/ogx/providers/registry/vector_io.py",
+    "src/ogx/providers/remote/vector_io/pgvector/pgvector.py",  # 1000+ lines after type fixes
     "src/ogx/testing/api_recorder.py",
     "src/ogx_api/__init__.py",
     "src/ogx_api/openai_responses.py",
     "src/ogx_api/inference/models.py",
-    "tests/integration/vector_io/test_openai_vector_stores.py",
-    "tests/integration/responses/test_openai_responses.py",
-    "tests/integration/responses/test_tool_responses.py",
-    "tests/unit/server/test_auth.py",  # 1000+ lines after auth middleware refactor
-    "tests/unit/providers/responses/builtin/test_openai_responses_tools.py",  # sometimes 1000+ depending on ruff
-    "src/ogx/core/stack.py",  # 1000+ lines after type fixes
-    "src/ogx/providers/remote/vector_io/pgvector/pgvector.py",  # 1000+ lines after type fixes
-    "tests/unit/providers/utils/inference/test_anthropic_translation.py",  # 1009 lines
 }
 
 
