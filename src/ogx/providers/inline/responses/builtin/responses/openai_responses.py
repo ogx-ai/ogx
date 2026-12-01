@@ -1090,9 +1090,11 @@ class OpenAIResponsesImpl:
                     request_context=capture_request_context(),
                     kwargs=dict(
                         response_id=response_id,
-                        # Pass the prepared items (not the raw input) so the worker's storage
-                        # reuses the queued snapshot's ids instead of assigning new ones.
-                        input=input_items,
+                        input=request.input,
+                        # Prepared input items for the worker's storage: reusing the queued
+                        # snapshot's ids keeps them stable for the response lifetime. Kept
+                        # separate from `input` so generation uses the raw request input.
+                        input_items=input_items,
                         model=request.model,
                         prompt=request.prompt,
                         instructions=request.instructions,
@@ -1143,6 +1145,7 @@ class OpenAIResponsesImpl:
         skills: list[str] | None = None,
         previous_response_id: str | None = None,
         conversation: str | None = None,
+        input_items: list[OpenAIResponseInput] | None = None,
         store: bool | None = True,
         temperature: float | None = None,
         top_p: float | None = None,
@@ -1216,7 +1219,11 @@ class OpenAIResponsesImpl:
             memory=memory,
             background=True,
         )  # type: ignore[call-arg]
-        stream_gen = self._create_streaming_response(request, response_id=response_id)
+        # Prepared input items are only a storage hint for the new input. With a conversation
+        # the streaming path may merge stored conversation items into the input, so fall back
+        # to its own preparation in that case.
+        storage_input_items = None if conversation is not None else input_items
+        stream_gen = self._create_streaming_response(request, response_id=response_id, input_items=storage_input_items)
 
         result_response = None
 
@@ -1263,6 +1270,7 @@ class OpenAIResponsesImpl:
         self,
         request: CreateResponseRequest,
         response_id: str | None = None,
+        input_items: list[OpenAIResponseInput] | None = None,
     ) -> AsyncIterator[OpenAIResponseObjectStream]:
         extra_body = request.model_extra.get("extra_body") if request.model_extra else None
 
@@ -1398,8 +1406,12 @@ class OpenAIResponsesImpl:
             # Store only new input when building on a previous response (O(n) vs O(n²) storage).
             # If auto-compaction rewrote the history, store the effective compacted input as a full snapshot
             # so subsequent previous_response_id turns continue from the compacted context.
+            # Background responses may carry input items already prepared (with ids) at enqueue time;
+            # reuse them so stored ids stay stable instead of being re-assigned on completion.
             incremental = bool(request.previous_response_id) and not compacted_history_applied
-            if incremental:
+            if input_items is not None:
+                input_items_for_storage = input_items
+            elif incremental:
                 input_items_for_storage = self._prepare_input_items_for_storage(request.input)
             else:
                 input_items_for_storage = self._prepare_input_items_for_storage(all_input)

@@ -1057,7 +1057,9 @@ async def test_background_response_enqueues_prepared_items_matching_queued_snaps
     openai_responses_impl, mock_responses_store, monkeypatch
 ):
     """The background worker must receive the prepared input items (same ids as the queued snapshot),
-    so stored ids stay stable for the response lifetime instead of being re-assigned on completion. (#7057)"""
+    so stored ids stay stable for the response lifetime instead of being re-assigned on completion.
+    The raw request input is passed separately for generation so the provider request body is
+    unchanged. (#7057)"""
 
     async def _no_workers():
         pass
@@ -1085,12 +1087,12 @@ async def test_background_response_enqueues_prepared_items_matching_queued_snaps
     )
 
     work_item = openai_responses_impl._background_queue.get_nowait()
-    enqueued_input = work_item.kwargs["input"]
-    assert len(enqueued_input) == 2
-    assert all(item.id is not None for item in enqueued_input)
+    enqueued_items = work_item.kwargs["input_items"]
+    assert len(enqueued_items) == 2
+    assert all(item.id is not None for item in enqueued_items)
 
     queued_input = mock_responses_store.store_response_object.call_args.kwargs["input"]
-    assert [item.id for item in enqueued_input] == [item.id for item in queued_input]
+    assert [item.id for item in enqueued_items] == [item.id for item in queued_input]
 
 
 # End of file
