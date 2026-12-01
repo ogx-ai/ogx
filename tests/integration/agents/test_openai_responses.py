@@ -302,8 +302,13 @@ def test_stored_input_items_round_trip_with_unique_ids(openai_client, client_wit
     assert relisted_ids == ids, f"round-tripped input items did not preserve their ids: {relisted_ids} != {ids}"
 
 
-def _wait_for_background_response(client: OpenAI, response_id: str, timeout: float = 120.0):
-    """Poll a background response until it reaches a terminal status. (#7057)"""
+def _wait_for_background_response(client: OpenAI, response_id: str, timeout: float = 360.0):
+    """Poll a background response until it reaches a terminal status. (#7057)
+
+    The cap must exceed the worker's BACKGROUND_RESPONSE_TIMEOUT_SECONDS (300 s):
+    in record mode the CI ollama thinking model can legitimately take minutes per
+    call, while replayed responses finish in seconds so this does not slow replay.
+    """
     deadline = time.monotonic() + timeout
     while True:
         status = client.responses.retrieve(response_id=response_id)
