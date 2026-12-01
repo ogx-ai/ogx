@@ -140,7 +140,7 @@ def main(fmt: str, output: str | None):
             table_row["Majority F1"] = f"{row['metrics']['majority_baseline_f1']:.4f}"
             table_row["Beats baseline?"] = (
                 "Yes"
-                if isinstance(primary_val, float) and primary_val > row["metrics"]["majority_baseline_f1"]
+                if isinstance(primary_val, int | float) and primary_val > row["metrics"]["majority_baseline_f1"]
                 else "NO"
             )
 

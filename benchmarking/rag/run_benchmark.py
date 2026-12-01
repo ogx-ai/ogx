@@ -163,11 +163,11 @@ def main(
         else:
             click.echo(f"  {key:25s} {value}")
     if "majority_baseline_f1" in metrics:
+        baseline_f1 = metrics["majority_baseline_f1"]
         click.echo(
-            f"  {'Majority baseline F1:':25s} {metrics['majority_baseline_f1']:.4f} "
-            f"(constant {metrics.get('majority_answer', '')!r})"
+            f"  {'Majority baseline F1:':25s} {baseline_f1:.4f} (constant {metrics.get('majority_answer', '')!r})"
         )
-        if metrics.get("below_majority_baseline"):
+        if metrics["f1"] <= baseline_f1:
             click.echo("  FLAG: this run did NOT beat the majority-answer baseline (see ogx-ai/ogx#6647).")
     click.echo(f"{'=' * 60}")
     click.echo(f"Results saved to: {output_dir}")

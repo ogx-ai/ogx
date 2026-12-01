@@ -151,11 +151,8 @@ def majority_baseline_metrics(
 
     The majority answer is the most frequent gold answer; every query is
     answered with it, and the result is scored by :func:`answer_metrics`.
-    A run whose F1 does not beat this baseline is indistinguishable from a
-    system that does no retrieval and no generation (see ogx-ai/ogx#6647:
-    constant ``Yes`` scores F1 0.3059 on MultiHopRAG, above every published
-    run score). The baseline is computed live from the gold answers, not
-    hardcoded, so it follows the dataset.
+    For multiple references, only the first counts toward the frequency.
+    Ties are broken lexicographically so query order cannot change the baseline.
     """
     answers = [(gt[0] if isinstance(gt, list) else gt) for gt in ground_truths.values()]
     if not answers:
@@ -166,12 +163,13 @@ def majority_baseline_metrics(
             "majority_baseline_f1": 0.0,
             "majority_baseline_rouge_l": 0.0,
         }
-    majority_answer, majority_count = Counter(answers).most_common(1)[0]
+    counts = Counter(answers)
+    majority_answer = min(counts, key=lambda answer: (-counts[answer], answer))
     constant = dict.fromkeys(ground_truths, majority_answer)
     scored = answer_metrics(constant, ground_truths)
     return {
         "majority_answer": majority_answer,
-        "majority_count": majority_count,
+        "majority_count": counts[majority_answer],
         "majority_baseline_exact_match": scored["exact_match"],
         "majority_baseline_f1": scored["f1"],
         "majority_baseline_rouge_l": scored["rouge_l"],
