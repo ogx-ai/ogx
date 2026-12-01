@@ -70,8 +70,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import RouteAccessRule, RouteScope
-from ogx.core.datatypes import User
 from ogx.core.request_headers import RequestProviderDataContext, get_authenticated_user
 from ogx_api import (
     BatchNotFoundError,

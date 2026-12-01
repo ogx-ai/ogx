@@ -143,7 +143,7 @@ class ToolContext(BaseModel):
                     if previous_tool.allowed_tools == tool.allowed_tools:
                         matched[tool.server_label] = tool
                     else:
-                        tools_to_process.append(tool)  # type: ignore[arg-type]
+                        tools_to_process.append(tool)
                 else:
                     tools_to_process.append(tool)  # type: ignore[arg-type]
             # tools that are not the same or were not previously defined need to be processed:

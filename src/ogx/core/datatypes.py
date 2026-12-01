@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
+from ogx.core.access_control.conditions import ProtectedResource, User
 from ogx.core.access_control.datatypes import AccessRule, RouteAccessRule
 from ogx.core.server_tls import ServerTLSConfig, validate_fips_tls
 from ogx.core.storage.datatypes import (
@@ -48,18 +49,7 @@ class RegistryEntrySource(StrEnum):
     listed_from_provider = "listed_from_provider"
 
 
-class User(BaseModel):
-    """An authenticated user with a principal identity, optional tenant, and access control attributes."""
-
-    principal: str
-    tenant_id: str | None = None
-    attributes: dict[str, list[str]] | None = None
-
-    def __init__(self, principal: str, attributes: dict[str, list[str]] | None, *, tenant_id: str | None = None):
-        super().__init__(principal=principal, tenant_id=tenant_id, attributes=attributes)
-
-
-class ResourceWithOwner(Resource):
+class ResourceWithOwner(Resource, ProtectedResource):
     """Extension of Resource that adds an optional owner, i.e. the user that created the
     resource. This can be used to constrain access to the resource."""
 

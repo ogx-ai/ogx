@@ -16,7 +16,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import PROVIDER_DATA_VAR, get_authenticated_user
 from ogx.core.task import capture_request_context, create_detached_background_task
 from ogx.providers.inline.responses.builtin.responses.openai_responses import (
@@ -421,7 +421,7 @@ class TestBackgroundResponseParameters:
         impl.responses_store.update_response_object = AsyncMock()
         observed_requests: list[CreateResponseRequest] = []
 
-        async def fake_streaming_response(request, response_id=None):
+        async def fake_streaming_response(request, response_id=None, input_items=None):
             observed_requests.append(request)
             yield OpenAIResponseObjectStreamResponseCompleted(
                 response=OpenAIResponseObject(

@@ -27,7 +27,7 @@ def available_providers() -> list[ProviderSpec]:
             pip_packages=[
                 "torch torchvision torchao>=0.12.0 --extra-index-url https://download.pytorch.org/whl/cpu",
                 # Floor must match the `starter` extra in pyproject.toml -- update both
-                "sentence-transformers>=6.2.0",  # we installed cpu versions of pytorch so sentence-transformers doesn't pull in cuda deps
+                "sentence-transformers>=6.3.0",  # Floor must match the starter extra in pyproject.toml -- update both; CPU torch so sentence-transformers doesn't pull in cuda deps
                 # required by some SentenceTransformers architectures for tensor rearrange/merge ops
                 "einops",
                 # fast HF tokenization backend used by SentenceTransformers models
@@ -127,7 +127,12 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.inference,
             adapter_type="bedrock",
             provider_type="remote::bedrock",
-            pip_packages=["boto3"],
+            # Temporary workaround (2026-11 index poisoning): pin dateutil to the
+            # 2.x line so an intermittent PyPI index state cannot flip
+            # python-dateutil to 4.0.0 and cascade boto3/botocore down to 2015
+            # releases (botocore requires <3.0.0 anyway). Remove once the index
+            # state settles.
+            pip_packages=["boto3", "python-dateutil>=2.8.1,<3.0.0"],
             module="ogx.providers.remote.inference.bedrock",
             config_class="ogx.providers.remote.inference.bedrock.BedrockConfig",
             provider_data_validator="ogx.providers.remote.inference.bedrock.config.BedrockProviderDataValidator",
