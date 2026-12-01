@@ -22,6 +22,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -378,6 +379,10 @@ class ElasticsearchIndex(EmbeddingIndex):
 
 class ElasticsearchVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """Vector I/O adapter for remote Elasticsearch instances."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     # ElasticsearchIndex.query_hybrid drops "weights" from the RRF retriever's parameters as unsupported.
     # Its "linear" retriever does apply weights, but hybrid_search maps to reranker_type="rrf".
