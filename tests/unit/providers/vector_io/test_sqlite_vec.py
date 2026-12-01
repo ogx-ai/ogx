@@ -885,3 +885,84 @@ async def test_reinserting_chunk_replaces_vector_and_does_not_duplicate(sqlite_v
     # Must contain both distinct chunks ['chunk-a', 'chunk-b'], not duplicated ['chunk-a', 'chunk-a']
     retrieved_ids = [c.chunk_id for c in response.chunks]
     assert retrieved_ids == ["chunk-a", "chunk-b"]
+
+
+def _row_counts(index: SQLiteVecIndex, chunk_id: str) -> tuple[int, int, int]:
+    """Row counts for chunk_id in (metadata, vec0, fts) — the three tables must agree."""
+    import sqlite3
+
+    import sqlite_vec  # type: ignore[import-untyped]
+
+    connection = sqlite3.connect(index.db_path)
+    connection.enable_load_extension(True)
+    sqlite_vec.load(connection)
+    connection.enable_load_extension(False)
+    try:
+        meta = connection.execute(
+            f"SELECT count(*) FROM [{index.metadata_table}] WHERE id = ?", (chunk_id,)
+        ).fetchone()[0]
+        vec = connection.execute(f"SELECT count(*) FROM [{index.vector_table}] WHERE id = ?", (chunk_id,)).fetchone()[0]
+        fts = connection.execute(f"SELECT count(*) FROM [{index.fts_table}] WHERE id = ?", (chunk_id,)).fetchone()[0]
+    finally:
+        connection.close()
+    return meta, vec, fts
+
+
+async def test_duplicate_chunk_ids_in_one_batch_keep_single_last_wins_row(sqlite_vec_index, embedding_dimension):
+    """A chunk_id appearing twice in one add_chunks call must leave exactly one row per table (#7059)."""
+    dim = int(embedding_dimension)
+
+    def chunk(cid: str, content: str, value: float) -> EmbeddedChunk:
+        return EmbeddedChunk(
+            content=content,
+            chunk_id=cid,
+            metadata={"document_id": "doc"},
+            chunk_metadata=ChunkMetadata(chunk_id=cid, document_id="doc"),
+            embedding=[value] * dim,
+            embedding_model="test-embedding-model",
+            embedding_dimension=dim,
+        )
+
+    # "dup" appears twice in the same batch with different content and embeddings
+    await sqlite_vec_index.add_chunks(
+        [chunk("dup", "first version", 0.1), chunk("other", "other", 0.2), chunk("dup", "second version", 0.3)]
+    )
+
+    meta, vec, fts = _row_counts(sqlite_vec_index, "dup")
+    assert (meta, vec, fts) == (1, 1, 1), f"tables disagree for duplicated id: metadata={meta} vec0={vec} fts={fts}"
+
+    # Last occurrence wins, matching the metadata ON CONFLICT DO UPDATE semantics
+    response = await sqlite_vec_index.query_vector(embedding=np.zeros(dim, dtype=np.float32), k=2, score_threshold=0.0)
+    dup_chunks = [c for c in response.chunks if c.chunk_id == "dup"]
+    assert len(dup_chunks) == 1
+    assert dup_chunks[0].content == "second version"
+
+
+async def test_duplicate_chunk_ids_across_batches_keep_single_last_wins_row(sqlite_vec_index, embedding_dimension):
+    """A chunk_id appearing in two different batches of one add_chunks call must still leave one row per table (#7059)."""
+    dim = int(embedding_dimension)
+
+    def chunk(cid: str, content: str, value: float) -> EmbeddedChunk:
+        return EmbeddedChunk(
+            content=content,
+            chunk_id=cid,
+            metadata={"document_id": "doc"},
+            chunk_metadata=ChunkMetadata(chunk_id=cid, document_id="doc"),
+            embedding=[value] * dim,
+            embedding_model="test-embedding-model",
+            embedding_dimension=dim,
+        )
+
+    # batch_size=2 puts the two "dup" occurrences in different batches of one call
+    await sqlite_vec_index.add_chunks(
+        [chunk("dup", "first version", 0.1), chunk("other", "other", 0.2), chunk("dup", "second version", 0.3)],
+        batch_size=2,
+    )
+
+    meta, vec, fts = _row_counts(sqlite_vec_index, "dup")
+    assert (meta, vec, fts) == (1, 1, 1), f"tables disagree for duplicated id: metadata={meta} vec0={vec} fts={fts}"
+
+    response = await sqlite_vec_index.query_vector(embedding=np.zeros(dim, dtype=np.float32), k=2, score_threshold=0.0)
+    dup_chunks = [c for c in response.chunks if c.chunk_id == "dup"]
+    assert len(dup_chunks) == 1
+    assert dup_chunks[0].content == "second version"
