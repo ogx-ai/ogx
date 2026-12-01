@@ -683,6 +683,7 @@ async def test_add_chunks_does_not_run_analyze_on_write():
 
 def _make_pgvector_adapter():
     """Create a PGVectorVectorIOAdapter with mock dependencies for pool tests."""
+    from ogx.core.storage.datatypes import KVStoreReference
     from ogx.providers.remote.vector_io.pgvector.config import PGVectorHNSWVectorIndex, PGVectorVectorIOConfig
     from ogx.providers.remote.vector_io.pgvector.pgvector import PGVectorVectorIOAdapter
 
@@ -694,6 +695,7 @@ def _make_pgvector_adapter():
         password="test_password",
         distance_metric="COSINE",
         vector_index=PGVectorHNSWVectorIndex(m=16, ef_construction=64),
+        persistence=KVStoreReference(backend="kv_default", namespace="vector_io::pgvector_test"),
     )
     mock_inference = AsyncMock()
     return PGVectorVectorIOAdapter(config, mock_inference, None)
