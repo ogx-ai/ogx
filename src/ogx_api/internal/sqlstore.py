@@ -6,12 +6,22 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
 from ogx_api import PaginatedResponse
+
+# A recursive JSON-compatible value: a scalar, a sequence, or a mapping of the same.
+# Sequence/Mapping (not list/dict) so the recursive alias stays covariant and accepts
+# the list[X] / dict[X, Y] literals callers actually construct.
+# A PEP 695 ``type`` statement is required: an implicit recursive alias of the form
+# ``X = ... X ...`` blows Pydantic's schema generator into a RecursionError.
+type JsonValue = str | int | float | bool | None | Sequence["JsonValue"] | Mapping[str, "JsonValue"]
+# A value storable in a SQL column: a JSON value, plus datetime for DATETIME columns.
+type SqlValue = JsonValue | datetime
 
 
 class ColumnType(Enum):
@@ -32,7 +42,7 @@ class ColumnDefinition(BaseModel):
     type: ColumnType
     primary_key: bool = False
     nullable: bool = True
-    default: Any = None
+    default: SqlValue | None = None
 
 
 @dataclass(frozen=True)
@@ -40,9 +50,9 @@ class DeleteOperation:
     """A single SQL delete operation."""
 
     table: str
-    where: Mapping[str, Any]
+    where: Mapping[str, SqlValue]
     where_sql: str | None = None
-    where_sql_params: Mapping[str, Any] | None = None
+    where_sql_params: Mapping[str, SqlValue] | None = None
 
 
 class SqlStore(Protocol):
@@ -52,26 +62,28 @@ class SqlStore(Protocol):
 
     async def create_index(self, index_name: str, table: str, columns: Sequence[str]) -> None: ...
 
-    async def insert(self, table: str, data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None: ...
+    async def insert(self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]) -> None: ...
 
     async def upsert(
         self,
         table: str,
-        data: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
         conflict_columns: list[str],
         update_columns: list[str] | None = None,
         update_where_sql: str | None = None,
-        update_where_sql_params: Mapping[str, Any] | None = None,
+        update_where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None: ...
 
-    async def insert_do_nothing(self, table: str, data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None: ...
+    async def insert_do_nothing(
+        self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]
+    ) -> None: ...
 
     async def fetch_all(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
@@ -80,27 +92,27 @@ class SqlStore(Protocol):
     async def fetch_one(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
-    ) -> dict[str, Any] | None: ...
+    ) -> dict[str, SqlValue] | None: ...
 
     async def update(
         self,
         table: str,
-        data: Mapping[str, Any],
-        where: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None: ...
 
     async def delete(
         self,
         table: str,
-        where: Mapping[str, Any],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None: ...
 
     async def delete_many(self, operations: Sequence[DeleteOperation]) -> None: ...
@@ -124,4 +136,4 @@ class SqlStore(Protocol):
     async def shutdown(self) -> None: ...
 
 
-__all__ = ["ColumnDefinition", "ColumnType", "DeleteOperation", "SqlStore"]
+__all__ = ["ColumnDefinition", "ColumnType", "DeleteOperation", "JsonValue", "SqlStore", "SqlValue"]

@@ -5,14 +5,13 @@
 # the root directory of this source tree.
 
 import re
-from typing import Any
 
-from ogx.core.datatypes import User
 from ogx.log import get_logger
 
 from .conditions import (
     Condition,
     ProtectedResource,
+    User,
     has_tenant_scope_mismatch,
     parse_conditions,
 )
@@ -73,20 +72,6 @@ def matches_scope(
     if scope.principal and scope.principal != user:
         return False
     return action in scope.actions
-
-
-def as_list(obj: Any) -> list[Any]:
-    """Wrap a value in a list if it is not already a list.
-
-    Args:
-        obj: A value or list of values.
-
-    Returns:
-        The value wrapped in a list, or the original list.
-    """
-    if isinstance(obj, list):
-        return obj
-    return [obj]
 
 
 def matches_conditions(
@@ -173,12 +158,12 @@ def is_action_allowed(
         for index, rule in enumerate(policy):  # noqa: B007
             if rule.forbid and matches_scope(rule.forbid, action, qualified_resource_id, user.principal):
                 if rule.when:
-                    if matches_conditions(parse_conditions(as_list(rule.when)), resource, user):
+                    if matches_conditions(parse_conditions(rule.when), resource, user):
                         decision = False
                         reason = rule.description or ""
                         break
                 elif rule.unless:
-                    if not matches_conditions(parse_conditions(as_list(rule.unless)), resource, user):
+                    if not matches_conditions(parse_conditions(rule.unless), resource, user):
                         decision = False
                         reason = rule.description or ""
                         break
@@ -188,12 +173,12 @@ def is_action_allowed(
                     break
             elif rule.permit and matches_scope(rule.permit, action, qualified_resource_id, user.principal):
                 if rule.when:
-                    if matches_conditions(parse_conditions(as_list(rule.when)), resource, user):
+                    if matches_conditions(parse_conditions(rule.when), resource, user):
                         decision = True
                         reason = rule.description or ""
                         break
                 elif rule.unless:
-                    if not matches_conditions(parse_conditions(as_list(rule.unless)), resource, user):
+                    if not matches_conditions(parse_conditions(rule.unless), resource, user):
                         decision = True
                         reason = rule.description or ""
                         break

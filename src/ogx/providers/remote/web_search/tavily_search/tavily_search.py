@@ -12,7 +12,7 @@ import httpx2
 from ogx.core.request_headers import NeedsRequestProviderData
 from ogx.providers.utils.common.web_search import check_search_response
 from ogx.web_search import WebSearch, WebSearchResult, WebSearchSource
-from ogx_api import ToolDef
+from ogx_api import ProviderSpec, ToolDef
 
 from .config import TavilySearchConfig
 
@@ -24,6 +24,7 @@ class TavilySearchWebSearchImpl(WebSearch, NeedsRequestProviderData):
 
     # automatically set by the resolver when instantiating the provider
     __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(self, config: TavilySearchConfig):
         self.config = config

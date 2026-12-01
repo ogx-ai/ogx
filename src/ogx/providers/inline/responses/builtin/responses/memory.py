@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import UploadFile
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import PROVIDER_DATA_VAR, RequestProviderDataContext, get_authenticated_user
 from ogx.log import get_logger
 from ogx.providers.inline.responses.builtin.config import MemoryConfig
