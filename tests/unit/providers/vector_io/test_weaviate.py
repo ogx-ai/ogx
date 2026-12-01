@@ -8,6 +8,7 @@ import hashlib
 import uuid
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 
 from ogx.providers.remote.vector_io.weaviate import weaviate as weaviate_module
@@ -207,3 +208,88 @@ async def test_register_vector_store_declares_chunk_id_with_field_tokenization(p
 
     chunk_id_call = next(call for call in property_mock.call_args_list if call.kwargs.get("name") == "chunk_id")
     assert chunk_id_call.kwargs["tokenization"] == weaviate_module.wvc.config.Tokenization.FIELD
+
+
+# ---------------------------------------------------------------------------
+# Query methods: a document whose chunk_content property is not a string
+# must be skipped rather than crashing the whole query -- json.loads() and
+# len() both raise TypeError on non-strings, and len() ran inside the
+# except handler, so one malformed document used to fail the entire query.
+# ---------------------------------------------------------------------------
+
+
+def _make_adapter(config: WeaviateVectorIOConfig) -> WeaviateVectorIOAdapter:
+    return WeaviateVectorIOAdapter(config=config, inference_api=MagicMock(), files_api=None)
+
+
+async def test_query_vector_skips_non_string_chunk_content(index_and_collection):
+    index, collection = index_and_collection
+    good_doc = MagicMock()
+    good_doc.properties = {"chunk_content": _chunk("chunk-a", "hello").model_dump_json()}
+    good_doc.metadata.distance = 0.0
+    bad_doc = MagicMock()
+    bad_doc.properties = {"chunk_content": 123}
+    bad_doc.metadata.distance = 0.0
+    result = MagicMock()
+    result.objects = [good_doc, bad_doc]
+    collection.query.near_vector.return_value = result
+
+    response = await index.query_vector(np.array([0.1, 0.2, 0.3]), 1, 0.0)
+
+    assert [chunk.chunk_id for chunk in response.chunks] == ["chunk-a"]
+
+
+async def test_query_keyword_skips_non_string_chunk_content(index_and_collection):
+    index, collection = index_and_collection
+    doc = MagicMock()
+    doc.properties = {"chunk_content": None}
+    doc.metadata.score = 0.9
+    result = MagicMock()
+    result.objects = [doc]
+    collection.query.bm25.return_value = result
+
+    response = await index.query_keyword("hello", 1, 0.0)
+
+    assert response.chunks == []
+
+
+async def test_query_hybrid_skips_non_string_chunk_content(index_and_collection):
+    index, collection = index_and_collection
+    doc = MagicMock()
+    doc.properties = {"chunk_content": [1, 2, 3]}
+    doc.metadata.score = 0.9
+    result = MagicMock()
+    result.objects = [doc]
+    collection.query.hybrid.return_value = result
+
+    response = await index.query_hybrid(np.array([0.1, 0.2, 0.3]), "hello", 1, 0.0, "rrf")
+
+    assert response.chunks == []
+
+
+async def test_query_vector_with_filters_still_rejected(index_and_collection):
+    index, _ = index_and_collection
+    with pytest.raises(NotImplementedError):
+        await index.query_vector(np.array([0.1]), 1, 0.0, filters={"$eq": "x"})
+
+
+def test_get_client_rejects_missing_cluster_url():
+    adapter = _make_adapter(WeaviateVectorIOConfig(weaviate_cluster_url=None))
+    with pytest.raises(ValueError, match="weaviate_cluster_url is required"):
+        adapter._get_client()
+
+
+def test_get_client_rejects_missing_api_key_for_remote_cluster():
+    adapter = _make_adapter(WeaviateVectorIOConfig(weaviate_cluster_url="https://abc123.eu-central-2.weaviate.cloud"))
+    with pytest.raises(ValueError, match="weaviate_api_key is required"):
+        adapter._get_client()
+
+
+def test_get_client_local_passes_int_port(monkeypatch: pytest.MonkeyPatch):
+    connect_local = MagicMock(name="connect_to_local")
+    monkeypatch.setattr(weaviate_module.weaviate, "connect_to_local", connect_local)
+    adapter = _make_adapter(WeaviateVectorIOConfig(weaviate_cluster_url="localhost:8080"))
+
+    adapter._get_client()
+
+    connect_local.assert_called_once_with(host="localhost", port=8080)

@@ -13,6 +13,7 @@ import chromadb
 from numpy.typing import NDArray
 
 from ogx.core.storage.kvstore import kvstore_impl
+from ogx.core.storage.sqlstore import authorized_sqlstore
 from ogx.log import get_logger
 from ogx.providers.inline.vector_io.chroma import ChromaVectorIOConfig as InlineChromaVectorIOConfig
 from ogx.providers.utils.memory.openai_vector_store_mixin import OpenAIVectorStoreMixin
@@ -20,6 +21,8 @@ from ogx.providers.utils.memory.vector_store import ChunkForDeletion, EmbeddingI
 from ogx.providers.utils.vector_io import load_embedded_chunk_with_backward_compat
 from ogx.providers.utils.vector_io.vector_utils import WeightedInMemoryAggregator
 from ogx_api import (
+    ComparisonFilter,
+    CompoundFilter,
     DeleteChunksRequest,
     EmbeddedChunk,
     FileProcessors,
@@ -39,7 +42,7 @@ from .config import ChromaVectorIOConfig as RemoteChromaVectorIOConfig
 
 log = get_logger(name=__name__, category="vector_io::chroma")
 
-ChromaClientType = chromadb.api.AsyncClientAPI | chromadb.api.ClientAPI
+type ChromaClientType = chromadb.api.AsyncClientAPI | chromadb.api.ClientAPI
 
 VERSION = "v3"
 VECTOR_DBS_PREFIX = f"vector_stores:chroma:{VERSION}::"
@@ -131,6 +134,7 @@ class ChromaIndex(EmbeddingIndex):
         query_string: str,
         k: int,
         score_threshold: float,
+        filters: ComparisonFilter | CompoundFilter | None = None,
     ) -> QueryChunksResponse:
         """
         Perform keyword search using Chroma's built-in where_document feature.
@@ -143,6 +147,10 @@ class ChromaIndex(EmbeddingIndex):
         Returns:
             QueryChunksResponse with combined results
         """
+        # Filters are not yet implemented for Chroma provider
+        if filters is not None:
+            raise NotImplementedError("Chroma provider does not yet support native filtering")
+
         try:
             results = await maybe_await(
                 self.collection.query(
@@ -189,6 +197,7 @@ class ChromaIndex(EmbeddingIndex):
         score_threshold: float,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
+        filters: ComparisonFilter | CompoundFilter | None = None,
     ) -> QueryChunksResponse:
         """
         Hybrid search combining vector similarity and keyword search using configurable reranking.
@@ -202,6 +211,10 @@ class ChromaIndex(EmbeddingIndex):
         Returns:
             QueryChunksResponse with combined results
         """
+        # Filters are not yet implemented for Chroma provider
+        if filters is not None:
+            raise NotImplementedError("Chroma provider does not yet support native filtering")
+
         if reranker_params is None:
             reranker_params = {}
 
@@ -263,28 +276,36 @@ class ChromaVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         )
         log.info(f"Initializing ChromaVectorIOAdapter with url: {config}")
         self.config = config
-        self.client = None
-        self.cache = {}
+        self.client: ChromaClientType | None = None
+        self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
         self._policy = policy or []
+
+    def _client(self) -> ChromaClientType:
+        client = self.client
+        if client is None:
+            raise RuntimeError("Chroma client not initialized. Call initialize() before using vector stores.")
+        return client
 
     async def initialize(self) -> None:
         self.kvstore = await kvstore_impl(self.config.persistence)
 
-        if self.config.metadata_store:
-            from ogx.core.storage.sqlstore import authorized_sqlstore
-
-            self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
-
         if isinstance(self.config, RemoteChromaVectorIOConfig):
+            if self.config.metadata_store:
+                self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
+
             log.info(f"Connecting to Chroma server at: {self.config.url}")
-            url = self.config.url.rstrip("/")
-            parsed = urlparse(url)
+            url = self.config.url
+            if url is None:
+                raise ValueError("Failed to initialize Chroma client: url is required")
+            parsed = urlparse(url.rstrip("/"))
 
             if parsed.path and parsed.path != "/":
                 raise ValueError("URL should not contain a path")
 
-            self.client = await chromadb.AsyncHttpClient(host=parsed.hostname, port=parsed.port)
+            if parsed.hostname is None:
+                raise ValueError("Failed to initialize Chroma client: url must include a host")
+            self.client = await chromadb.AsyncHttpClient(host=parsed.hostname, port=parsed.port or 8000)
         else:
             log.info(f"Connecting to Chroma local db at: {self.config.db_path}")
             self.client = chromadb.PersistentClient(path=self.config.db_path)
@@ -300,13 +321,14 @@ class ChromaVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         key = f"{VECTOR_DBS_PREFIX}{vector_store.identifier}"
         await self.kvstore.set(key=key, value=vector_store.model_dump_json())
 
+        client = self._client()
         collection = await maybe_await(
-            self.client.get_or_create_collection(
+            client.get_or_create_collection(
                 name=vector_store.identifier, metadata={"vector_store": vector_store.model_dump_json()}
             )
         )
         self.cache[vector_store.identifier] = VectorStoreWithIndex(
-            vector_store, ChromaIndex(self.client, collection), self.inference_api
+            vector_store, ChromaIndex(client, collection), self.inference_api
         )
 
     async def unregister_vector_store(self, vector_store_id: str) -> None:
@@ -348,11 +370,12 @@ class ChromaVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         if not vector_store_data:
             raise ValueError(f"Vector DB {vector_store_id} not found in OGX")
 
+        client = self._client()
         vector_store = VectorStore.model_validate_json(vector_store_data)
-        collection = await maybe_await(self.client.get_collection(vector_store_id))
+        collection = await maybe_await(client.get_collection(vector_store_id))
         if not collection:
             raise ValueError(f"Vector DB {vector_store_id} not found in Chroma")
-        index = VectorStoreWithIndex(vector_store, ChromaIndex(self.client, collection), self.inference_api)
+        index = VectorStoreWithIndex(vector_store, ChromaIndex(client, collection), self.inference_api)
         self.cache[vector_store_id] = index
         return index
 
