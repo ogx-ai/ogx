@@ -1014,4 +1014,83 @@ async def test_create_openai_response_with_list_input_stores_ids(
     assert stored_input[0].id != stored_input[1].id
 
 
+async def test_background_response_queued_snapshot_stores_input_with_ids(
+    openai_responses_impl, mock_responses_store, monkeypatch
+):
+    """The queued snapshot of a background response must store input items with ids. (#7057)"""
+
+    async def _no_workers():
+        pass
+
+    # Keep the test hermetic: a live worker would consume the queue item and need a full
+    # lifecycle (and the worker's cancellation handling is not under test here).
+    monkeypatch.setattr(openai_responses_impl, "_ensure_workers_started", _no_workers)
+
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Hi")],
+        ),
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Answer briefly.")],
+        ),
+    ]
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=messages,
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            background=True,
+        )
+    )
+
+    assert mock_responses_store.store_response_object.called
+    stored_input = mock_responses_store.store_response_object.call_args.kwargs["input"]
+    assert len(stored_input) == 2
+    assert all(item.id is not None for item in stored_input)
+    assert all(item.id.startswith("msg_") for item in stored_input)
+    assert stored_input[0].id != stored_input[1].id
+
+
+async def test_background_response_enqueues_prepared_items_matching_queued_snapshot(
+    openai_responses_impl, mock_responses_store, monkeypatch
+):
+    """The background worker must receive the prepared input items (same ids as the queued snapshot),
+    so stored ids stay stable for the response lifetime instead of being re-assigned on completion. (#7057)"""
+
+    async def _no_workers():
+        pass
+
+    # Keep the test hermetic: a live worker would race with get_nowait() for the queue item.
+    monkeypatch.setattr(openai_responses_impl, "_ensure_workers_started", _no_workers)
+
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Hi")],
+        ),
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Answer briefly.")],
+        ),
+    ]
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=messages,
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            background=True,
+        )
+    )
+
+    work_item = openai_responses_impl._background_queue.get_nowait()
+    enqueued_input = work_item.kwargs["input"]
+    assert len(enqueued_input) == 2
+    assert all(item.id is not None for item in enqueued_input)
+
+    queued_input = mock_responses_store.store_response_object.call_args.kwargs["input"]
+    assert [item.id for item in enqueued_input] == [item.id for item in queued_input]
+
+
 # End of file

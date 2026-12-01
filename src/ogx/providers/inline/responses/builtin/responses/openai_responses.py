@@ -1045,12 +1045,9 @@ class OpenAIResponsesImpl:
 
         created_at = int(time.time())
 
-        # Normalize input to list format for storage
-        input_items: list[OpenAIResponseInput] = (
-            [OpenAIResponseMessage(content=request.input, role="user")]
-            if isinstance(request.input, str)
-            else request.input
-        )
+        # Prepare input items for storage (synthesizes a message from string input and
+        # assigns ids where needed), so the queued snapshot matches the foreground path.
+        input_items = self._prepare_input_items_for_storage(request.input)
 
         # Create initial queued response
         queued_response = OpenAIResponseObject(
@@ -1093,7 +1090,9 @@ class OpenAIResponsesImpl:
                     request_context=capture_request_context(),
                     kwargs=dict(
                         response_id=response_id,
-                        input=request.input,
+                        # Pass the prepared items (not the raw input) so the worker's storage
+                        # reuses the queued snapshot's ids instead of assigning new ones.
+                        input=input_items,
                         model=request.model,
                         prompt=request.prompt,
                         instructions=request.instructions,
