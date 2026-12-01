@@ -9,19 +9,25 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ogx.core.access_control.access_control import is_action_allowed
+from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import (
+    AccessRule,
     ModelWithOwner,
     RegistryEntrySource,
+    RoutedProtocol,
 )
 from ogx.core.request_headers import PROVIDER_DATA_VAR, NeedsRequestProviderData, get_authenticated_user
+from ogx.core.store import DistributionRegistry
 from ogx.core.utils.dynamic import instantiate_class_type
 from ogx.log import get_logger
+from ogx.web_search import WebSearch
 from ogx_api import (
     AnthropicListModelsResponse,
     AnthropicModelInfo,
     GetModelRequest,
     GoogleListModelsResponse,
     GoogleModelInfo,
+    Inference,
     ListModelsResponse,
     Model,
     ModelNotFoundError,
@@ -33,9 +39,10 @@ from ogx_api import (
     TypeSafeListModelsResponse,
     TypeSafeModelInfo,
     UnregisterModelRequest,
+    VectorIO,
 )
 
-from .common import CommonRoutingTableImpl, lookup_model
+from .common import CommonRoutingTableImpl, _is_inference_impl, lookup_model
 
 logger = get_logger(name=__name__, category="core::routing_tables")
 
@@ -45,12 +52,20 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
 
     def __init__(
         self,
-        impls_by_provider_id: dict[str, Any],
-        dist_registry: Any,
-        policy: list[Any],
+        impls_by_provider_id: dict[str, RoutedProtocol],
+        dist_registry: DistributionRegistry,
+        policy: list[AccessRule],
     ) -> None:
         super().__init__(impls_by_provider_id, dist_registry, policy)
         self.listed_providers: set[str] = set()
+
+    async def initialize(self) -> None:
+        # Inject the routing table into the inference providers so they can look up
+        # registered models (the ModelStore interface).
+        for p in self.impls_by_provider_id.values():
+            if not _is_inference_impl(p):
+                continue
+            p.model_store = self
 
     async def _resolve_auto_model(self, provider_id: str, model_type: ModelType) -> str:
         """Resolve provider_model_id="auto" to an actual model from the provider.
@@ -72,6 +87,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             raise ValueError(f"Provider '{provider_id}' not found in routing table")
 
         provider = self.impls_by_provider_id[provider_id]
+        if not _is_inference_impl(provider):
+            raise ValueError(f"Provider '{provider_id}' is not an inference provider")
 
         try:
             models = await provider.list_models()
@@ -94,6 +111,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         # - Prefer recently-used models (likely cached/warm)
         # - Validate availability with a lightweight health check
         selected_model = matching_models[0]
+        if not selected_model.provider_resource_id:
+            raise ValueError(f"Provider '{provider_id}' model {selected_model.identifier} has no provider resource id")
         return selected_model.provider_resource_id
 
     async def refresh(self) -> None:
@@ -113,6 +132,8 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
                 self.listed_providers.discard(model.provider_id)
 
         for provider_id, provider in self.impls_by_provider_id.items():
+            if not _is_inference_impl(provider):
+                continue
             refresh = await provider.should_refresh_models()
             refresh = refresh or provider_id not in self.listed_providers
             if not refresh:
@@ -156,6 +177,9 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             if not isinstance(provider, NeedsRequestProviderData):
                 continue
 
+            if not _is_inference_impl(provider):
+                continue
+
             # Check if provider has a validator (some providers like ollama don't need per-request credentials)
             spec = getattr(provider, "__provider_spec__", None)
             if not spec or not getattr(spec, "provider_data_validator", None):
@@ -193,7 +217,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
                     )
 
                     # Apply RBAC check - only include models user has read permission for
-                    if is_action_allowed(self.policy, "read", temp_model, user):
+                    if is_action_allowed(self.policy, Action.READ, temp_model, user):
                         dynamic_models.append(model)
                     else:
                         logger.debug(
@@ -218,7 +242,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
 
     async def _get_all_models(self) -> list[Model]:
         """Fetch all models from registry and provider_data, deduplicating by identifier."""
-        registry_models = await self.get_all_with_type("model")
+        registry_models = [m for m in await self.get_all_with_type("model") if isinstance(m, ModelWithOwner)]
         dynamic_models = await self._get_dynamic_models_from_provider_data()
         registry_identifiers = {m.identifier for m in registry_models}
         unique_dynamic_models = [m for m in dynamic_models if m.identifier not in registry_identifiers]
@@ -325,7 +349,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         ]
         return TypeSafeListModelsResponse(models=typesafe_models)
 
-    async def get_model(self, request_or_model_id: GetModelRequest | str) -> Model:
+    async def get_model(self, request_or_model_id: GetModelRequest | str) -> ModelWithOwner:
         # Support both the public Models API (GetModelRequest) and internal ModelStore interface (string)
         if isinstance(request_or_model_id, GetModelRequest):
             model_id = request_or_model_id.model_id
@@ -333,7 +357,11 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             model_id = request_or_model_id
         return await lookup_model(self, model_id)
 
-    async def get_provider_impl(self, model_id: str) -> Any:
+    async def get_provider_impl(
+        self, model_id: str, provider_id: str | None = None
+    ) -> Inference | VectorIO | WebSearch:
+        # provider_id is accepted for signature compatibility with the base table; the models
+        # table always resolves the serving provider through the model registry.
         model = await lookup_model(self, model_id)
         if model.provider_id not in self.impls_by_provider_id:
             raise ValueError(f"Provider {model.provider_id} not found in the routing table")
@@ -354,7 +382,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
 
     async def register_model(
         self,
-        request: RegisterModelRequest | str | None = None,
+        request: RegisterModelRequest | None = None,
         *,
         model_id: str | None = None,
         provider_model_id: str | None = None,
@@ -363,7 +391,7 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         model_type: ModelType | None = None,
         model_validation: bool | None = None,
     ) -> Model:
-        # Support both the public Models API (RegisterModelRequest) and legacy parameter-based interface
+        # Support both the public Models API (RegisterModelRequest) and the parameter-based interface
         if isinstance(request, RegisterModelRequest):
             model_id = request.model_id
             provider_model_id = request.provider_model_id
@@ -371,9 +399,6 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             metadata = request.metadata or {}
             model_type = request.model_type
             model_validation = request.model_validation
-        elif isinstance(request, str):
-            # Legacy positional argument: register_model("model-id", ...)
-            model_id = request
 
         if model_id is None:
             raise ValueError("Either request or model_id must be provided")
@@ -428,20 +453,19 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
             source=RegistryEntrySource.via_register_api,
         )
         registered_model = await self.register_object(model)
+        if not isinstance(registered_model, ModelWithOwner):
+            raise ValueError("Failed to register model: provider did not return a model object")
         return registered_model
 
     async def unregister_model(
         self,
-        request: UnregisterModelRequest | str | None = None,
+        request: UnregisterModelRequest | None = None,
         *,
         model_id: str | None = None,
     ) -> None:
-        # Support both the public Models API (UnregisterModelRequest) and legacy parameter-based interface
+        # Support both the public Models API (UnregisterModelRequest) and the parameter-based interface
         if isinstance(request, UnregisterModelRequest):
             model_id = request.model_id
-        elif isinstance(request, str):
-            # Legacy positional argument: unregister_model("model-id")
-            model_id = request
 
         if model_id is None:
             raise ValueError("Either request or model_id must be provided")
@@ -456,20 +480,20 @@ class ModelsRoutingTable(CommonRoutingTableImpl, Models):
         provider_id: str,
         models: list[Model],
     ) -> None:
-        existing_models = await self.get_all_with_type("model")
+        existing_models = [m for m in await self.get_all_with_type("model") if isinstance(m, ModelWithOwner)]
 
         # we may have an alias for the model registered by the user (or during initialization
         # from config.yaml) that we need to keep track of
         model_ids = {}
-        for model in existing_models:
-            if model.provider_id != provider_id:
+        for existing_model in existing_models:
+            if existing_model.provider_id != provider_id:
                 continue
-            if model.source == RegistryEntrySource.via_register_api:
-                model_ids[model.provider_resource_id] = model.identifier
+            if existing_model.source == RegistryEntrySource.via_register_api:
+                model_ids[existing_model.provider_resource_id] = existing_model.identifier
                 continue
 
-            logger.debug("Unregistering model", model=model.identifier)
-            await self.unregister_object(model)
+            logger.debug("Unregistering model", model=existing_model.identifier)
+            await self.unregister_object(existing_model)
 
         for model in models:
             # Determine what the identifier will be for this provider-listed model

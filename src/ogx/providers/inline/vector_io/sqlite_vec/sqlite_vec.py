@@ -70,6 +70,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -544,6 +545,10 @@ class SQLiteVecVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresPro
     This class handles vector database registration (with metadata stored in a table named `vector_stores`)
     and creates a cache of VectorStoreWithIndex instances (each wrapping a SQLiteVecIndex).
     """
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(
         self,

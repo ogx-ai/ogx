@@ -10,7 +10,6 @@ apis:
 - responses
 - skills
 - systemone
-- tool_runtime
 - vector_io
 - web_search
 providers:
@@ -80,6 +79,7 @@ providers:
       api_key: ${env.GEMINI_API_KEY:=}
       access_token: ${env.GEMINI_ACCESS_TOKEN:=}
       project: ${env.GEMINI_AI_PROJECT:=}
+      base_url: ${env.GEMINI_BASE_URL:=https://generativelanguage.googleapis.com/v1beta/openai/}
   - provider_id: ${env.VERTEX_AI_PROJECT:+vertexai}
     provider_type: remote::vertexai
     config:
@@ -258,14 +258,15 @@ providers:
   - provider_id: builtin
     provider_type: inline::builtin
     config:
+      sqlstore:
+        table_name: skills
+        backend: sql_default
       persistence:
         namespace: skills
         backend: kv_default
-  tool_runtime:
-  - provider_id: file-search
-    provider_type: inline::file-search
-  - provider_id: model-context-protocol
-    provider_type: remote::model-context-protocol
+  web_search:
+  - provider_id: placeholder
+    provider_type: inline::placeholder
   batches:
   - provider_id: reference
     provider_type: inline::reference
@@ -279,9 +280,6 @@ providers:
     config:
       base_url: ${env.TYPESAFE_BASE_URL:=https://api.typesafe.ai}
       api_key: ${env.TYPESAFE_API_KEY:=}
-  web_search:
-  - provider_id: placeholder
-    provider_type: inline::placeholder
 storage:
   backends:
     kv_default:

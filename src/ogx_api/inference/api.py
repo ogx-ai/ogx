@@ -7,6 +7,7 @@
 from collections.abc import AsyncIterator
 from typing import Protocol, runtime_checkable
 
+from ogx_api.datatypes import ProviderSpec
 from ogx_api.messages.models import (
     AnthropicCountTokensRequest,
     AnthropicCountTokensResponse,
@@ -149,6 +150,32 @@ class Inference(InferenceProvider):
     - SystemOne (judgment/decision) models: these models answer calibrated questions about a
       piece of state (a probability, a choice, or a rubric score) instead of generating text.
     """
+
+    # Set by the provider resolver when the impl is instantiated by the distribution system
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
+    async def initialize(self) -> None: ...
+
+    async def shutdown(self) -> None: ...
+
+    # Model management contract (the Models API surface is served through this impl);
+    # providers and the InferenceRouter override these.
+    async def register_model(self, model: Model) -> Model:
+        """Register a model with this impl and return the (possibly modified) model."""
+        raise NotImplementedError(f"{self.__class__.__name__} does not support model registration")
+
+    async def unregister_model(self, model_id: str) -> None:
+        """Remove a previously registered model from this impl."""
+        raise NotImplementedError(f"{self.__class__.__name__} does not support model unregistration")
+
+    async def list_models(self) -> list[Model] | None:
+        """Return the models this impl serves, or None if the impl does not track them."""
+        raise NotImplementedError(f"{self.__class__.__name__} does not support listing models")
+
+    async def should_refresh_models(self) -> bool:
+        """Whether the Stack should periodically re-query this impl for its model list."""
+        raise NotImplementedError(f"{self.__class__.__name__} does not support model refresh")
 
     async def list_chat_completions(
         self,

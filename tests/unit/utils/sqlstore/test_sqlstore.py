@@ -6,6 +6,7 @@
 
 import sys
 import time
+from datetime import UTC, datetime
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -17,7 +18,7 @@ from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
 from ogx.core.storage.sqlstore.sqlstore import SqliteSqlStoreConfig
 
 _SQLSTORE_MODULE = sys.modules[SqlAlchemySqlStoreImpl.__module__]
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation
 
 
 async def test_sqlstore_shutdown_disposes_engine():
@@ -703,5 +704,126 @@ async def test_late_table_creation_after_engine_init():
         result = await store.fetch_all("late_table")
         assert len(result.data) == 1
         assert result.data[0]["value"] == "world"
+
+        await store.shutdown()
+
+
+async def test_insert_do_nothing_skips_conflicts_and_inserts_new():
+    with TemporaryDirectory() as tmp_dir:
+        db_path = tmp_dir + "/do_nothing.db"
+        store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=db_path))
+
+        await store.create_table(
+            "flags",
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "value": ColumnType.STRING,
+            },
+        )
+
+        await store.insert_do_nothing("flags", {"id": "a", "value": "first"})
+        row = await store.fetch_one("flags", {"id": "a"})
+        assert row == {"id": "a", "value": "first"}
+
+        # A conflicting insert is dropped silently instead of raising.
+        await store.insert_do_nothing("flags", {"id": "a", "value": "second"})
+        row = await store.fetch_one("flags", {"id": "a"})
+        assert row == {"id": "a", "value": "first"}
+
+        # Batch insert: only the non-conflicting row is added.
+        await store.insert_do_nothing(
+            "flags",
+            [
+                {"id": "a", "value": "again"},
+                {"id": "b", "value": "second-row"},
+            ],
+        )
+        result = await store.fetch_all("flags", order_by=[("id", "asc")])
+        assert result.data == [
+            {"id": "a", "value": "first"},
+            {"id": "b", "value": "second-row"},
+        ]
+
+
+async def test_delete_many_deletes_multiple_rows():
+    with TemporaryDirectory() as tmp_dir:
+        db_path = tmp_dir + "/delete_many.db"
+        store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=db_path))
+
+        await store.create_table(
+            "items",
+            {
+                "id": ColumnDefinition(type=ColumnType.INTEGER, primary_key=True),
+                "value": ColumnType.INTEGER,
+            },
+        )
+        await store.insert(
+            "items",
+            [
+                {"id": 1, "value": 10},
+                {"id": 2, "value": 20},
+                {"id": 3, "value": 30},
+            ],
+        )
+
+        await store.delete_many(
+            [
+                DeleteOperation(table="items", where={"id": 1}),
+                DeleteOperation(table="items", where={"value": {">=": 30}}),
+            ]
+        )
+        result = await store.fetch_all("items")
+        assert result.data == [{"id": 2, "value": 20}]
+
+        # An empty operation list is a no-op.
+        await store.delete_many([])
+        result = await store.fetch_all("items")
+        assert result.data == [{"id": 2, "value": 20}]
+
+        # An operation without a where clause is rejected.
+        with pytest.raises(ValueError, match="where is required for delete"):
+            await store.delete_many([DeleteOperation(table="items", where={})])
+        result = await store.fetch_all("items")
+        assert len(result.data) == 1
+
+
+async def test_sqlvalue_json_and_datetime_roundtrip():
+    """Nested JSON values and datetimes survive a store roundtrip unchanged."""
+    with TemporaryDirectory() as tmp_dir:
+        db_path = tmp_dir + "/sqlvalue.db"
+        store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=db_path))
+
+        await store.create_table(
+            "docs",
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "payload": ColumnType.JSON,
+                "stamped_at": ColumnType.DATETIME,
+            },
+        )
+
+        timestamp = datetime(2026, 5, 1, 12, 30, 0, tzinfo=UTC)
+        payload = {
+            "count": 3,
+            "ratio": 1.5,
+            "flag": True,
+            "missing": None,
+            "tags": ["a", "b"],
+            "attrs": {"role": ["admin"], "depth": {"nested": [1, 2, 3]}},
+        }
+
+        await store.insert("docs", {"id": "doc-1", "payload": payload, "stamped_at": timestamp})
+        row = await store.fetch_one("docs", {"id": "doc-1"})
+        assert row is not None
+        assert row["payload"] == payload
+        assert row["stamped_at"].replace(tzinfo=None) == timestamp.replace(tzinfo=None)
+
+        # update and delete accept the same value vocabulary
+        await store.update("docs", {"payload": {"count": 4}}, {"id": "doc-1"})
+        row = await store.fetch_one("docs", {"id": "doc-1"})
+        assert row["payload"] == {"count": 4}
+
+        await store.delete("docs", {"id": "doc-1"})
+        assert await store.fetch_one("docs", {"id": "doc-1"}) is None
 
         await store.shutdown()
