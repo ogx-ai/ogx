@@ -379,6 +379,114 @@ class TestBackgroundResponseCancellation:
 
         assert response_id not in impl._background_response_status_locks
 
+    async def test_shutdown_while_worker_is_processing_does_not_hang(self):
+        """shutdown() must reap a worker cancelled mid-processing instead of hanging."""
+        impl = _make_responses_impl()
+        started = asyncio.Event()
+        unblock = asyncio.Event()
+
+        async def blocking_loop(**kwargs):
+            started.set()
+            await unblock.wait()
+
+        with patch.object(impl, "_run_background_response_loop", side_effect=blocking_loop):
+            await impl._ensure_workers_started()
+            impl._background_queue.put_nowait(
+                _BackgroundWorkItem(request_context=capture_request_context(), kwargs={"response_id": "resp-shutdown"})
+            )
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+
+            await asyncio.wait_for(impl.shutdown(), timeout=1.0)
+
+        assert len(impl._background_worker_tasks) == 0
+        assert "resp-shutdown" not in impl._background_response_tasks
+        assert "resp-shutdown" not in impl._background_response_status_locks
+        await asyncio.wait_for(impl._background_queue.join(), timeout=1.0)
+        impl.responses_store.update_response_object.assert_not_called()
+
+    async def test_worker_cancellation_while_processing_propagates(self):
+        """Cancelling a worker task directly while mid-processing must propagate CancelledError."""
+        impl = _make_responses_impl()
+        started = asyncio.Event()
+        child_cancelled = asyncio.Event()
+
+        async def blocking_loop(**kwargs):
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                child_cancelled.set()
+                raise
+
+        with patch.object(impl, "_run_background_response_loop", side_effect=blocking_loop):
+            worker_task = create_detached_background_task(impl._background_worker())
+            impl._background_queue.put_nowait(
+                _BackgroundWorkItem(
+                    request_context=capture_request_context(),
+                    kwargs={"response_id": "resp-worker-cancel"},
+                )
+            )
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+
+            worker_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(worker_task, timeout=1.0)
+
+        assert child_cancelled.is_set()
+        assert "resp-worker-cancel" not in impl._background_response_tasks
+        assert "resp-worker-cancel" not in impl._background_response_status_locks
+        await asyncio.wait_for(impl._background_queue.join(), timeout=1.0)
+        impl.responses_store.update_response_object.assert_not_called()
+
+    async def test_cancel_response_keeps_worker_alive_for_next_item(self):
+        """Cancelling a single response must not kill the worker handling subsequent items."""
+        impl = _make_responses_impl()
+        first_started = asyncio.Event()
+        second_processed = asyncio.Event()
+        stored_response = _OpenAIResponseObjectWithInputAndMessages(
+            id="resp-cancel-1",
+            created_at=1234567890,
+            model="test-model",
+            status="in_progress",
+            output=[],
+            background=True,
+            input=[],
+            store=True,
+        )
+        impl.responses_store.get_response_object = AsyncMock(return_value=stored_response)
+
+        async def mock_response_loop(**kwargs):
+            if kwargs["response_id"] == "resp-cancel-1":
+                first_started.set()
+                await asyncio.Future()
+            else:
+                second_processed.set()
+
+        with patch.object(impl, "_run_background_response_loop", side_effect=mock_response_loop):
+            worker_task = create_detached_background_task(impl._background_worker())
+            impl._background_queue.put_nowait(
+                _BackgroundWorkItem(request_context=capture_request_context(), kwargs={"response_id": "resp-cancel-1"})
+            )
+            await asyncio.wait_for(first_started.wait(), timeout=1.0)
+
+            await impl.cancel_openai_response("resp-cancel-1")
+            await asyncio.wait_for(impl._background_queue.join(), timeout=1.0)
+            assert not worker_task.done()
+
+            impl._background_queue.put_nowait(
+                _BackgroundWorkItem(request_context=capture_request_context(), kwargs={"response_id": "resp-next-2"})
+            )
+            await asyncio.wait_for(second_processed.wait(), timeout=1.0)
+            await asyncio.wait_for(impl._background_queue.join(), timeout=1.0)
+
+            worker_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(worker_task, timeout=1.0)
+
+        assert stored_response.status == "cancelled"
+        assert "resp-cancel-1" not in impl._background_response_tasks
+        assert "resp-next-2" not in impl._background_response_tasks
+
 
 class TestBackgroundResponseParameters:
     async def test_background_enqueue_preserves_sampling_and_cache_parameters(self):
