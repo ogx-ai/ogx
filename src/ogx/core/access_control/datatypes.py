@@ -5,7 +5,7 @@
 # the root directory of this source tree.
 
 from enum import StrEnum
-from typing import Any, Self
+from typing import Self
 
 from pydantic import BaseModel, model_validator
 
@@ -44,12 +44,12 @@ class RouteScope(BaseModel):
     paths: str | list[str]
 
 
-def _mutually_exclusive(obj: Any, a: str, b: str) -> None:
+def _mutually_exclusive(obj: object, a: str, b: str) -> None:
     if getattr(obj, a) and getattr(obj, b):
         raise ValueError(f"{a} and {b} are mutually exclusive")
 
 
-def _require_one_of(obj: Any, a: str, b: str) -> None:
+def _require_one_of(obj: object, a: str, b: str) -> None:
     if not getattr(obj, a) and not getattr(obj, b):
         raise ValueError(f"on of {a} or {b} is required")
 
@@ -116,14 +116,10 @@ class AccessRule(BaseModel):
         _require_one_of(self, "permit", "forbid")
         _mutually_exclusive(self, "permit", "forbid")
         _mutually_exclusive(self, "when", "unless")
-        if isinstance(self.when, list):
+        if self.when:
             parse_conditions(self.when)
-        elif self.when:
-            parse_conditions([self.when])
-        if isinstance(self.unless, list):
+        if self.unless:
             parse_conditions(self.unless)
-        elif self.unless:
-            parse_conditions([self.unless])
         return self
 
 
@@ -181,12 +177,8 @@ class RouteAccessRule(BaseModel):
         _require_one_of(self, "permit", "forbid")
         _mutually_exclusive(self, "permit", "forbid")
         _mutually_exclusive(self, "when", "unless")
-        if isinstance(self.when, list):
+        if self.when:
             parse_conditions(self.when)
-        elif self.when:
-            parse_conditions([self.when])
-        if isinstance(self.unless, list):
+        if self.unless:
             parse_conditions(self.unless)
-        elif self.unless:
-            parse_conditions([self.unless])
         return self

@@ -78,7 +78,6 @@ uv run ogx go
 
 - [官方文档 (Documentation)](https://ogx-ai.github.io/docs) — 完整技术参考
 - [OpenAI API 兼容性矩阵 (OpenAI API Compatibility)](https://ogx-ai.github.io/docs/api-openai) — API 端点覆盖范围与 Provider 矩阵
-- [入门实践 Notebook (Getting Started Notebook)](./docs/getting_started.ipynb) — 文本与多模态视觉推理端到端教程
 - [贡献指南 (Contributing)](CONTRIBUTING.md) — 如何参与开源贡献
 
 **官方客户端 SDK：**

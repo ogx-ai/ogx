@@ -184,6 +184,21 @@ class TestBedrockConfigAuthDetection:
         config = BedrockConfig(api_key="my-bearer-token")
         assert config.has_bearer_token() is True
 
+    def test_has_bearer_token_with_field_name(self):
+        """The auth_credential field name itself stays accepted (validate_by_name)."""
+        from ogx.providers.remote.inference.bedrock.config import BedrockConfig
+
+        config = BedrockConfig(auth_credential="my-bearer-token")
+        assert config.has_bearer_token() is True
+
+    def test_provider_data_validator_accepts_legacy_alias(self):
+        """The provider data validator keeps accepting the legacy alias spelling."""
+        from ogx.providers.remote.inference.bedrock.config import BedrockProviderDataValidator
+
+        validator = BedrockProviderDataValidator(**{"aws_bearer_token_bedrock": "legacy-token"})
+        assert validator.aws_bedrock_bearer_token is not None
+        assert validator.aws_bedrock_bearer_token.get_secret_value() == "legacy-token"
+
     def test_has_bearer_token_without_token(self):
         """Config should detect when bearer token is absent."""
         from ogx.providers.remote.inference.bedrock.config import BedrockConfig

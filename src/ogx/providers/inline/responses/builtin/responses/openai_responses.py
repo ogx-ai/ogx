@@ -62,6 +62,7 @@ from ogx_api import (
     OpenAIResponseCompaction,
     OpenAIResponseError,
     OpenAIResponseInput,
+    OpenAIResponseInputFunctionToolCallOutput,
     OpenAIResponseInputMessageContentFile,
     OpenAIResponseInputMessageContentImage,
     OpenAIResponseInputMessageContentText,
@@ -697,30 +698,7 @@ class OpenAIResponsesImpl:
         input: str | list[OpenAIResponseInput],
         messages: list[OpenAIMessageParam],
     ) -> None:
-        new_input_id = f"msg_{uuid.uuid4()}"
-        # Type input_items_data as the full OpenAIResponseInput union to avoid list invariance issues
-        input_items_data: list[OpenAIResponseInput] = []
-
-        if isinstance(input, str):
-            # synthesize a message from the input string
-            input_content = OpenAIResponseInputMessageContentText(text=input)
-            input_content_item = OpenAIResponseMessage(
-                role="user",
-                content=[input_content],
-                id=new_input_id,
-            )
-            input_items_data = [input_content_item]
-        else:
-            # we already have a list of messages
-            for input_item in input:
-                if isinstance(input_item, OpenAIResponseMessage):
-                    # These may or may not already have an id, so dump to dict, check for id, and add if missing
-                    input_item_dict = input_item.model_dump()
-                    if "id" not in input_item_dict:
-                        input_item_dict["id"] = new_input_id
-                    input_items_data.append(OpenAIResponseMessage(**input_item_dict))
-                else:
-                    input_items_data.append(input_item)
+        input_items_data = self._prepare_input_items_for_storage(input)
 
         await self.responses_store.store_response_object(
             response_object=response,
@@ -737,7 +715,6 @@ class OpenAIResponsesImpl:
         This method is called once at the start of streaming to prepare input items
         that will be reused across multiple persistence calls during streaming.
         """
-        new_input_id = f"msg_{uuid.uuid4()}"
         input_items_data: list[OpenAIResponseInput] = []
 
         if isinstance(input, str):
@@ -745,16 +722,21 @@ class OpenAIResponsesImpl:
             input_content_item = OpenAIResponseMessage(
                 role="user",
                 content=[input_content],
-                id=new_input_id,
+                id=f"msg_{uuid.uuid4()}",
             )
             input_items_data = [input_content_item]
         else:
             for input_item in input:
                 if isinstance(input_item, OpenAIResponseMessage):
                     input_item_dict = input_item.model_dump()
-                    if "id" not in input_item_dict:
-                        input_item_dict["id"] = new_input_id
+                    if not input_item_dict.get("id"):
+                        input_item_dict["id"] = f"msg_{uuid.uuid4()}"
                     input_items_data.append(OpenAIResponseMessage(**input_item_dict))
+                elif isinstance(input_item, OpenAIResponseInputFunctionToolCallOutput):
+                    input_item_dict = input_item.model_dump()
+                    if not input_item_dict.get("id"):
+                        input_item_dict["id"] = f"msg_{uuid.uuid4()}"
+                    input_items_data.append(OpenAIResponseInputFunctionToolCallOutput(**input_item_dict))
                 else:
                     input_items_data.append(input_item)
 
@@ -1063,12 +1045,9 @@ class OpenAIResponsesImpl:
 
         created_at = int(time.time())
 
-        # Normalize input to list format for storage
-        input_items: list[OpenAIResponseInput] = (
-            [OpenAIResponseMessage(content=request.input, role="user")]
-            if isinstance(request.input, str)
-            else request.input
-        )
+        # Prepare input items for storage (synthesizes a message from string input and
+        # assigns ids where needed), so the queued snapshot matches the foreground path.
+        input_items = self._prepare_input_items_for_storage(request.input)
 
         # Create initial queued response
         queued_response = OpenAIResponseObject(
@@ -1112,6 +1091,10 @@ class OpenAIResponsesImpl:
                     kwargs=dict(
                         response_id=response_id,
                         input=request.input,
+                        # Prepared input items for the worker's storage: reusing the queued
+                        # snapshot's ids keeps them stable for the response lifetime. Kept
+                        # separate from `input` so generation uses the raw request input.
+                        input_items=input_items,
                         model=request.model,
                         prompt=request.prompt,
                         instructions=request.instructions,
@@ -1162,6 +1145,7 @@ class OpenAIResponsesImpl:
         skills: list[str] | None = None,
         previous_response_id: str | None = None,
         conversation: str | None = None,
+        input_items: list[OpenAIResponseInput] | None = None,
         store: bool | None = True,
         temperature: float | None = None,
         top_p: float | None = None,
@@ -1235,7 +1219,11 @@ class OpenAIResponsesImpl:
             memory=memory,
             background=True,
         )  # type: ignore[call-arg]
-        stream_gen = self._create_streaming_response(request, response_id=response_id)
+        # Prepared input items are only a storage hint for the new input. With a conversation
+        # the streaming path may merge stored conversation items into the input, so fall back
+        # to its own preparation in that case.
+        storage_input_items = None if conversation is not None else input_items
+        stream_gen = self._create_streaming_response(request, response_id=response_id, input_items=storage_input_items)
 
         result_response = None
 
@@ -1282,6 +1270,7 @@ class OpenAIResponsesImpl:
         self,
         request: CreateResponseRequest,
         response_id: str | None = None,
+        input_items: list[OpenAIResponseInput] | None = None,
     ) -> AsyncIterator[OpenAIResponseObjectStream]:
         extra_body = request.model_extra.get("extra_body") if request.model_extra else None
 
@@ -1417,8 +1406,12 @@ class OpenAIResponsesImpl:
             # Store only new input when building on a previous response (O(n) vs O(n²) storage).
             # If auto-compaction rewrote the history, store the effective compacted input as a full snapshot
             # so subsequent previous_response_id turns continue from the compacted context.
+            # Background responses may carry input items already prepared (with ids) at enqueue time;
+            # reuse them so stored ids stay stable instead of being re-assigned on completion.
             incremental = bool(request.previous_response_id) and not compacted_history_applied
-            if incremental:
+            if input_items is not None:
+                input_items_for_storage = input_items
+            elif incremental:
                 input_items_for_storage = self._prepare_input_items_for_storage(request.input)
             else:
                 input_items_for_storage = self._prepare_input_items_for_storage(all_input)
