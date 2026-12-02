@@ -42,64 +42,27 @@ def load_metrics(result_dir: Path) -> dict | None:
 def find_results() -> list[dict]:
     """Scan results directory and collect all benchmark results."""
     rows = []
-    if not RESULTS_DIR.exists():
-        return rows
-
-    for backend_dir in sorted(RESULTS_DIR.iterdir()):
-        if not backend_dir.is_dir():
+    for result_dir in sorted(path.parent for path in RESULTS_DIR.glob("*/*/**/metrics.json") if path.is_file()):
+        metrics = load_metrics(result_dir)
+        if not metrics:
             continue
-        backend = backend_dir.name  # "openai" or "ogx"
 
-        for bench_dir in sorted(backend_dir.iterdir()):
-            if not bench_dir.is_dir():
-                continue
-            benchmark = bench_dir.name
-
-            # Check for dataset subdirs (BEIR) or direct metrics
-            has_subdirs = any(d.is_dir() for d in bench_dir.iterdir())
-            if has_subdirs:
-                for dataset_dir in sorted(bench_dir.iterdir()):
-                    if not dataset_dir.is_dir():
-                        continue
-
-                    # Check for search mode subdirs
-                    metrics = load_metrics(dataset_dir)
-                    if metrics:
-                        rows.append(
-                            {
-                                "backend": backend,
-                                "benchmark": benchmark,
-                                "dataset": dataset_dir.name,
-                                "search_mode": metrics.get("search_mode", "default"),
-                                "metrics": metrics,
-                            }
-                        )
-                    else:
-                        for mode_dir in sorted(dataset_dir.iterdir()):
-                            if mode_dir.is_dir():
-                                m = load_metrics(mode_dir)
-                                if m:
-                                    rows.append(
-                                        {
-                                            "backend": backend,
-                                            "benchmark": benchmark,
-                                            "dataset": mode_dir.parent.name,
-                                            "search_mode": m.get("search_mode", mode_dir.name),
-                                            "metrics": m,
-                                        }
-                                    )
-            else:
-                metrics = load_metrics(bench_dir)
-                if metrics:
-                    rows.append(
-                        {
-                            "backend": backend,
-                            "benchmark": benchmark,
-                            "dataset": "-",
-                            "search_mode": metrics.get("search_mode", "default"),
-                            "metrics": metrics,
-                        }
-                    )
+        # run_benchmark writes <backend>/<benchmark>[/<dataset>][/<search mode>][/contextual].
+        backend, benchmark, *parts = result_dir.relative_to(RESULTS_DIR).parts
+        if parts and parts[-1] == "contextual":
+            parts.pop()
+        mode = "default"
+        if parts and (len(parts) > 1 or parts[-1] in ("vector", "hybrid", "keyword")):
+            mode = parts.pop()
+        rows.append(
+            {
+                "backend": backend,
+                "benchmark": benchmark,
+                "dataset": parts[0] if parts else "-",
+                "search_mode": metrics.get("search_mode", mode),
+                "metrics": metrics,
+            }
+        )
 
     return rows
 
