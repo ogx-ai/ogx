@@ -176,9 +176,10 @@ class TestPathContainment:
 
         file_id = provider._generate_file_id()
         poisoned_path = Path(provider.config.storage_dir) / ".." / "etc" / "passwd"
+        table = provider.config.metadata_store.table_name
 
         await provider.sql_store.insert(
-            "openai_files",
+            table,
             {
                 "id": file_id,
                 "filename": "innocent.txt",
@@ -199,8 +200,9 @@ class TestPathContainment:
         assert provider.sql_store is not None
 
         file_id = provider._generate_file_id()
+        table = provider.config.metadata_store.table_name
         await provider.sql_store.insert(
-            "openai_files",
+            table,
             {
                 "id": file_id,
                 "filename": "innocent.txt",
@@ -217,7 +219,7 @@ class TestPathContainment:
         await raw._ensure_engine()
         async with raw._engine.connect() as conn:
             await conn.execute(
-                text("UPDATE openai_files SET file_path = :p WHERE id = :id"),
+                text(f"UPDATE {table} SET file_path = :p WHERE id = :id"),
                 {"p": b"\x00\x01", "id": file_id},
             )
             await conn.commit()
@@ -233,9 +235,10 @@ class TestPathContainment:
         file_id = provider._generate_file_id()
         on_disk = Path(provider.config.storage_dir) / file_id
         on_disk.write_text("still here")
+        table = provider.config.metadata_store.table_name
 
         await provider.sql_store.insert(
-            "openai_files",
+            table,
             {
                 "id": file_id,
                 "filename": "innocent.txt",
@@ -252,7 +255,7 @@ class TestPathContainment:
         await raw._ensure_engine()
         async with raw._engine.connect() as conn:
             await conn.execute(
-                text("UPDATE openai_files SET expires_at = :e WHERE id = :id"),
+                text(f"UPDATE {table} SET expires_at = :e WHERE id = :id"),
                 {"e": "garbage", "id": file_id},
             )
             await conn.commit()
@@ -260,7 +263,7 @@ class TestPathContainment:
         # Must not raise, and must not delete the file or the row.
         await provider._delete_if_expired(file_id)
         assert on_disk.exists()
-        row = await provider.sql_store.fetch_one("openai_files", where={"id": file_id})
+        row = await provider.sql_store.fetch_one(table, where={"id": file_id})
         assert row is not None
 
 

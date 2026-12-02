@@ -166,7 +166,9 @@ class S3FilesImpl(Files):
         where: dict[str, str | dict] = {"id": file_id}
         if not return_expired:
             where["expires_at"] = {">": self._now()}
-        if not (row := await self.sql_store.fetch_one("openai_files", where=where, action=action)):
+        if not (
+            row := await self.sql_store.fetch_one(self._config.metadata_store.table_name, where=where, action=action)
+        ):
             raise OpenAIFileObjectNotFoundError(file_id)
         return row
 
@@ -182,7 +184,7 @@ class S3FilesImpl(Files):
             if e.response["Error"]["Code"] != "NoSuchKey":
                 raise RuntimeError(f"Failed to delete file from S3: {e}") from e
 
-        await self.sql_store.delete("openai_files", where={"id": file_id})
+        await self.sql_store.delete(self._config.metadata_store.table_name, where={"id": file_id})
 
     async def _delete_if_expired(self, file_id: str) -> None:
         """If the file exists and is expired, delete it."""
@@ -196,7 +198,7 @@ class S3FilesImpl(Files):
 
         self._sql_store = await authorized_sqlstore(self._config.metadata_store, self.policy)
         await self._sql_store.create_table(
-            "openai_files",
+            self._config.metadata_store.table_name,
             {
                 "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
                 "filename": ColumnType.STRING,
@@ -258,7 +260,7 @@ class S3FilesImpl(Files):
             "expires_at": expires_at,
         }
 
-        await self.sql_store.insert("openai_files", entry)
+        await self.sql_store.insert(self._config.metadata_store.table_name, entry)
 
         try:
             await asyncio.to_thread(
@@ -269,7 +271,7 @@ class S3FilesImpl(Files):
                 # TODO: enable server-side encryption
             )
         except ClientError as e:
-            await self.sql_store.delete("openai_files", where={"id": file_id})
+            await self.sql_store.delete(self._config.metadata_store.table_name, where={"id": file_id})
 
             raise RuntimeError(f"Failed to upload file to S3: {e}") from e
 
@@ -293,7 +295,7 @@ class S3FilesImpl(Files):
             where_conditions["purpose"] = purpose.value
 
         paginated_result = await self.sql_store.fetch_all(
-            table="openai_files",
+            table=self._config.metadata_store.table_name,
             where=where_conditions,
             order_by=[("created_at", order.value)],
             cursor=("id", after) if after else None,
