@@ -3,7 +3,9 @@
 #
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
+import hashlib
 import json
+import uuid
 from typing import Any
 
 import weaviate
@@ -13,6 +15,7 @@ from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, HybridFusion
 
 from ogx.core.storage.kvstore import kvstore_impl
+from ogx.core.storage.sqlstore import authorized_sqlstore
 from ogx.log import get_logger
 from ogx.providers.utils.memory.openai_vector_store_mixin import OpenAIVectorStoreMixin
 from ogx.providers.utils.memory.vector_store import (
@@ -32,6 +35,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -53,6 +57,13 @@ OPENAI_VECTOR_STORES_FILES_PREFIX = f"openai_vector_stores_files:weaviate:{VERSI
 OPENAI_VECTOR_STORES_FILES_CONTENTS_PREFIX = f"openai_vector_stores_files_contents:weaviate:{VERSION}::"
 
 
+def _chunk_uuid(chunk_id: str) -> str:
+    # Derive a UUID from the SHA-256 of chunk_id (same pattern as the Qdrant
+    # provider). SHA-256 is FIPS-compliant; uuid5 is not allowed in src/.
+    sha256_hash = hashlib.sha256(chunk_id.encode()).hexdigest()
+    return str(uuid.UUID(sha256_hash[:32]))
+
+
 class WeaviateIndex(EmbeddingIndex):
     """Embedding index backed by a Weaviate collection."""
 
@@ -68,6 +79,9 @@ class WeaviateIndex(EmbeddingIndex):
         if not chunks:
             return
 
+        # Derive the Weaviate object UUID from chunk_id so that re-inserting a chunk
+        # replaces the existing object (upsert) instead of creating a duplicate.
+        # Weaviate batch imports overwrite objects that share the same UUID.
         data_objects = []
         for chunk in chunks:
             data_objects.append(
@@ -77,6 +91,7 @@ class WeaviateIndex(EmbeddingIndex):
                         "chunk_content": chunk.model_dump_json(),
                     },
                     vector=chunk.embedding,  # Already a list[float]
+                    uuid=_chunk_uuid(chunk.chunk_id),
                 )
             )
 
@@ -87,6 +102,8 @@ class WeaviateIndex(EmbeddingIndex):
         collection.data.insert_many(data_objects)
 
     async def delete_chunks(self, chunks_for_deletion: list[ChunkForDeletion]) -> None:
+        if not chunks_for_deletion:
+            return
         sanitized_collection_name = sanitize_collection_name(self.collection_name, weaviate_format=True)
         collection = self.client.collections.get(sanitized_collection_name)
         chunk_ids = [chunk.chunk_id for chunk in chunks_for_deletion]
@@ -127,6 +144,9 @@ class WeaviateIndex(EmbeddingIndex):
         scores = []
         for doc in results.objects:
             chunk_json = doc.properties["chunk_content"]
+            if not isinstance(chunk_json, str):
+                log.warning("Skipping document with non-string chunk_content property", uuid=doc.uuid)
+                continue
             try:
                 chunk_dict = json.loads(chunk_json)
                 chunk = load_embedded_chunk_with_backward_compat(chunk_dict)
@@ -157,8 +177,13 @@ class WeaviateIndex(EmbeddingIndex):
             if self.client.collections.exists(sanitized_collection_name):
                 self.client.collections.delete(sanitized_collection_name)
             return
+        if not chunk_ids:
+            # contains_any([]) raises WeaviateInvalidInputError rather than matching nothing.
+            return
         collection = self.client.collections.get(sanitized_collection_name)
-        collection.data.delete_many(where=Filter.by_property("id").contains_any(chunk_ids))
+        # "id" is the Weaviate object UUID, not a stored property -- chunk_id is, and is
+        # what delete_chunks() above filters on too.
+        collection.data.delete_many(where=Filter.by_property("chunk_id").contains_any(chunk_ids))
 
     async def query_keyword(
         self,
@@ -197,6 +222,9 @@ class WeaviateIndex(EmbeddingIndex):
         scores = []
         for doc in results.objects:
             chunk_json = doc.properties["chunk_content"]
+            if not isinstance(chunk_json, str):
+                log.warning("Skipping document with non-string chunk_content property", uuid=doc.uuid)
+                continue
             try:
                 chunk_dict = json.loads(chunk_json)
                 chunk = load_embedded_chunk_with_backward_compat(chunk_dict)
@@ -271,6 +299,9 @@ class WeaviateIndex(EmbeddingIndex):
         scores = []
         for doc in results.objects:
             chunk_json = doc.properties["chunk_content"]
+            if not isinstance(chunk_json, str):
+                log.warning("Skipping document with non-string chunk_content property", uuid=doc.uuid)
+                continue
             try:
                 chunk_dict = json.loads(chunk_json)
                 chunk = load_embedded_chunk_with_backward_compat(chunk_dict)
@@ -292,6 +323,13 @@ class WeaviateIndex(EmbeddingIndex):
 class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """VectorIO adapter that uses Weaviate for similarity search and vector storage."""
 
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
+    # WeaviateIndex.query_hybrid hardcodes alpha=0.5, so Weaviate always weights vector and keyword equally.
+    supports_weighted_hybrid_search = False
+
     def __init__(
         self,
         config: WeaviateVectorIOConfig,
@@ -304,28 +342,34 @@ class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
             inference_api=inference_api, files_api=files_api, kvstore=None, file_processor_api=file_processor_api
         )
         self.config = config
-        self.client_cache = {}
-        self.cache = {}
+        self.client_cache: dict[str, weaviate.WeaviateClient] = {}
+        self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
         self.metadata_collection_name = "openai_vector_stores_metadata"
         self._policy = policy or []
 
     def _get_client(self) -> weaviate.WeaviateClient:
-        if "localhost" in self.config.weaviate_cluster_url:
-            host, port = self.config.weaviate_cluster_url.split(":")
+        cluster_url = self.config.weaviate_cluster_url
+        if cluster_url is None:
+            raise ValueError("Failed to initialize Weaviate client: weaviate_cluster_url is required")
+        if "localhost" in cluster_url:
+            host, port = cluster_url.split(":")
             key = f"local::{host}::{port}"
             if key in self.client_cache:
                 return self.client_cache[key]
             log.info("Using Weaviate locally in container")
-            client = weaviate.connect_to_local(host=host, port=port)
+            client = weaviate.connect_to_local(host=host, port=int(port))
         else:
-            key = f"{self.config.weaviate_cluster_url}::{self.config.weaviate_api_key}"
+            api_key = self.config.weaviate_api_key
+            if api_key is None:
+                raise ValueError("Failed to initialize Weaviate client: weaviate_api_key is required")
+            key = f"{cluster_url}::{api_key}"
             if key in self.client_cache:
                 return self.client_cache[key]
             log.info("Using Weaviate remote cluster with URL")
             client = weaviate.connect_to_weaviate_cloud(
-                cluster_url=self.config.weaviate_cluster_url,
-                auth_credentials=Auth.api_key(self.config.weaviate_api_key),
+                cluster_url=cluster_url,
+                auth_credentials=Auth.api_key(api_key),
             )
         self.client_cache[key] = client
         return client
@@ -340,8 +384,6 @@ class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
             log.info("No kvstore configured, registry will not persist across restarts")
 
         if self.config.metadata_store:
-            from ogx.core.storage.sqlstore import authorized_sqlstore
-
             self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
 
         # Load existing vector DB definitions
@@ -376,6 +418,16 @@ class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
                 vectorizer_config=wvc.config.Configure.Vectorizer.none(),
                 properties=[
                     wvc.config.Property(name="chunk_content", data_type=wvc.config.DataType.TEXT),
+                    # Default (word) tokenization splits on non-alphanumeric characters, so
+                    # chunk IDs that share a token (e.g. "doc-1_1" and "doc-1_2" both tokenize
+                    # to include "doc" and "1") would over-match a contains_any filter on this
+                    # property -- field tokenization treats the whole value as one token, so
+                    # delete()/delete_chunks() match only the exact chunk_id requested (#6710).
+                    wvc.config.Property(
+                        name="chunk_id",
+                        data_type=wvc.config.DataType.TEXT,
+                        tokenization=wvc.config.Tokenization.FIELD,
+                    ),
                 ],
             )
 

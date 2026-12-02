@@ -3,40 +3,58 @@ requires = ["setuptools>=61.0", "setuptools-scm>=8.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools_scm]
-fallback_version = "1.4.1.dev0"
+fallback_version = "2.0.1.dev0"
 
 [tool.uv]
 required-version = ">=0.7.0"
+# Windows is not a supported target. Restricting the resolved environments to
+# Linux and macOS keeps the lock from resolving win32-only markers -- notably
+# magika's win32-only `onnxruntime<=1.20.1` pin, which would otherwise cap
+# onnxruntime for every platform.
+environments = [
+    "sys_platform == 'linux'",
+    "sys_platform == 'darwin'",
+]
 constraint-dependencies = [
     "aiohttp>=3.14.3",                # CVE-2026-69244: parser DoS
-    "authlib>=1.6.11",                 # CVE-2026-41425 + 7 more: account takeover, JWE padding oracle, sig bypass
+    "anyio>=4.14.2",
+    "authlib>=1.9.1",                  # CVE-2026-96760: sig verification bypass (critical); CVE-2026-116672/114616: auth bypass; CVE-2026-114615: key validation; CVE-2026-114620: SSRF
+    "brotli>=1.2.1",
     "cryptography>=50.0.0",            # CVE-2026-69249: self-signed DoS; CVE-2026-69247: PKCS#7 oracle; CVE-2026-69248: wildcard DNS
+    "dnspython>=2.9.0",                # CVE-2026-114605: DoS via DNS compression pointer traversal
+    "filelock>=4.2.1",                 # CVE-2026-112940: arbitrary file overwrite; CVE-2026-112935/112936/112939/112910/112915: lock bypass/DoS
     "fonttools>=4.60.2",
-    "gitpython>=3.1.47",               # Command injection via Git options bypass
+    "fsspec>=2026.6.0",
+    "gitpython>=3.1.52",               # Command injection via Git options bypass
     "h11>=0.16.0",
+    "h2>=4.4.1",
     "idna>=3.15",
-    "joserfc>=1.6.8",
+    "joserfc>=1.7.6",                  # CVE-2026-119283: JWE decryption DoS; CVE-2026-119284: JWS deserialization DoS
     "langgraph-checkpoint>=4.1.1",
-    "langgraph-sdk>=0.3.15",
+    "langgraph-sdk>=0.4.4",
     "langsmith>=0.8.18",
-    "locust>=2.46.5",
+    "locust>=2.47.0",
     "lxml>=6.1.1",                     # Multiple CVEs
-    "msgpack>=1.2.1",
-    "oauthlib>=4.0.0",
-    "pillow>=12.3.0",                  # CVE-2026-42311: PSD RCE; CVE-2026-55379/55380/54060: font/GD DoS
+    "mistune>=3.3.0",
+    "msgpack>=1.2.3",
+    "multidict>=6.9.1",
+    "oauthlib>=4.0.1",
+    "pillow>=13.0.0",                  # CVE-2026-42311: PSD RCE; CVE-2026-55379/55380/54060: font/GD DoS
     "protobuf>=5.29.6",               # CVE-2025-4565 + CVE-2026-0994: parsing vulnerabilities
-    "pyasn1>=0.6.4",                   # CVE-2026-30922: DoS via unbounded recursion
+    "pyasn1>=0.6.5",                   # CVE-2026-119194..97: DoS via quadratic decoding; CVE-2026-30922: unbounded recursion
     "pydantic-settings>=2.14.2",
     "python-engineio>=4.13.2",
     "python-multipart>=0.0.31",        # CVE-2026-40347: header injection; CVE-2026-42561: DoS via oversized headers
     "python-socketio>=5.16.2",         # CVE-2025-61765: RCE via pickle deserialization
     "requests>=2.34.2",
-    "setuptools<81",                   # milvus-lite imports pkg_resources; setuptools 81+ removes it
+    "setuptools<81",                   # milvus-lite imports pkg_resources; setuptools 81+ removes it; cap mirrored in .github/dependabot.yml
+    "soupsieve>=4.0",
     "starlette>=1.3.1",                # CVE-2026-48710
-    "tornado>=6.5.8",
-    "urllib3>=2.7.0",                  # CVE-2026-44432: DoS via excessive decompression; CVE-2026-44431: cross-origin redirect header leak
-    "transformers>=5.0.0",              # CVE-2026-1839 fix in 5.x; ogx doesn't use Trainer
-    "werkzeug>=3.1.6",                 # CVE-2025-66221 + 2 more: safe_join() device name bypass
+    "tornado>=6.6",
+    "urllib3>=2.8.0",                  # CVE-2026-44432: DoS via excessive decompression; CVE-2026-44431: cross-origin redirect header leak
+    "virtualenv>=21.14.13",
+    "transformers>=5.23.0",              # CVE-2026-1839 fix in 5.x; ogx doesn't use Trainer
+    "werkzeug>=3.1.9",                 # CVE-2025-66221 + 2 more: safe_join() device name bypass
 ]
 
 [project]
@@ -45,7 +63,7 @@ dynamic = ["version"]
 authors = [{ name = "The OGX Contributors", email = "contributors@ogx.dev" }]
 description = "Open-source, OpenAI-compatible API server with pluggable providers for any model and any infrastructure"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13,<3.15"
 license = { "text" = "MIT" }
 classifiers = [
     "License :: OSI Approved :: MIT License",
@@ -58,84 +76,85 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
+    "anthropic>=2.10.0",                       # anthropic provider
+    "chardet>=7.7.0",                          # vector store utils (imported at server startup)
     "PyYAML>=6.0",
-    "fastapi>=0.137.2,<1.0",                  # server
-    "httpx",
+    "fastapi>=0.165.0,<1.0",                  # server; cap mirrored in .github/dependabot.yml
+    "httpx",                                  # still needed for the google-genai and generated client-SDK boundaries
+    "httpx2>=2.16.2",
     "jinja2>=3.1.6",
-    "jsonschema",
     "ogx-api",                                # API and provider specifications (local dev via tool.uv.sources)
-    "openai>=2.41.0",
-    "python-dotenv>=1.2.3",                              # CVE-2026-28684: arbitrary file overwrite via symlink following
-    "pyjwt[crypto]>=2.13.0",                          # Pull crypto to support RS256 for jwt. CVE-2026-48526: auth bypass via forged JWTs.
+    "openai>=3.55.1",                          # 3.x is the first series built on httpx2; we pass httpx2 clients to it
+    "pyjwt[crypto]>=2.15.1",                          # Pull crypto to support RS256 for jwt. CVE-2026-48526: auth bypass via forged JWTs.
     "pydantic>=2.11.9",
-    "rich",
+    "pypdf>=7.1.1",                             # vector store utils (imported at server startup)
+    "rich>=15.0.0",
     "structlog>=26.1.0",
     "termcolor",
     "tiktoken>=0.14.0",
+    "typesafe-sdk>=0.7.5",                          # local engine adapters (llama.cpp, vLLM, SGLang, ollama)
     "uvicorn>=0.53.0",                                # server
-    "websockets>=14.0",                               # server - WebSocket transport for the Responses API
+    "websockets>=17.4",                               # server - WebSocket transport for the Responses API
     "opentelemetry-sdk>=1.42.1",                      # server
     "opentelemetry-exporter-otlp-proto-http>=1.30.0", # server
     "opentelemetry-exporter-otlp-proto-grpc>=1.30.0", # server (auto-instrumentation default)
-    "opentelemetry-exporter-prometheus>=0.60b1",      # server - Prometheus /metrics scrape endpoint; only pre-releases on PyPI
+    "opentelemetry-exporter-prometheus>=0.66b2",      # server - Prometheus /metrics scrape endpoint; only pre-releases on PyPI
     "opentelemetry-distro>=0.60b1",                  # optional CLI instrumentation; only pre-releases on PyPI (latest 0.60b1)
     "aiosqlite>=0.21.0",                              # server - for metadata store
     "asyncpg",                                        # for metadata store
     "sqlalchemy[asyncio]>=2.0.41",                    # server - for conversations
-    "mcp>=1.28.1,<2.0",                                # for connectors
+    "mcp>=2.0",                                        # for connectors
     "zstandard>=0.23.0",                              # server - zstd request decompression
     "models-dev>=1.0.398",
 ]
 
 [project.optional-dependencies]
 client = [
-    "ogx-client>=1.4.0", # Optional for library-only usage
+    "ogx-client>=2.0.0", # Optional for library-only usage
 ]
 starter = [
     "aiohttp",
-    "anthropic>=1.6.0",
-    "autoevals>=0.3.0",
-    "boto3>=1.43.95",
-    "chardet>=7.6.0",
+    "anthropic>=2.10.0",
+    "autoevals>=0.4.1",
+    "boto3>=1.44.6",
+    "chardet>=7.7.0",
     "chromadb-client",
-    "datasets>=5.0.1",
-    "docling-slim[service-client]>=2.117.0",  # Chunk output through the convert endpoint added in 2.117.0
+    "datasets>=5.2.0",
+    "docling-slim[service-client]>=2.131.0",  # Chunk output through the convert endpoint added in 2.117.0
     "einops",
-    "elasticsearch>=9.5.1,<10.0.0",
+    "elasticsearch>=9.5.1,<10.0.0",          # cap mirrored in .github/dependabot.yml
     "emoji",
-    "faiss-cpu>=1.15.0",
+    "faiss-cpu>=1.16.0",
     "fire",
-    "google-genai>=2.23.0,<3",
+    "google-genai>=2.34.0,<3",               # cap mirrored in .github/dependabot.yml
     "langdetect",
     "markitdown[all]",
     "matplotlib>=3.11.2",
-    "milvus-lite>=2.5.1,<3.0; platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'arm64'",  # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts
-    "nltk>=3.10.3",                                      # Multiple CVEs
-    "neo4j>=6.3.1",
-    "numpy>=2.5.3",
-    "ollama",
-    "pandas>=3.0.5",
+    "milvus-lite>=2.5.1,<3.0; platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'arm64'",  # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts; cap mirrored in .github/dependabot.yml
+    "neo4j>=6.4.1",
+    "numpy>=2.5.5",
+    "pandas>=3.1.1",
     "pillow",
     "pgvector>=0.5.0",
-    "pymilvus[milvus-lite]>=3.0.1",
-    "pymongo>=4.18.1",
-    "pypdf>=6.13.3,<6.14",
+    "pymilvus[milvus-lite]>=3.0.3",
+    "pymongo>=4.20.0",
+    "pypdf>=7.1.1",
     "pythainlp>=5.3.7",
-    "qdrant-client>=1.19.0",
+    "qdrant-client>=1.20.0",
     "redis>=8.1.0",
     "requests",
     "safetensors>=0.8.0",
     "scipy>=1.18.1",
-    "sentence-transformers>=6.0.0",  # floor must match inline::sentence-transformers pip_packages in src/ogx/providers/registry/inference.py -- update both
-    "sentencepiece>=0.2.2",
+    "sentence-transformers>=6.3.0",  # floor must match inline::sentence-transformers pip_packages in src/ogx/providers/registry/inference.py -- update both
+    "sentencepiece>=0.2.3",
     "sqlite-vec",
-    "together>=2.34.0",
+    "together>=2.36.0",
     "tokenizers",
-    "torch>=2.14.0",
+    "torch>=2.15.0",
     "tqdm>=4.70.1",
-    "tree_sitter>=0.26.0",
-    "unstructured-client>=0.46.2",
-    "weaviate-client>=4.23.1",
+    "tree_sitter>=0.26.1",
+    "unstructured-client>=0.47.0",
+    "weaviate-client>=4.24.1",
 ]
 
 [dependency-groups]
@@ -146,88 +165,88 @@ dev = [
     # Test dependencies (unit + integration)
     "aiohttp",
     "aiosqlite",
-    "anthropic>=1.6.0",
+    "anthropic>=2.10.0",
     "asyncpg>=0.29.0",
-    "autoevals>=0.3.0",
+    "autoevals>=0.4.1",
     "blobfile>=3.3.0",
-    "chardet>=7.6.0",
+    "chardet>=7.7.0",
     "chromadb>=1.0.15",
-    "coverage>=7.16.1",
-    "databricks-sdk>=0.139.0",
-    "datasets>=5.0.1",
-    "docling-slim[service-client]>=2.117.0",  # Chunk output through the convert endpoint added in 2.117.0
-    "elasticsearch>=9.5.1,<10.0.0",
-    "faiss-cpu>=1.15.0",
+    "coverage>=7.17.3",
+    "databricks-sdk>=0.168.0",
+    "datasets>=5.2.0",
+    "docling-slim[service-client]>=2.131.0",  # Chunk output through the convert endpoint added in 2.117.0
+    "elasticsearch>=9.5.1,<10.0.0",          # cap mirrored in .github/dependabot.yml
+    "faiss-cpu>=1.16.0",
     "fairscale",
-    "google-genai>=2.23.0,<3",
-    "langchain-core>=1.6.3",                            # CVE-2026-44843: insecure deserialization
-    "langchain-openai>=1.2.2",
+    "google-genai>=2.34.0,<3",               # cap mirrored in .github/dependabot.yml
+    "langchain-core>=1.8.3",                            # CVE-2026-44843: insecure deserialization
+    "langchain-openai>=1.8.2",
     "langgraph",
     "lm-format-enforcer",
     "markitdown[all]",
-    "mcp>=1.28.1,<2.0",
-    "milvus-lite>=2.5.1,<3.0; platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'arm64'",  # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts
+    "mcp>=2.0",
+    "milvus-lite>=2.5.1,<3.0; platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'arm64'",  # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts; cap mirrored in .github/dependabot.yml
     "moto[s3]>=5.1.10",
     "nest-asyncio",
-    "neo4j>=6.3.1",
-    "ollama",
-    "peft>=0.21.0",
+    "neo4j>=6.4.1",
+    "peft>=0.21.3",
     "pgvector>=0.5.0",
     "psycopg2-binary>=2.9.13",
-    "pymilvus>=3.0.1",
-    "pymongo>=4.18.1",
-    "pypdf>=6.13.3,<6.14",
-    "qdrant-client>=1.19.0",
+    "pymilvus>=3.0.3",
+    "pymongo>=4.20.0",
+    "python-dotenv>=1.2.3",              # integration test conftest and benchmarking (load_dotenv); floor avoids CVE-2026-28684
+    "pypdf>=7.1.1",
+    "qdrant-client>=1.20.0",
     "requests",
     "sqlalchemy[asyncio]>=2.0.41",
     "sqlite-vec",
-    "together>=2.34.0",
-    "torch>=2.14.0",
+    "together>=2.36.0",
+    "torch>=2.15.0",
     "torchtune",
-    "torchvision>=0.29.0",
+    "torchvision>=0.29.2",
     "transformers",
-    "trl>=1.13.0",
-    "unstructured-client>=0.46.2",
-    "weaviate-client>=4.23.1",
+    "trl>=1.18.1",
+    "typesafe-sdk>=0.7.5",
+    "unstructured-client>=0.47.0",
+    "weaviate-client>=4.24.1",
     # Type stubs and optional runtime dependencies for complete mypy coverage
     "boto3-stubs[s3]",
-    "pandas>=3.0.5",
-    "pandas-stubs>=3.0.5.260914",
-    "streamlit>=1.64.0",
+    "pandas>=3.1.1",
+    "pandas-stubs>=3.1.0.261029",
+    "streamlit>=1.67.0",
     "streamlit-option-menu",
-    "types-jsonschema>=4.26.0.20260518",
-    "types-psutil>=7.2.2.20260906",
-    "types-requests>=2.33.0.20260906",
-    "types-setuptools>=84.0.0.20260812",
-    "types-tqdm>=4.70.0.20260906",
+    "types-psutil>=7.2.2.20261111",
+    "types-requests>=2.33.0.20261030",
+    "types-setuptools>=84.2.0.20261104",
+    "types-tqdm>=4.70.0.20261106",
     # Developer tooling
     "black>=26.5.1",
-    "boto3>=1.43.95",
-    "mypy>=2.3.1",
+    "boto3>=1.44.6",
+    "mypy==2.4.1",  # keep in sync with the mirrors-mypy rev in .pre-commit-config.yaml
     "nbval",                         # For notebook testing
-    "ogx-client>=1.4.0",
+    "ogx-client>=2.0.0",
     "openapi-spec-validator>=0.9.0",
-    "pre-commit>=4.6.2",
-    "pytest>=8.4,<9.1",                        # CI/unit: 9.1.x monkeypatch.resolve() calls importlib.import_module, breaking tests that mock ogx.core.resolver.importlib.import_module (global)
-    "pytest-asyncio>=1.4.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov",
     "pytest-html",
     "pytest-json-report",
     "pytest-socket>=0.8.1",                 # For blocking network access in unit tests
     "pytest-timeout",
-    "ruff>=0.16.7",
+    "ruff>=0.17.5",
     "ruamel.yaml",                   # needed for openapi generator
 ]
 docs = [
     "setuptools",
     "sphinx-autobuild",
-    "myst-parser>=5.1.0",
-    "sphinx",
+    "myst-parser>=5.2.0",
+    "sphinx>=9.2.0",
     "sphinx-rtd-theme",
     "sphinx_rtd_dark_mode",
     "sphinx-copybutton",
     "sphinx-tabs",
-    "sphinx-design",
+    "sphinx-design>=0.8.0",
     "sphinxcontrib.redoc",
     "sphinxcontrib.video",
     "sphinxcontrib.mermaid>=2.1.1",
@@ -266,6 +285,8 @@ ogx-api = [{ path = "src/ogx_api", editable = true }]
 
 [tool.ruff]
 line-length = 120
+# Lint against the supported floor, not the top of the requires-python range.
+target-version = "py313"
 exclude = [
     "./.git",
     "./docs/*",
@@ -358,118 +379,35 @@ disable_error_code = []
 warn_return_any = true
 # # honor excludes by not following there through imports
 follow_imports = "silent"
-# Note: some entries are directories, not files. This is because mypy doesn't
-# respect __init__.py excludes, so the only way to suppress these right now is
-# to exclude the entire directory.
 exclude = [
     # ============================================================================
-    # Section 1: Files that need type hints added (0 files)
-    # ============================================================================
-    # All files now have type annotations! 🎉
-    #
-    # ============================================================================
-    # Section 2: Files that need strict typing issues fixed (91 files)
+    # Files that need strict typing issues fixed (2 files)
     # ============================================================================
     # These files have some type hints but fail strict type checking due to
     # incomplete annotations, Any usage, or other strict mode violations.
+    # Each entry is a specific file; verify with `uv run mypy <file>` and
+    # remove the entry once the file typechecks cleanly.
     #
-    # CLI files (7 files)
-    "^src/ogx/cli/stack/_list_deps\\.py$",
-    "^src/ogx/cli/stack/list_apis\\.py$",
-    "^src/ogx/cli/stack/list_deps\\.py$",
-    "^src/ogx/cli/stack/list_providers\\.py$",
-    "^src/ogx/cli/stack/run\\.py$",
-    "^src/ogx/cli/stack/utils\\.py$",
-    "^src/ogx/cli/subcommand\\.py$",
-    # Providers - Inline (22 files)
-    "^src/ogx/providers/inline/batches/reference/__init__\\.py$",
-    "^src/ogx/providers/inline/batches/reference/batches\\.py$",
-    "^src/ogx/providers/inline/file_processor/pypdf/__init__\\.py$",
-    "^src/ogx/providers/inline/file_processor/pypdf/adapter\\.py$",
-    "^src/ogx/providers/inline/file_processor/pypdf/pypdf\\.py$",
-    "^src/ogx/providers/inline/files/localfs/__init__\\.py$",
-    "^src/ogx/providers/inline/tool_runtime/file_search/__init__\\.py$",
-    "^src/ogx/providers/inline/tool_runtime/file_search/context_retriever\\.py$",
-    "^src/ogx/providers/inline/tool_runtime/file_search/file_search\\.py$",
-    "^src/ogx/providers/inline/vector_io/chroma/__init__\\.py$",
-    "^src/ogx/providers/inline/vector_io/faiss/__init__\\.py$",
-    "^src/ogx/providers/inline/vector_io/faiss/faiss\\.py$",
-    "^src/ogx/providers/inline/vector_io/milvus/__init__\\.py$",
-    "^src/ogx/providers/inline/vector_io/qdrant/__init__\\.py$",
-    "^src/ogx/providers/inline/vector_io/sqlite_vec/__init__\\.py$",
-    "^src/ogx/providers/inline/vector_io/sqlite_vec/sqlite_vec\\.py$",
-    # Providers - Remote
-    "^src/ogx/providers/remote/files/openai/__init__\\.py$",
-    "^src/ogx/providers/remote/files/s3/__init__\\.py$",
-    "^src/ogx/providers/remote/inference/ollama/ollama\\.py$",
-    "^src/ogx/providers/remote/vector_io/infinispan/__init__\\.py$",
-    "^src/ogx/providers/remote/vector_io/infinispan/infinispan\\.py$",
-    "^src/ogx/providers/remote/vector_io/oci/__init__\\.py$",
-    "^src/ogx/providers/remote/vector_io/oci/oci26ai\\.py$",
-    # Providers - Utils
-    "^src/ogx/providers/utils/bedrock/client\\.py$",
-    "^src/ogx/providers/utils/bedrock/config\\.py$",
-    "^src/ogx/providers/utils/bedrock/refreshable_boto_session\\.py$",
-    "^src/ogx/providers/utils/common/data_url\\.py$",
-    "^src/ogx/providers/utils/inference/inference_store\\.py$",
-    "^src/ogx/providers/utils/inference/model_registry\\.py$",
-    "^src/ogx/providers/utils/memory/vector_store\\.py$",
-    "^src/ogx/providers/utils/responses/responses_store\\.py$",
-    "^src/ogx/providers/utils/tools/mcp\\.py$",
-    "^src/ogx/providers/utils/tools/ttl_dict\\.py$",
-    "^src/ogx/providers/utils/vector_io/vector_utils\\.py$",
-    # Distributions (1 files)
+    # Distributions (1 file)
     "^src/ogx/distributions/template\\.py$",
-    # Other (3 files)
-    "^src/ogx/log\\.py$",
-    "^src/ogx/models/llama/sku_types\\.py$",
+    # Testing (1 file)
     "^src/ogx/testing/api_recorder\\.py$",
-    #
-    # ============================================================================
-    # Directory Excludes (19 directories)
-    # ============================================================================
-    # These are entire directories excluded from type checking. Files within
-    # these directories need to be analyzed individually and moved to Section 1
-    # or Section 2 as appropriate.
-    #
-    # Core directories
-    "^src/ogx/core/routers/",
-    "^src/ogx/core/routing_tables/",
-    # Provider directories - Remote
-    "^src/ogx/providers/remote/inference/bedrock/",
-    "^src/ogx/providers/remote/inference/oci/",
-    "^src/ogx/providers/remote/inference/watsonx/",
-    "^src/ogx/providers/remote/tool_runtime/bing_search/",
-    "^src/ogx/providers/remote/tool_runtime/brave_search/",
-    "^src/ogx/providers/remote/tool_runtime/model_context_protocol/",
-    "^src/ogx/providers/remote/tool_runtime/tavily_search/",
-    "^src/ogx/providers/remote/tool_runtime/wolfram_alpha/",
-    "^src/ogx/providers/remote/vector_io/chroma/",
-    "^src/ogx/providers/remote/vector_io/elasticsearch/",
-    "^src/ogx/providers/remote/vector_io/milvus/",
-    "^src/ogx/providers/remote/vector_io/pgvector/",
-    "^src/ogx/providers/remote/vector_io/qdrant/",
-    "^src/ogx/providers/remote/vector_io/weaviate/",
 ]
 
 [[tool.mypy.overrides]]
 # packages that lack typing annotations, do not have stubs, or are unavailable.
 module = [
     "yaml",
-    "fire",
     "redis.asyncio",
-    "torchtune.*",
-    "fairscale.*",
-    "torchvision.*",
-    "datasets>=5.0.1",
     "nest_asyncio",
-    "streamlit_option_menu",
-    "lmformatenforcer.*",
     "google.genai.*",
     "docling.*",
-    "docling_core.*",
     "unstructured.*",
-    "unstructured_client.*",
+    "oci",
+    "oci.*",
+    "asyncpg",
+    "pymilvus",
+    "oracledb",
 ]
 ignore_missing_imports = true
 
@@ -484,5 +422,8 @@ classmethod-decorators = ["classmethod", "pydantic.field_validator"]
 [tool.pytest.ini_options]
 addopts = ["--durations=10"]
 asyncio_mode = "auto"
-markers = ["allow_network: Allow network access for specific unit tests"]
+markers = [
+    "allow_network: Allow network access for specific unit tests",
+    "divergence(code, reason): pins the OpenAI reference behavior; converted to a non-strict xfail on the local integration target until the OGX parity fix lands",
+]
 filterwarnings = "ignore::DeprecationWarning"

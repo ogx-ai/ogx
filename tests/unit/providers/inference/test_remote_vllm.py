@@ -10,19 +10,20 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
-import httpx
+import httpx2
 import pytest
 from pydantic import SecretStr
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
+from ogx.core.datatypes import ModelWithOwner
 from ogx.core.routers.inference import InferenceRouter
 from ogx.core.routing_tables.models import ModelsRoutingTable
+from ogx.providers.registry import inference as inference_registry
 from ogx.providers.remote.inference.vllm.config import VLLMInferenceAdapterConfig
 from ogx.providers.remote.inference.vllm.vllm import VLLMInferenceAdapter
 from ogx.testing.api_recorder import APIRecordingMode, api_recording
 from ogx_api import (
     HealthStatus,
-    Model,
     ModelType,
     OpenAIChatCompletion,
     OpenAIChatCompletionRequestWithExtraBody,
@@ -62,7 +63,7 @@ async def test_health_status_success(vllm_inference_adapter):
     This test verifies that the health method returns a HealthResponse with status OK
     when the /health endpoint responds successfully.
     """
-    with patch("httpx.AsyncClient") as mock_client_class:
+    with patch("httpx2.AsyncClient") as mock_client_class:
         # Create mock response
         mock_response = MagicMock()
         mock_response.raise_for_status.return_value = None
@@ -91,7 +92,7 @@ async def test_health_status_failure(vllm_inference_adapter):
     This test verifies that the health method returns a HealthResponse with status ERROR
     and an appropriate error message when the connection to the vLLM server fails.
     """
-    with patch("httpx.AsyncClient") as mock_client_class:
+    with patch("httpx2.AsyncClient") as mock_client_class:
         # Create mock client instance that raises an exception
         mock_client_instance = MagicMock()
         mock_client_instance.get.side_effect = Exception("Connection failed")
@@ -112,7 +113,7 @@ async def test_health_status_no_static_api_key(vllm_inference_adapter):
     This test verifies that the health method returns a HealthResponse with status OK
     when the /health endpoint responds successfully, regardless of API token configuration.
     """
-    with patch("httpx.AsyncClient") as mock_client_class:
+    with patch("httpx2.AsyncClient") as mock_client_class:
         # Create mock response
         mock_response = MagicMock()
         mock_response.raise_for_status.return_value = None
@@ -260,11 +261,15 @@ async def test_vllm_completion_extra_body():
     config = VLLMInferenceAdapterConfig(base_url="http://mocked.localhost:12345")
     vllm_adapter = VLLMInferenceAdapter(config=config)
     vllm_adapter.__provider_id__ = "vllm"
+    # Mirror the resolver, which attaches the provider spec at instantiation.
+    vllm_adapter.__provider_spec__ = next(
+        spec for spec in inference_registry.available_providers() if spec.provider_type == "remote::vllm"
+    )
     await vllm_adapter.initialize()
 
     # Create a mock model store
     mock_model_store = AsyncMock()
-    mock_model = Model(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
+    mock_model = ModelWithOwner(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
     mock_model_store.get_model.return_value = mock_model
     mock_model_store.has_model.return_value = True
 
@@ -333,11 +338,15 @@ async def test_vllm_chat_completion_extra_body():
     config = VLLMInferenceAdapterConfig(base_url="http://mocked.localhost:12345")
     vllm_adapter = VLLMInferenceAdapter(config=config)
     vllm_adapter.__provider_id__ = "vllm"
+    # Mirror the resolver, which attaches the provider spec at instantiation.
+    vllm_adapter.__provider_spec__ = next(
+        spec for spec in inference_registry.available_providers() if spec.provider_type == "remote::vllm"
+    )
     await vllm_adapter.initialize()
 
     # Create a mock model store
     mock_model_store = AsyncMock()
-    mock_model = Model(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
+    mock_model = ModelWithOwner(identifier="mock-model", provider_resource_id="mock-model", provider_id="vllm")
     mock_model_store.get_model.return_value = mock_model
     mock_model_store.has_model.return_value = True
 
@@ -445,7 +454,7 @@ class TestConstructModelFromIdentifier:
         assert kwargs["verify"] is False
 
     async def test_health_passes_kwargs_to_httpx(self):
-        """health() should pass _build_httpx_client_kwargs() to httpx.AsyncClient."""
+        """health() should pass _build_httpx_client_kwargs() to httpx2.AsyncClient."""
         config = VLLMInferenceAdapterConfig(
             base_url="https://vllm.example.com/v1",
             network={"tls": {"verify": False}},
@@ -453,7 +462,7 @@ class TestConstructModelFromIdentifier:
         adapter = VLLMInferenceAdapter(config=config)
         await adapter.initialize()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.raise_for_status.return_value = None
             mock_client_instance = MagicMock()
@@ -465,18 +474,6 @@ class TestConstructModelFromIdentifier:
             mock_client_class.assert_called_once()
             call_kwargs = mock_client_class.call_args.kwargs
             assert call_kwargs.get("verify") is False
-
-    async def test_legacy_tls_verify_migrates_to_network(self):
-        """Legacy tls_verify=False should be migrated to network.tls.verify."""
-        config = VLLMInferenceAdapterConfig(
-            base_url="https://vllm.example.com/v1",
-            tls_verify=False,
-        )
-        adapter = VLLMInferenceAdapter(config=config)
-        await adapter.initialize()
-
-        kwargs = adapter._build_httpx_client_kwargs()
-        assert kwargs["verify"] is False
 
 
 class TestRerankTLSAndAuth:
@@ -492,7 +489,7 @@ class TestRerankTLSAndAuth:
         await adapter.initialize()
         adapter.get_request_provider_data = MagicMock(return_value=None)
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.json.return_value = {
@@ -521,7 +518,7 @@ class TestRerankTLSAndAuth:
         await adapter.initialize()
         adapter.get_request_provider_data = MagicMock(return_value=None)
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.json.return_value = {
@@ -547,7 +544,7 @@ class TestRerankTLSAndAuth:
         await adapter.initialize()
         adapter.get_request_provider_data = MagicMock(return_value=None)
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.json.return_value = {
@@ -579,7 +576,7 @@ class TestRerankTLSAndAuth:
             return_value=SimpleNamespace(vllm_api_token=SecretStr("provider-data-token"))
         )
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.json.return_value = {
@@ -622,7 +619,7 @@ class TestBaseUrlVersionStripping:
         await adapter.initialize()
         adapter.get_request_provider_data = MagicMock(return_value=None)
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.raise_for_status.return_value = None
             mock_response.json.return_value = {
@@ -658,7 +655,7 @@ class TestBaseUrlVersionStripping:
         await adapter.initialize()
         adapter.get_request_provider_data = MagicMock(return_value=None)
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_response = MagicMock()
             mock_response.raise_for_status.return_value = None
             mock_response.json.return_value = {"input_tokens": 10}
@@ -822,8 +819,8 @@ async def test_reasoning_wrapper_closes_inner_stream_when_abandoned(vllm_inferen
 
 
 class TestRerankRecordReplay:
-    """rerank() posts with a raw ``httpx.AsyncClient``, so it only takes part in the
-    record/replay system if the recorder's httpx interceptors cover ``/rerank`` (#6626).
+    """rerank() posts with a raw ``httpx2.AsyncClient``, so it only takes part in the
+    record/replay system if the recorder's httpx2 interceptors cover ``/rerank`` (#6626).
     Without that, replay CI -- which has no vLLM server -- cannot exercise this path at all.
     """
 
@@ -841,14 +838,14 @@ class TestRerankRecordReplay:
         adapter = await self._adapter()
 
         # -- Record against a stand-in backend --
-        served: list[httpx.Request] = []
+        served: list[httpx2.Request] = []
 
-        def serve(http_request: httpx.Request) -> httpx.Response:
+        def serve(http_request: httpx2.Request) -> httpx2.Response:
             served.append(http_request)
-            return httpx.Response(200, json=self.BODY)
+            return httpx2.Response(200, json=self.BODY)
 
         with patch.object(
-            adapter, "_build_httpx_client_kwargs", return_value={"transport": httpx.MockTransport(serve)}
+            adapter, "_build_httpx_client_kwargs", return_value={"transport": httpx2.MockTransport(serve)}
         ):
             with api_recording(mode=APIRecordingMode.RECORD, storage_dir=str(tmp_path)):
                 recorded = await adapter.rerank(request)
@@ -857,11 +854,11 @@ class TestRerankRecordReplay:
         assert [(d.index, d.relevance_score) for d in recorded.data] == [(1, 0.75), (0, 0.25)]
 
         # -- Replay with nothing listening: the recorder must answer from disk --
-        def refuse(http_request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("no vLLM server in replay CI", request=http_request)
+        def refuse(http_request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("no vLLM server in replay CI", request=http_request)
 
         with patch.object(
-            adapter, "_build_httpx_client_kwargs", return_value={"transport": httpx.MockTransport(refuse)}
+            adapter, "_build_httpx_client_kwargs", return_value={"transport": httpx2.MockTransport(refuse)}
         ):
             with api_recording(mode=APIRecordingMode.REPLAY, storage_dir=str(tmp_path)):
                 replayed = await adapter.rerank(request)

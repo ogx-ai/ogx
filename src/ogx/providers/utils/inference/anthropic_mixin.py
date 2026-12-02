@@ -7,7 +7,7 @@
 from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 
-import httpx
+import httpx2
 
 from ogx.providers.utils.inference.anthropic_translation import passthrough_anthropic_stream
 from ogx.providers.utils.inference.openai_mixin import OpenAIMixin
@@ -29,7 +29,7 @@ class AnthropicAPIError(Exception):
         self.status_code = status_code
 
 
-def _error_message(response: httpx.Response) -> str:
+def _error_message(response: httpx2.Response) -> str:
     """The message from an Anthropic error body ({"type": "error", "error": {"message": ...}})."""
     try:
         body = response.json()
@@ -112,6 +112,11 @@ class AnthropicMixin(OpenAIMixin):
             headers[auth[0]] = auth[1]
         return headers
 
+    def _prepare_passthrough_body(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Normalize a passthrough request body before sending. The default is a no-op;
+        providers whose backends deviate from the Messages API override this."""
+        return body
+
     async def _passthrough_anthropic_stream(
         self,
         url: str,
@@ -126,7 +131,7 @@ class AnthropicMixin(OpenAIMixin):
                 httpx_client_kwargs=self._build_httpx_client_kwargs(self.anthropic_messages_timeout),
             ):
                 yield event
-        except httpx.HTTPStatusError as e:
+        except httpx2.HTTPStatusError as e:
             # The response body is already closed here, so only the status is available.
             raise AnthropicAPIError(
                 e.response.status_code,
@@ -140,7 +145,7 @@ class AnthropicMixin(OpenAIMixin):
         """Forward the request to the provider's native /v1/messages endpoint."""
         self._validate_model_allowed(params.model)
         url = f"{self._get_anthropic_base_url()}/v1/messages"
-        body = params.model_dump(exclude_none=True)
+        body = self._prepare_passthrough_body(params.model_dump(exclude_none=True))
         # Resolve the headers here, not in the generator, so a missing API key fails the
         # request before any streaming starts.
         headers = self._anthropic_headers()
@@ -148,11 +153,11 @@ class AnthropicMixin(OpenAIMixin):
         if params.stream:
             return self._passthrough_anthropic_stream(url, headers, body)
 
-        async with httpx.AsyncClient(**self._build_httpx_client_kwargs(self.anthropic_messages_timeout)) as client:
+        async with httpx2.AsyncClient(**self._build_httpx_client_kwargs(self.anthropic_messages_timeout)) as client:
             try:
                 resp = await client.post(url, json=body, headers=headers)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as e:
+            except httpx2.HTTPStatusError as e:
                 raise AnthropicAPIError(e.response.status_code, _error_message(e.response)) from e
             return AnthropicMessageResponse(**resp.json())
 
@@ -168,13 +173,13 @@ class AnthropicMixin(OpenAIMixin):
             # anthropic_messages (this override) with max_tokens=1.
             return await super().anthropic_count_tokens(params)
 
-        body = params.model_dump(exclude_none=True)
+        body = self._prepare_passthrough_body(params.model_dump(exclude_none=True))
         headers = self._anthropic_headers()
 
-        async with httpx.AsyncClient(**self._build_httpx_client_kwargs(self.anthropic_count_tokens_timeout)) as client:
+        async with httpx2.AsyncClient(**self._build_httpx_client_kwargs(self.anthropic_count_tokens_timeout)) as client:
             try:
                 resp = await client.post(url, json=body, headers=headers)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as e:
+            except httpx2.HTTPStatusError as e:
                 raise AnthropicAPIError(e.response.status_code, _error_message(e.response)) from e
             return AnthropicCountTokensResponse(**resp.json())

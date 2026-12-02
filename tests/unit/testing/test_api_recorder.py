@@ -5,14 +5,14 @@
 # the root directory of this source tree.
 
 """Tests for test-ID injection: the OgxClient._prepare_request patch, and the
-httpx event-hook clients used for openai.OpenAI/AsyncOpenAI and langchain (#6627).
+httpx2 event-hook clients used for openai.OpenAI/AsyncOpenAI and langchain (#6627).
 
 Injection is unconditional -- it applies in every stack mode (#6667) -- so these tests
 only distinguish an active test context (test_id is set) from no test context at all."""
 
 import json
 
-import httpx
+import httpx2
 import pytest
 from ogx_client import OgxClient
 from openai import OpenAI
@@ -46,8 +46,8 @@ def test_context():
     reset_test_context(token)
 
 
-def _request() -> httpx.Request:
-    return httpx.Request("POST", "http://localhost:8321/v1/responses", json={})
+def _request() -> httpx2.Request:
+    return httpx2.Request("POST", "http://localhost:8321/v1/responses", json={})
 
 
 def _ogx_client() -> OgxClient:
@@ -131,71 +131,71 @@ class TestPatchOgxClient:
 
 
 class TestBuildTestIdHttpClient:
-    """build_test_id_http_client()/build_test_id_async_http_client() use httpx's own public,
+    """build_test_id_http_client()/build_test_id_async_http_client() use httpx2's own public,
     documented event_hooks mechanism -- no openai/langchain internals involved -- so the same
     two functions cover openai.OpenAI, openai.AsyncOpenAI, and langchain's ChatOpenAI uniformly."""
 
     def test_returns_configured_httpx_client(self):
         client = build_test_id_http_client()
-        assert isinstance(client, httpx.Client)
+        assert isinstance(client, httpx2.Client)
         client.close()
 
     async def test_returns_configured_httpx_async_client(self):
         client = build_test_id_async_http_client()
-        assert isinstance(client, httpx.AsyncClient)
+        assert isinstance(client, httpx2.AsyncClient)
         await client.aclose()
 
     def test_sync_client_injects_test_id(self, test_context):
-        captured: list[httpx.Request] = []
+        captured: list[httpx2.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             captured.append(request)
-            return httpx.Response(200, json={})
+            return httpx2.Response(200, json={})
 
-        with build_test_id_http_client(transport=httpx.MockTransport(handler)) as client:
+        with build_test_id_http_client(transport=httpx2.MockTransport(handler)) as client:
             client.post("http://localhost:8321/v1/responses", json={})
 
         assert json.loads(captured[0].headers[PROVIDER_DATA_HEADER]) == {"__test_id": TEST_ID}
 
     async def test_async_client_injects_test_id(self, test_context):
-        captured: list[httpx.Request] = []
+        captured: list[httpx2.Request] = []
 
-        async def handler(request: httpx.Request) -> httpx.Response:
+        async def handler(request: httpx2.Request) -> httpx2.Response:
             captured.append(request)
-            return httpx.Response(200, json={})
+            return httpx2.Response(200, json={})
 
-        async with build_test_id_async_http_client(transport=httpx.MockTransport(handler)) as client:
+        async with build_test_id_async_http_client(transport=httpx2.MockTransport(handler)) as client:
             await client.post("http://localhost:8321/v1/responses", json={})
 
         assert json.loads(captured[0].headers[PROVIDER_DATA_HEADER]) == {"__test_id": TEST_ID}
 
     def test_no_injection_without_an_active_test_context(self):
-        captured: list[httpx.Request] = []
+        captured: list[httpx2.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             captured.append(request)
-            return httpx.Response(200, json={})
+            return httpx2.Response(200, json={})
 
-        with build_test_id_http_client(transport=httpx.MockTransport(handler)) as client:
+        with build_test_id_http_client(transport=httpx2.MockTransport(handler)) as client:
             client.post("http://localhost:8321/v1/responses", json={})
 
         assert PROVIDER_DATA_HEADER not in captured[0].headers
 
     def test_preserves_callers_own_event_hooks(self, test_context):
         """Passing event_hooks= must add our hook alongside the caller's, not replace it."""
-        own_hook_calls: list[httpx.Request] = []
+        own_hook_calls: list[httpx2.Request] = []
 
-        def own_hook(request: httpx.Request) -> None:
+        def own_hook(request: httpx2.Request) -> None:
             own_hook_calls.append(request)
 
-        captured: list[httpx.Request] = []
+        captured: list[httpx2.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             captured.append(request)
-            return httpx.Response(200, json={})
+            return httpx2.Response(200, json={})
 
         with build_test_id_http_client(
-            event_hooks={"request": [own_hook]}, transport=httpx.MockTransport(handler)
+            event_hooks={"request": [own_hook]}, transport=httpx2.MockTransport(handler)
         ) as client:
             client.post("http://localhost:8321/v1/responses", json={})
 
@@ -205,11 +205,11 @@ class TestBuildTestIdHttpClient:
     def test_openai_client_with_http_client_gets_test_id(self, test_context):
         """End-to-end: a real openai.OpenAI() constructed with http_client=build_test_id_http_client()
         stamps __test_id, without touching OpenAI._prepare_request at all."""
-        captured: list[httpx.Request] = []
+        captured: list[httpx2.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             captured.append(request)
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "id": "chatcmpl-1",
@@ -225,10 +225,120 @@ class TestBuildTestIdHttpClient:
         client = OpenAI(
             api_key="fake",
             base_url="http://localhost:8321/v1",
-            http_client=build_test_id_http_client(transport=httpx.MockTransport(handler)),
+            http_client=build_test_id_http_client(transport=httpx2.MockTransport(handler)),
             max_retries=0,
         )
 
         client.chat.completions.create(model="test", messages=[{"role": "user", "content": "hi"}])
 
         assert json.loads(captured[0].headers[PROVIDER_DATA_HEADER]) == {"__test_id": TEST_ID}
+
+
+class TestIsTypesafeRequest:
+    """_is_typesafe_request() gates the .request() patch to TypeSafe SDK traffic by the
+    X-TypeSafe-SDK header the SDK stamps on every request, independent of the configured
+    base_url (default, env, or provider-configured)."""
+
+    def test_matches_sdk_header(self):
+        assert api_recorder._is_typesafe_request({"X-TypeSafe-SDK": "typesafe-sdk/0.7.2"}) is True
+
+    def test_header_match_is_case_insensitive(self):
+        assert api_recorder._is_typesafe_request({"x-typesafe-sdk": "typesafe-sdk/0.7.2"}) is True
+
+    def test_rejects_requests_without_the_header(self):
+        assert api_recorder._is_typesafe_request(None) is False
+        assert api_recorder._is_typesafe_request({}) is False
+        assert api_recorder._is_typesafe_request({"x-api-key": "k"}) is False
+
+
+class TestPatchedHttpxAsyncRequest:
+    """The TypeSafe SDK sends via the generic httpx2.AsyncClient.request() with the body as JSON
+    bytes in ``content`` (typesafe_sdk._core.transport.send_async), which the .post/.get/.stream
+    patches never see. The recorder intercepts .request() and must forward non-TypeSafe calls
+    (including the .post/.get/.stream delegates, which land here in record mode) untouched."""
+
+    SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone"
+    TYPESAFE_HEADERS = {"X-TypeSafe-SDK": "typesafe-sdk/0.7.2", "Authorization": "Bearer test"}
+
+    def _client(self, handler) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+    async def test_non_typesafe_request_passes_through(self, tmp_path):
+        """A .request() to a non-TypeSafe host must reach the real client, not be recorded."""
+        hits: list[httpx2.Request] = []
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            hits.append(request)
+            return httpx2.Response(200, json={"ok": True})
+
+        async with self._client(handler) as client:
+            with api_recorder.api_recording(mode="replay", storage_dir=tmp_path):
+                await client.request("POST", "https://api.openai.com/v1/chat/completions", content=b"{}", headers={})
+
+        assert len(hits) == 1
+        assert not list(tmp_path.glob("**/*.json"))
+
+    async def test_typesafe_request_is_recorded(self, tmp_path):
+        body = {"state": "s", "questions": [{"type": "score", "prompt": "q"}]}
+        recorded = {"answers": [{"question": "q", "score": "4"}]}
+        hits = 0
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            nonlocal hits
+            hits += 1
+            return httpx2.Response(200, json=recorded)
+
+        async with self._client(handler) as client:
+            with api_recorder.api_recording(mode="record", storage_dir=tmp_path):
+                response = await client.request(
+                    "POST", self.SYSTEMONE_URL, content=json.dumps(body).encode(), headers=self.TYPESAFE_HEADERS
+                )
+
+        assert hits == 1
+        assert json.loads(response.content) == recorded
+        recordings = list((tmp_path / "recordings").glob("*.json"))
+        assert len(recordings) == 1
+        stored = json.loads(recordings[0].read_text())
+        assert stored["response"]["body"] == recorded
+        assert stored["request"]["payload"] == body
+
+    async def test_typesafe_request_replays_without_network(self, tmp_path):
+        recorded = {"answers": [{"question": "q", "score": "2"}]}
+        body = {"state": "s", "questions": [{"type": "score", "prompt": "q"}]}
+        hits = 0
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            nonlocal hits
+            hits += 1
+            return httpx2.Response(200, json=recorded)
+
+        async with self._client(handler) as client:
+            with api_recorder.api_recording(mode="record", storage_dir=tmp_path):
+                await client.request(
+                    "POST", self.SYSTEMONE_URL, content=json.dumps(body).encode(), headers=self.TYPESAFE_HEADERS
+                )
+            with api_recorder.api_recording(mode="replay", storage_dir=tmp_path):
+                response = await client.request(
+                    "POST", self.SYSTEMONE_URL, content=json.dumps(body).encode(), headers=self.TYPESAFE_HEADERS
+                )
+
+        assert hits == 1  # only the record call touched the transport
+        assert json.loads(response.content) == recorded
+
+    async def test_typesafe_request_matched_by_header_on_custom_host(self, tmp_path):
+        """A provider-configured base_url (non-default host) is still caught via the SDK header."""
+        hits = 0
+
+        async def handler(request: httpx2.Request) -> httpx2.Response:
+            nonlocal hits
+            hits += 1
+            return httpx2.Response(200, json={"answers": []})
+
+        url = "https://gateway.internal/v1/systemone"
+        body = {"state": "s", "questions": []}
+        async with self._client(handler) as client:
+            with api_recorder.api_recording(mode="record", storage_dir=tmp_path):
+                await client.request("POST", url, content=json.dumps(body).encode(), headers=self.TYPESAFE_HEADERS)
+
+        assert hits == 1
+        assert list((tmp_path / "recordings").glob("*.json"))

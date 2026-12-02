@@ -15,8 +15,11 @@ from openai.types.chat import ChatCompletionToolParam as OpenAIChatCompletionToo
 from pydantic import TypeAdapter
 
 from ogx.core.access_control.access_control import is_action_allowed
+from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import ModelWithOwner
 from ogx.core.request_headers import PROVIDER_DATA_VAR, get_authenticated_user
+from ogx.core.routing_tables.common import _is_inference_impl
+from ogx.core.routing_tables.models import ModelsRoutingTable
 from ogx.log import get_logger
 from ogx.providers.utils.inference.inference_store import InferenceStore
 from ogx.telemetry.inference_metrics import (
@@ -41,10 +44,12 @@ from ogx_api import (
     OpenAIChatCompletion,
     OpenAIChatCompletionChunk,
     OpenAIChatCompletionChunkWithReasoning,
+    OpenAIChatCompletionCustomToolCall,
     OpenAIChatCompletionRequestWithExtraBody,
     OpenAIChatCompletionResponseMessage,
     OpenAIChatCompletionToolCall,
     OpenAIChatCompletionToolCallFunction,
+    OpenAIChatCompletionWithReasoning,
     OpenAIChoice,
     OpenAIChoiceLogprobs,
     OpenAICompletion,
@@ -58,9 +63,9 @@ from ogx_api import (
     Order,
     RegisterModelRequest,
     RerankResponse,
-    RoutingTable,
 )
 from ogx_api.inference.models import RerankRequest
+from ogx_api.inference.systemone import SystemOneRequest, SystemOneResponse
 from ogx_api.messages.models import (
     AnthropicCountTokensRequest,
     AnthropicCountTokensResponse,
@@ -108,7 +113,7 @@ class InferenceRouter(Inference):
 
     def __init__(
         self,
-        routing_table: RoutingTable,
+        routing_table: ModelsRoutingTable,
         store: InferenceStore | None = None,
     ) -> None:
         logger.debug("Initializing InferenceRouter")
@@ -126,7 +131,7 @@ class InferenceRouter(Inference):
             except Exception as e:
                 logger.warning("Error during InferenceStore shutdown", error=str(e))
 
-    async def register_model(
+    async def register_model_via_table(
         self,
         model_id: str,
         provider_model_id: str | None = None,
@@ -134,6 +139,7 @@ class InferenceRouter(Inference):
         metadata: dict[str, Any] | None = None,
         model_type: ModelType | None = None,
     ) -> None:
+        """Register a model through the models routing table (not a provider method)."""
         request = RegisterModelRequest(
             model_id=model_id,
             provider_model_id=provider_model_id,
@@ -143,14 +149,20 @@ class InferenceRouter(Inference):
         )
         await self.routing_table.register_model(request)
 
-    async def _get_model_provider(self, model_id: str, expected_model_type: str) -> tuple[Inference, str]:
+    async def _get_model_provider(self, model_id: str, expected_model_type: ModelType) -> tuple[Inference, str]:
         model = await self.routing_table.get_object_by_identifier("model", model_id)
-        if model:
+        if model is not None and not isinstance(model, ModelWithOwner):
+            raise ModelNotFoundError(model_id)
+        if isinstance(model, ModelWithOwner):
             if model.model_type != expected_model_type:
                 raise ModelTypeError(model_id, model.model_type, expected_model_type)
 
             provider = await self.routing_table.get_provider_impl(model.identifier)
+            if not _is_inference_impl(provider):
+                raise ModelNotFoundError(model_id)
             provider_resource_id = model.provider_resource_id
+            if provider_resource_id is None:
+                raise ModelNotFoundError(model_id)
         else:
             # Handles cases where clients use the provider format directly
             provider, provider_resource_id = await self._get_provider_by_fallback(model_id, expected_model_type)
@@ -158,7 +170,7 @@ class InferenceRouter(Inference):
         _normalize_provider_data_key(provider)
         return provider, provider_resource_id
 
-    async def _get_provider_by_fallback(self, model_id: str, expected_model_type: str) -> tuple[Inference, str]:
+    async def _get_provider_by_fallback(self, model_id: str, expected_model_type: ModelType) -> tuple[Inference, str]:
         """
         Handle fallback case where model_id is in provider_id/provider_resource_id format.
         """
@@ -184,10 +196,13 @@ class InferenceRouter(Inference):
 
         # Perform RBAC check
         user = get_authenticated_user()
-        if not is_action_allowed(self.routing_table.policy, "read", temp_model, user):
+        if not is_action_allowed(self.routing_table.policy, Action.READ, temp_model, user):
             raise ModelNotFoundError(model_id)
 
-        return self.routing_table.impls_by_provider_id[provider_id], provider_resource_id
+        provider = self.routing_table.impls_by_provider_id[provider_id]
+        if not _is_inference_impl(provider):
+            raise ModelNotFoundError(model_id)
+        return provider, provider_resource_id
 
     async def rerank(
         self,
@@ -200,6 +215,22 @@ class InferenceRouter(Inference):
         )
         params.model = provider_resource_id
         return await provider.rerank(params)
+
+    async def judge(
+        self,
+        params: SystemOneRequest,
+    ) -> SystemOneResponse:
+        request_model_id = params.model
+        provider, provider_resource_id = await self._get_model_provider(params.model, ModelType.systemone)
+        inference_model_type_used_total.add(
+            1, {"type": "systemone", "model": request_model_id, "provider": provider.__provider_id__}
+        )
+        params.model = provider_resource_id
+        response = await provider.judge(params)
+        # Providers respond with their internal model id, so rewrite it to the fully qualified
+        # model id the client requested (mirrors the non-streaming completion path below).
+        response.model = request_model_id
+        return response
 
     async def openai_completion(
         self,
@@ -214,12 +245,18 @@ class InferenceRouter(Inference):
 
         if params.stream:
             response_stream = await provider.openai_completion(params)
+            if not isinstance(response_stream, AsyncIterator):
+                raise ValueError("Failed to stream completion: provider did not return a stream response")
             # Providers respond with their internal model id, so rewrite each
             # chunk to carry the fully qualified model id the client requested
             # (mirrors the non-streaming path below and the chat-streaming path).
             return self._rewrite_completion_stream_model_id(response_stream, request_model_id)
 
         response = await provider.openai_completion(params)
+        if isinstance(response, AsyncIterator):
+            raise ValueError(
+                "Failed to process completion: provider returned a stream response for a non-streaming request"
+            )
         response.model = request_model_id
         return response
 
@@ -258,13 +295,17 @@ class InferenceRouter(Inference):
                 TypeAdapter(OpenAIChatCompletionToolParam).validate_python(tool)
 
         # Some providers make tool calls even when tool_choice is "none"
-        # so just clear them both out to avoid unexpected tool calls
+        # so just clear them both out to avoid unexpected tool calls.
+        # parallel_tool_calls is dropped too: it is invalid without tools.
         if params.tool_choice == "none" and params.tools is not None:
             params.tool_choice = None
             params.tools = None
+            params.parallel_tool_calls = None
 
         if params.stream:
             response_stream = await provider.openai_chat_completion(params)
+            if not isinstance(response_stream, AsyncIterator):
+                raise ValueError("Failed to stream chat completion: provider did not return a stream response")
 
             # For streaming, the provider returns AsyncIterator[OpenAIChatCompletionChunk]
             # We need to add metrics to each chunk and store the final completion
@@ -319,7 +360,7 @@ class InferenceRouter(Inference):
     async def openai_chat_completions_with_reasoning(
         self,
         params: OpenAIChatCompletionRequestWithExtraBody,
-    ) -> AsyncIterator[OpenAIChatCompletionChunkWithReasoning]:
+    ) -> OpenAIChatCompletionWithReasoning | AsyncIterator[OpenAIChatCompletionChunkWithReasoning]:
         """Called by the Responses layer when a user requests reasoning.
 
         Routes to the provider's reasoning-aware CC implementation, which
@@ -403,6 +444,10 @@ class InferenceRouter(Inference):
         self, provider: Inference, params: OpenAIChatCompletionRequestWithExtraBody
     ) -> OpenAIChatCompletion:
         response = await provider.openai_chat_completion(params)
+        if isinstance(response, AsyncIterator):
+            raise ValueError(
+                "Failed to process chat completion: provider returned a stream response for a non-streaming request"
+            )
         for choice in response.choices:
             # some providers return an empty list for no tool calls in non-streaming responses
             # but the OpenAI API returns None. So, set tool_calls to None if it's empty
@@ -412,7 +457,7 @@ class InferenceRouter(Inference):
 
     async def health(self) -> dict[str, HealthResponse]:
         # Cap for the whole fan-out; must exceed each adapter's internal
-        # health-check timeout (3.0s signature check, 5.0s default httpx) so a
+        # health-check timeout (3.0s signature check, 5.0s default httpx2) so a
         # slow-but-healthy server is not misreported as a router-level timeout.
         timeout = 10.0
         impls_snapshot = dict(self.routing_table.impls_by_provider_id)
@@ -578,7 +623,7 @@ class InferenceRouter(Inference):
                 assembled_choices: list[OpenAIChoice] = []
                 for choice_idx, choice_data in choices_data.items():
                     content_str = "".join(choice_data["content_parts"])
-                    assembled_tool_calls: list[OpenAIChatCompletionToolCall] = []
+                    assembled_tool_calls: list[OpenAIChatCompletionToolCall | OpenAIChatCompletionCustomToolCall] = []
                     if choice_data["tool_calls_builder"]:
                         for tc_build_data in choice_data["tool_calls_builder"].values():
                             if tc_build_data["id"]:

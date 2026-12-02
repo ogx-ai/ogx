@@ -4,14 +4,16 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+from typing import Any
+
 from ogx.core.access_control.datatypes import AccessRule
-from ogx_api import Api, ProviderSpec
+from ogx_api import Api
 
 from .config import PGVectorVectorIOConfig
 
 
 async def get_adapter_impl(
-    config: PGVectorVectorIOConfig, deps: dict[Api, ProviderSpec], policy: list[AccessRule] | None = None
+    config: PGVectorVectorIOConfig, deps: dict[Api, Any], policy: list[AccessRule] | None = None
 ):
     from .pgvector import PGVectorVectorIOAdapter
 

@@ -53,7 +53,7 @@ from ogx_api import (
     UploadFileRequest,
 )
 from ogx_api.files.models import OpenAIFileUploadPurpose
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, SqlValue
 
 from .config import LocalfsFilesImplConfig
 
@@ -62,15 +62,25 @@ logger = get_logger(name=__name__, category="files")
 
 def _make_file_object(
     *,
-    id: str,
-    filename: str,
-    purpose: str,
-    bytes: int,
-    created_at: int,
-    expires_at: int,
-    **kwargs: Any,
+    id: SqlValue,
+    filename: SqlValue,
+    purpose: SqlValue,
+    bytes: SqlValue,
+    created_at: SqlValue,
+    expires_at: SqlValue,
+    **kwargs: SqlValue,
 ) -> OpenAIFileObject:
-    """Construct an OpenAIFileObject while ignoring storage-only fields."""
+    """Construct an OpenAIFileObject while ignoring storage-only fields.
+
+    Accepts row values (``SqlValue``) straight from the store and narrows each
+    required field before building the typed response object.
+    """
+    if not isinstance(id, str) or not isinstance(filename, str) or not isinstance(purpose, str):
+        raise ValueError("Failed to construct file object: 'id', 'filename', and 'purpose' must all be strings.")
+    if not isinstance(bytes, int) or not isinstance(created_at, int) or not isinstance(expires_at, int):
+        raise ValueError(
+            "Failed to construct file object: 'bytes', 'created_at', and 'expires_at' must all be integers."
+        )
     return OpenAIFileObject(
         id=id,
         filename=filename,
@@ -128,8 +138,14 @@ class LocalfsFilesImpl(Files):
         row = await self.sql_store.fetch_one("openai_files", where={"id": file_id})
         if row:
             expires_at = row.get("expires_at")
-            if expires_at and expires_at <= self._now():
-                file_path = Path(row["file_path"])
+            file_path_value = row.get("file_path")
+            if (
+                isinstance(file_path_value, str)
+                and isinstance(expires_at, int | float)
+                and expires_at
+                and expires_at <= self._now()
+            ):
+                file_path = Path(file_path_value)
                 try:
                     resolved = self._validate_path_containment(file_path)
 
@@ -185,12 +201,15 @@ class LocalfsFilesImpl(Files):
         if not self.sql_store:
             raise RuntimeError("Files provider not initialized")
 
-        where: dict[str, str | dict] = {"id": file_id, "expires_at": {">": self._now()}}
+        where: dict[str, str | dict[str, int]] = {"id": file_id, "expires_at": {">": self._now()}}
         row = await self.sql_store.fetch_one("openai_files", where=where, action=action)
         if not row:
             raise OpenAIFileObjectNotFoundError(file_id)
 
-        file_path = Path(row.pop("file_path"))
+        file_path_value = row.pop("file_path")
+        if not isinstance(file_path_value, str):
+            raise OpenAIFileObjectNotFoundError(file_id)
+        file_path = Path(file_path_value)
         file_path = self._validate_path_containment(file_path)
         return _make_file_object(**row), file_path
 

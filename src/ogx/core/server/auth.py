@@ -4,9 +4,8 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-from typing import Any
 
-import httpx
+import httpx2
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ogx.core.access_control.datatypes import RouteAccessRule
@@ -103,7 +102,7 @@ class AuthenticationMiddleware:
         self.auth_provider = create_auth_provider(auth_config)
         self._route_impls: RouteImpls | None = None
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # Authenticate both HTTP requests and WebSocket handshakes. WebSocket
         # connections carry their bearer token in the handshake headers just like
         # HTTP, but skip this middleware unless we handle the "websocket" scope
@@ -161,7 +160,7 @@ class AuthenticationMiddleware:
             except AuthServiceUnavailableError as e:
                 logger.warning("Authentication service unavailable", error=str(e))
                 return await self._send_auth_error(send, str(e), status=503, is_websocket=is_websocket)
-            except httpx.TimeoutException:
+            except httpx2.TimeoutException:
                 logger.warning("Authentication request timed out")
                 return await self._send_auth_error(
                     send, "Authentication service timeout", status=503, is_websocket=is_websocket
@@ -224,7 +223,7 @@ class RouteAuthorizationMiddleware:
         self.app = app
         self.route_policy = route_policy
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # Authorize HTTP requests and WebSocket handshakes; everything else
         # (e.g. lifespan) passes through untouched.
         if scope["type"] not in ("http", "websocket"):
@@ -287,7 +286,7 @@ class TenancyMiddleware:
         self.tenancy_config = tenancy_config
         self._route_impls: RouteImpls | None = None
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
 

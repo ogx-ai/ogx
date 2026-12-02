@@ -11,7 +11,7 @@ import pytest
 import requests
 from ogx_client import OgxClient
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.request_headers import RequestProviderDataContext
 from ogx.core.testing_context import get_test_context

@@ -4,12 +4,12 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-import httpx
+import httpx2
 from pydantic import BaseModel, Field
 
 
-class BaseToolRuntimeConfig(BaseModel):
-    """Base configuration for outbound HTTP clients used by tool runtimes.
+class BaseWebSearchConfig(BaseModel):
+    """Base configuration for outbound HTTP clients used by web search backends.
 
     Provides sensible defaults: 30s total covers slow upstream APIs (search,
     file fetch); 10s connect catches unreachable hosts fast without penalizing
@@ -25,5 +25,5 @@ class BaseToolRuntimeConfig(BaseModel):
         description="TCP connect timeout in seconds. Shorter than the overall timeout to fail fast on unreachable hosts.",
     )
 
-    def to_httpx_timeout(self) -> httpx.Timeout:
-        return httpx.Timeout(self.timeout, connect=self.connect_timeout)
+    def to_httpx_timeout(self) -> httpx2.Timeout:
+        return httpx2.Timeout(self.timeout, connect=self.connect_timeout)

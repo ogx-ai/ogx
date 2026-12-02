@@ -11,6 +11,7 @@ from elasticsearch.helpers import async_bulk
 from numpy.typing import NDArray
 
 from ogx.core.storage.kvstore import kvstore_impl
+from ogx.core.storage.sqlstore import authorized_sqlstore
 from ogx.log import get_logger
 from ogx.providers.utils.memory.openai_vector_store_mixin import OpenAIVectorStoreMixin
 from ogx.providers.utils.memory.vector_store import ChunkForDeletion, EmbeddingIndex, VectorStoreWithIndex
@@ -22,6 +23,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -163,6 +165,10 @@ class ElasticsearchIndex(EmbeddingIndex):
             successful_count, error_count = await async_bulk(
                 client=self.client, actions=actions, timeout="300s", refresh=True, raise_on_error=False, stats_only=True
             )
+            if not isinstance(error_count, int):
+                raise RuntimeError(
+                    f"Failed to add chunks to Elasticsearch index {self.collection_name}: async_bulk returned an unexpected result"
+                )
             if error_count > 0:
                 log.warning(
                     f"{error_count} out of {len(chunks)} documents failed to upload in Elasticsearch index {self.collection_name}"
@@ -184,6 +190,10 @@ class ElasticsearchIndex(EmbeddingIndex):
             successful_count, error_count = await async_bulk(
                 client=self.client, actions=actions, timeout="300s", refresh=True, raise_on_error=True, stats_only=True
             )
+            if not isinstance(error_count, int):
+                raise RuntimeError(
+                    f"Failed to delete chunks from Elasticsearch index {self.collection_name}: async_bulk returned an unexpected result"
+                )
             if error_count > 0:
                 log.warning(
                     f"{error_count} out of {len(chunks_for_deletion)} documents failed to be deleted in Elasticsearch index {self.collection_name}"
@@ -238,7 +248,7 @@ class ElasticsearchIndex(EmbeddingIndex):
             log.error(f"Error performing vector query on Elasticsearch index {self.collection_name}: {e}")
             raise
 
-        return await self._results_to_chunks(results)
+        return await self._results_to_chunks(results.body)
 
     async def query_keyword(
         self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
@@ -260,7 +270,7 @@ class ElasticsearchIndex(EmbeddingIndex):
             log.error(f"Error performing keyword query on Elasticsearch index {self.collection_name}: {e}")
             raise
 
-        return await self._results_to_chunks(results)
+        return await self._results_to_chunks(results.body)
 
     async def query_hybrid(
         self,
@@ -286,7 +296,7 @@ class ElasticsearchIndex(EmbeddingIndex):
             )
             reranker_type = "rrf"
 
-        retriever = {
+        retriever: dict[str, dict[str, Any]] = {
             reranker_type: {
                 "retrievers": [
                     {"retriever": {"standard": {"query": {"match": {"content": query_string}}}}},
@@ -309,7 +319,7 @@ class ElasticsearchIndex(EmbeddingIndex):
         # Add reranker parameters if provided for RRF (e.g. rank_constant, rank_window_size, filter)
         # see https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/rrf-retriever
         if reranker_type == "rrf" and reranker_params is not None:
-            allowed_rrf_params = {"rank_constant", "rank_windows_size", "filter"}
+            allowed_rrf_params = {"rank_constant", "rank_window_size", "filter"}
             rrf_params = dict(reranker_params)
             if "impact_factor" in rrf_params:
                 if "rank_constant" not in rrf_params:
@@ -364,7 +374,7 @@ class ElasticsearchIndex(EmbeddingIndex):
             log.error(f"Error performing hybrid query on Elasticsearch index {self.collection_name}: {e}")
             raise
 
-        return await self._results_to_chunks(results)
+        return await self._results_to_chunks(results.body)
 
     async def delete(self):
         """Delete the entire Elasticsearch index with collection_name."""
@@ -379,6 +389,14 @@ class ElasticsearchIndex(EmbeddingIndex):
 class ElasticsearchVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """Vector I/O adapter for remote Elasticsearch instances."""
 
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
+    # ElasticsearchIndex.query_hybrid drops "weights" from the RRF retriever's parameters as unsupported.
+    # Its "linear" retriever does apply weights, but hybrid_search maps to reranker_type="rrf".
+    supports_weighted_hybrid_search = False
+
     def __init__(
         self,
         config: ElasticsearchVectorIOConfig,
@@ -391,19 +409,25 @@ class ElasticsearchVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStore
             inference_api=inference_api, files_api=files_api, kvstore=None, file_processor_api=file_processor_api
         )
         self.config = config
-        self.client: AsyncElasticsearch = None
-        self.cache = {}
+        self.client: AsyncElasticsearch | None = None
+        self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
         self.metadata_collection_name = "openai_vector_stores_metadata"
         self._policy = policy or []
 
+    def _client(self) -> AsyncElasticsearch:
+        client = self.client
+        if client is None:
+            raise RuntimeError("Elasticsearch client not initialized. Call initialize() before using vector stores.")
+        return client
+
     async def initialize(self) -> None:
+        if self.config.persistence is None:
+            raise ValueError("Failed to initialize Elasticsearch vector store: persistence is required")
         self.client = AsyncElasticsearch(hosts=self.config.elasticsearch_url, api_key=self.config.elasticsearch_api_key)
         self.kvstore = await kvstore_impl(self.config.persistence)
 
         if self.config.metadata_store:
-            from ogx.core.storage.sqlstore import authorized_sqlstore
-
             self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
 
         start_key = VECTOR_DBS_PREFIX
@@ -419,16 +443,17 @@ class ElasticsearchVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStore
         await self.initialize_openai_vector_stores()
 
     async def shutdown(self) -> None:
-        await self.client.close()
+        await self._client().close()
         # Clean up mixin resources (file batch tasks)
         await super().shutdown()
 
     async def register_vector_store(self, vector_store: VectorStore) -> None:
+        client = self._client()
         assert self.kvstore is not None
         key = f"{VECTOR_DBS_PREFIX}{vector_store.identifier}"
         await self.kvstore.set(key=key, value=vector_store.model_dump_json())
 
-        es_index = ElasticsearchIndex(self.client, vector_store)
+        es_index = ElasticsearchIndex(client, vector_store)
         await es_index.initialize()
         index = VectorStoreWithIndex(
             vector_store=vector_store,
@@ -447,6 +472,7 @@ class ElasticsearchVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStore
         await self.kvstore.delete(f"{VECTOR_DBS_PREFIX}{vector_store_id}")
 
     async def _get_and_cache_vector_store_index(self, vector_store_id: str) -> VectorStoreWithIndex | None:
+        client = self._client()
         if vector_store_id in self.cache:
             return self.cache[vector_store_id]
 
@@ -459,7 +485,7 @@ class ElasticsearchVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStore
             raise VectorStoreNotFoundError(vector_store_id)
 
         vector_store = VectorStore.model_validate_json(vector_store_data)
-        es_index = ElasticsearchIndex(client=self.client, vector_store=vector_store)
+        es_index = ElasticsearchIndex(client=client, vector_store=vector_store)
         await es_index.initialize()
         index = VectorStoreWithIndex(
             vector_store=vector_store,

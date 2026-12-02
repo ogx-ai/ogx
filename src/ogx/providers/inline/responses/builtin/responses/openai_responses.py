@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 import tiktoken
 from pydantic import TypeAdapter
 
+from ogx.core.conversations.item_sync import SyncableConversations
 from ogx.core.conversations.validation import CONVERSATION_ID_PATTERN
 from ogx.core.datatypes import VectorStoresConfig
 from ogx.core.task import (
@@ -37,12 +38,13 @@ from ogx.providers.utils.responses.responses_store import (
     _OpenAIResponseObjectWithInputAndMessages,
 )
 from ogx.providers.utils.tools.mcp import MCPSessionManager
+from ogx.web_search import WebSearch
 from ogx_api import (
     AddItemsRequest,
     ConflictError,
     Connectors,
+    ContextLengthExceededError,
     ConversationItem,
-    Conversations,
     CreateResponseRequest,
     Files,
     GetPromptRequest,
@@ -60,6 +62,7 @@ from ogx_api import (
     OpenAIResponseCompaction,
     OpenAIResponseError,
     OpenAIResponseInput,
+    OpenAIResponseInputFunctionToolCallOutput,
     OpenAIResponseInputMessageContentFile,
     OpenAIResponseInputMessageContentImage,
     OpenAIResponseInputMessageContentText,
@@ -71,7 +74,7 @@ from ogx_api import (
     OpenAIResponsePrompt,
     OpenAIResponseReasoning,
     OpenAIResponseText,
-    OpenAIResponseTextFormat,
+    OpenAIResponseTextFormatText,
     OpenAIResponseUsage,
     OpenAIResponseUsageInputTokensDetails,
     OpenAIResponseUsageOutputTokensDetails,
@@ -83,9 +86,8 @@ from ogx_api import (
     ResponseNotFoundError,
     ResponseTruncation,
     ServiceNotEnabledError,
-    ToolGroups,
-    ToolRuntime,
     VectorIO,
+    WebSearchToolTypes,
 )
 from ogx_api.inference import OpenAIChatCompletionRequestWithExtraBody, ServiceTier
 
@@ -128,24 +130,21 @@ class OpenAIResponsesImpl:
     def __init__(
         self,
         inference_api: Inference,
-        tool_groups_api: ToolGroups,
-        tool_runtime_api: ToolRuntime,
         responses_store: ResponsesStore,
         vector_io_api: VectorIO,  # VectorIO
         moderation_endpoint: str | None,
-        conversations_api: Conversations,
+        conversations_api: SyncableConversations,
         prompts_api: Prompts,
         files_api: Files,
         connectors_api: Connectors,
         skills_api: "Skills | None" = None,
+        web_search_api: WebSearch | None = None,
         moderation_headers: dict[str, str] | None = None,
         vector_stores_config: VectorStoresConfig | None = None,
         compaction_config=None,
         memory_config: MemoryConfig | None = None,
     ):
         self.inference_api = inference_api
-        self.tool_groups_api = tool_groups_api
-        self.tool_runtime_api = tool_runtime_api
         self.responses_store = responses_store
         self.vector_io_api = vector_io_api
         self.moderation_endpoint = moderation_endpoint
@@ -153,14 +152,14 @@ class OpenAIResponsesImpl:
         self.conversations_api = conversations_api
         self.skills_api = skills_api
         self.tool_executor = ToolExecutor(
-            tool_groups_api=tool_groups_api,
-            tool_runtime_api=tool_runtime_api,
             vector_io_api=vector_io_api,
             vector_stores_config=vector_stores_config,
+            web_search_api=web_search_api,
         )
         self.prompts_api = prompts_api
         self.files_api = files_api
         self.connectors_api = connectors_api
+        self.web_search_api = web_search_api
 
         self.compaction_config = compaction_config or CompactionConfig()
         self.memory_config = memory_config or MemoryConfig()
@@ -699,30 +698,7 @@ class OpenAIResponsesImpl:
         input: str | list[OpenAIResponseInput],
         messages: list[OpenAIMessageParam],
     ) -> None:
-        new_input_id = f"msg_{uuid.uuid4()}"
-        # Type input_items_data as the full OpenAIResponseInput union to avoid list invariance issues
-        input_items_data: list[OpenAIResponseInput] = []
-
-        if isinstance(input, str):
-            # synthesize a message from the input string
-            input_content = OpenAIResponseInputMessageContentText(text=input)
-            input_content_item = OpenAIResponseMessage(
-                role="user",
-                content=[input_content],
-                id=new_input_id,
-            )
-            input_items_data = [input_content_item]
-        else:
-            # we already have a list of messages
-            for input_item in input:
-                if isinstance(input_item, OpenAIResponseMessage):
-                    # These may or may not already have an id, so dump to dict, check for id, and add if missing
-                    input_item_dict = input_item.model_dump()
-                    if "id" not in input_item_dict:
-                        input_item_dict["id"] = new_input_id
-                    input_items_data.append(OpenAIResponseMessage(**input_item_dict))
-                else:
-                    input_items_data.append(input_item)
+        input_items_data = self._prepare_input_items_for_storage(input)
 
         await self.responses_store.store_response_object(
             response_object=response,
@@ -739,7 +715,6 @@ class OpenAIResponsesImpl:
         This method is called once at the start of streaming to prepare input items
         that will be reused across multiple persistence calls during streaming.
         """
-        new_input_id = f"msg_{uuid.uuid4()}"
         input_items_data: list[OpenAIResponseInput] = []
 
         if isinstance(input, str):
@@ -747,16 +722,21 @@ class OpenAIResponsesImpl:
             input_content_item = OpenAIResponseMessage(
                 role="user",
                 content=[input_content],
-                id=new_input_id,
+                id=f"msg_{uuid.uuid4()}",
             )
             input_items_data = [input_content_item]
         else:
             for input_item in input:
                 if isinstance(input_item, OpenAIResponseMessage):
                     input_item_dict = input_item.model_dump()
-                    if "id" not in input_item_dict:
-                        input_item_dict["id"] = new_input_id
+                    if not input_item_dict.get("id"):
+                        input_item_dict["id"] = f"msg_{uuid.uuid4()}"
                     input_items_data.append(OpenAIResponseMessage(**input_item_dict))
+                elif isinstance(input_item, OpenAIResponseInputFunctionToolCallOutput):
+                    input_item_dict = input_item.model_dump()
+                    if not input_item_dict.get("id"):
+                        input_item_dict["id"] = f"msg_{uuid.uuid4()}"
+                    input_items_data.append(OpenAIResponseInputFunctionToolCallOutput(**input_item_dict))
                 else:
                     input_items_data.append(input_item)
 
@@ -945,6 +925,18 @@ class OpenAIResponsesImpl:
                                 "Authorization credentials must be passed via the 'authorization' parameter, not 'headers'.",
                             )
 
+        # Resolve the web search tool here so a missing or provider-less web_search
+        # API is a 400 before any stream starts: the auto-router exists even when no
+        # web_search providers are configured, so a non-None API can still be empty.
+        if request.tools and any(tool.type in WebSearchToolTypes for tool in request.tools):
+            if self.web_search_api is None or not self.web_search_api.available_providers():
+                raise InvalidParameterError(
+                    "tools",
+                    "web_search",
+                    "Web search is not enabled on this server, so the web_search tool cannot be used. "
+                    "Remove web_search from your request, or use a server with web search enabled.",
+                )
+
         if request.guardrails and not self.moderation_endpoint:
             raise ServiceNotEnabledError(
                 "moderation_endpoint",
@@ -1018,6 +1010,8 @@ class OpenAIResponsesImpl:
                         # context window exceeded). Use the error code to pick the right HTTP status.
                         if error_code == "invalid_prompt":
                             raise InvalidParameterError("model", request.model, error_message)
+                        if error_code == "context_length_exceeded":
+                            raise ContextLengthExceededError(error_message)
                         raise InternalServerError(error_message)
                     case _:
                         pass  # Other event types don't have .response
@@ -1051,12 +1045,9 @@ class OpenAIResponsesImpl:
 
         created_at = int(time.time())
 
-        # Normalize input to list format for storage
-        input_items: list[OpenAIResponseInput] = (
-            [OpenAIResponseMessage(content=request.input, role="user")]
-            if isinstance(request.input, str)
-            else request.input
-        )
+        # Prepare input items for storage (synthesizes a message from string input and
+        # assigns ids where needed), so the queued snapshot matches the foreground path.
+        input_items = self._prepare_input_items_for_storage(request.input)
 
         # Create initial queued response
         queued_response = OpenAIResponseObject(
@@ -1071,7 +1062,7 @@ class OpenAIResponsesImpl:
             prompt=request.prompt,
             temperature=request.temperature,
             top_p=request.top_p,
-            text=request.text if request.text else OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+            text=request.text if request.text else OpenAIResponseText(format=OpenAIResponseTextFormatText()),
             tools=[],  # Will be populated when processing completes
             tool_choice=request.tool_choice,
             instructions=request.instructions,
@@ -1100,6 +1091,10 @@ class OpenAIResponsesImpl:
                     kwargs=dict(
                         response_id=response_id,
                         input=request.input,
+                        # Prepared input items for the worker's storage: reusing the queued
+                        # snapshot's ids keeps them stable for the response lifetime. Kept
+                        # separate from `input` so generation uses the raw request input.
+                        input_items=input_items,
                         model=request.model,
                         prompt=request.prompt,
                         instructions=request.instructions,
@@ -1150,6 +1145,7 @@ class OpenAIResponsesImpl:
         skills: list[str] | None = None,
         previous_response_id: str | None = None,
         conversation: str | None = None,
+        input_items: list[OpenAIResponseInput] | None = None,
         store: bool | None = True,
         temperature: float | None = None,
         top_p: float | None = None,
@@ -1223,7 +1219,11 @@ class OpenAIResponsesImpl:
             memory=memory,
             background=True,
         )  # type: ignore[call-arg]
-        stream_gen = self._create_streaming_response(request, response_id=response_id)
+        # Prepared input items are only a storage hint for the new input. With a conversation
+        # the streaming path may merge stored conversation items into the input, so fall back
+        # to its own preparation in that case.
+        storage_input_items = None if conversation is not None else input_items
+        stream_gen = self._create_streaming_response(request, response_id=response_id, input_items=storage_input_items)
 
         result_response = None
 
@@ -1270,14 +1270,11 @@ class OpenAIResponsesImpl:
         self,
         request: CreateResponseRequest,
         response_id: str | None = None,
+        input_items: list[OpenAIResponseInput] | None = None,
     ) -> AsyncIterator[OpenAIResponseObjectStream]:
         extra_body = request.model_extra.get("extra_body") if request.model_extra else None
 
-        text = (
-            request.text
-            if request.text is not None
-            else OpenAIResponseText(format=OpenAIResponseTextFormat(type="text"))
-        )
+        text = request.text if request.text is not None else OpenAIResponseText(format=OpenAIResponseTextFormatText())
 
         # These should never be None when called from create_openai_response (which sets defaults)
         # but we assert here to help mypy understand the types
@@ -1362,11 +1359,10 @@ class OpenAIResponsesImpl:
         # This avoids redundant tools/list calls when making multiple MCP tool invocations
         async with MCPSessionManager() as mcp_session_manager:
             request_tool_executor = ToolExecutor(
-                tool_groups_api=self.tool_groups_api,
-                tool_runtime_api=self.tool_runtime_api,
                 vector_io_api=self.vector_io_api,
                 vector_stores_config=self.tool_executor.vector_stores_config,
                 mcp_session_manager=mcp_session_manager,
+                web_search_api=self.web_search_api,
             )
 
             orchestrator = StreamingResponseOrchestrator(
@@ -1410,8 +1406,12 @@ class OpenAIResponsesImpl:
             # Store only new input when building on a previous response (O(n) vs O(n²) storage).
             # If auto-compaction rewrote the history, store the effective compacted input as a full snapshot
             # so subsequent previous_response_id turns continue from the compacted context.
+            # Background responses may carry input items already prepared (with ids) at enqueue time;
+            # reuse them so stored ids stay stable instead of being re-assigned on completion.
             incremental = bool(request.previous_response_id) and not compacted_history_applied
-            if incremental:
+            if input_items is not None:
+                input_items_for_storage = input_items
+            elif incremental:
                 input_items_for_storage = self._prepare_input_items_for_storage(request.input)
             else:
                 input_items_for_storage = self._prepare_input_items_for_storage(all_input)
@@ -1817,4 +1817,4 @@ class OpenAIResponsesImpl:
 
         adapter = TypeAdapter(list[ConversationItem])
         validated_items = adapter.validate_python(conversation_items)
-        await self.conversations_api.add_items(conversation_id, AddItemsRequest(items=validated_items))
+        await self.conversations_api.sync_items(conversation_id, AddItemsRequest(items=validated_items))

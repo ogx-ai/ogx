@@ -5,6 +5,8 @@
 # the root directory of this source tree.
 
 
+from typing import Any, Literal
+
 import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
@@ -15,7 +17,9 @@ from ogx.providers.utils.bedrock.refreshable_boto_session import (
 )
 
 
-def create_bedrock_client(config: BedrockBaseConfig, service_name: str = "bedrock-runtime") -> BaseClient:
+def create_bedrock_client(
+    config: BedrockBaseConfig, service_name: Literal["bedrock", "bedrock-runtime"] = "bedrock-runtime"
+) -> BaseClient:
     """Creates a boto3 client for Bedrock services with the given configuration.
 
     Args:
@@ -33,7 +37,7 @@ def create_bedrock_client(config: BedrockBaseConfig, service_name: str = "bedroc
         ).items()
         if v is not None
     }
-    boto3_config_args = {
+    boto3_config_args: dict[str, Any] = {
         k: v
         for k, v in dict(
             region_name=config.region_name,
@@ -45,6 +49,7 @@ def create_bedrock_client(config: BedrockBaseConfig, service_name: str = "bedroc
     }
     boto3_config = Config(**boto3_config_args) if boto3_config_args else None
 
+    bedrock_client: BaseClient
     if config.aws_role_arn:
         # role assumption takes priority — source credentials (if any) are passed in
         # so the refreshable session can use them as the base for assume-role calls
@@ -61,9 +66,11 @@ def create_bedrock_client(config: BedrockBaseConfig, service_name: str = "bedroc
             session_name=config.aws_role_session_name,
             session_ttl=config.session_ttl or DEFAULT_SESSION_TTL,
         ).refreshable_session()
-        return client.client(service_name, config=boto3_config) if boto3_config else client.client(service_name)
+        bedrock_client = (
+            client.client(service_name, config=boto3_config) if boto3_config else client.client(service_name)
+        )
     elif config.aws_access_key_id and config.aws_secret_access_key:
-        session_args = {
+        session_args: dict[str, Any] = {
             "aws_access_key_id": config.aws_access_key_id.get_secret_value(),
             "aws_secret_access_key": config.aws_secret_access_key.get_secret_value(),
             "aws_session_token": config.aws_session_token.get_secret_value() if config.aws_session_token else None,
@@ -75,11 +82,15 @@ def create_bedrock_client(config: BedrockBaseConfig, service_name: str = "bedroc
         session_args = {k: v for k, v in session_args.items() if v is not None}
 
         boto3_session = boto3.session.Session(**session_args)
-        return boto3_session.client(service_name, config=boto3_config)
+        bedrock_client = boto3_session.client(service_name, config=boto3_config)
     else:
         session = RefreshableBotoSession(
             region_name=config.region_name,
             profile_name=config.profile_name,
             session_ttl=config.session_ttl or DEFAULT_SESSION_TTL,
         ).refreshable_session()
-        return session.client(service_name, config=boto3_config) if boto3_config else session.client(service_name)
+        bedrock_client = (
+            session.client(service_name, config=boto3_config) if boto3_config else session.client(service_name)
+        )
+
+    return bedrock_client

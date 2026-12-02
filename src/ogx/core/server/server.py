@@ -13,9 +13,9 @@ from collections.abc import AsyncIterator, MutableMapping
 from contextlib import asynccontextmanager
 from importlib.metadata import version as parse_version
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TextIO, cast
 
-import httpx
+import httpx2
 import yaml
 import zstandard
 from fastapi import FastAPI, HTTPException, Request
@@ -47,11 +47,10 @@ from ogx.core.stack import (
     Stack,
 )
 from ogx.core.utils.config import redact_sensitive_fields
-from ogx.core.utils.config_dirs import migrate_legacy_config_dir
 from ogx.core.utils.config_resolution import resolve_config_or_distro
 from ogx.log import LoggingConfig, get_logger, parse_yaml_config, setup_logging
 from ogx_api import Api, ConflictError, ResourceNotFoundError
-from ogx_api.common.errors import OpenAIErrorResponse
+from ogx_api.common.errors import OGXError, OpenAIErrorResponse
 
 from .auth import AuthenticationMiddleware, RouteAuthorizationMiddleware, TenancyMiddleware
 from .metrics import RequestMetricsMiddleware
@@ -60,17 +59,29 @@ REPO_ROOT = Path(__file__).parent.parent.parent.parent
 
 logger = get_logger(name=__name__, category="core::server")
 
+# APIs that administer or describe the stack itself rather than serving inference
+# traffic. Operators need them reachable to diagnose a deployment, so `apis:` cannot opt
+# out of them. (It can still list them; doing so is simply redundant.)
+ALWAYS_SERVED_APIS = ("admin", "inspect", "providers")
+
+# Built-in, user-facing APIs implied by serving `responses`: the builtin responses
+# provider hard-depends on their impls in-process (see providers/registry/responses.py),
+# and OpenAI clients on a responses deployment expect their HTTP surface. A deployment
+# that fronts responses with its own gateway drops `responses` from `apis:`, which turns
+# these off with it.
+RESPONSES_IMPLIED_APIS = ("conversations", "prompts")
+
 
 def warn_with_traceback(
     message: Warning | str,
     category: type[Warning],
     filename: str,
     lineno: int,
-    file: Any = None,
+    file: TextIO | None = None,
     line: str | None = None,
 ) -> None:
     """Custom warning handler that prints a full stack traceback alongside the warning."""
-    log = file if hasattr(file, "write") else sys.stderr
+    log = file if file is not None and hasattr(file, "write") else sys.stderr
     traceback.print_stack(file=log)
     log.write(warnings.formatwarning(message, category, filename, lineno, line))
 
@@ -117,10 +128,13 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
     # but integration tests (and OpenAI client behavior expectations in this repo)
     # assert they surface as BadRequestError instead.
     if isinstance(exc, ResourceNotFoundError) and request.url.path.startswith("/v1/vector_stores"):
-        http_exc = HTTPException(status_code=httpx.codes.BAD_REQUEST, detail=str(exc))
+        http_exc = HTTPException(status_code=httpx2.codes.BAD_REQUEST, detail=str(exc))
 
     return JSONResponse(
-        status_code=http_exc.status_code, content=OpenAIErrorResponse.from_message(http_exc.detail).to_dict()
+        status_code=http_exc.status_code,
+        content=OpenAIErrorResponse.from_message(
+            http_exc.detail, code=exc.code if isinstance(exc, OGXError) else None
+        ).to_dict(),
     )
 
 
@@ -133,6 +147,29 @@ class StackApp(FastAPI):
     def __init__(self, config: StackConfig, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.stack: Stack = Stack(config)
+
+
+def apis_to_serve(run_config: StackConfig, impls: dict[Api, Any]) -> set[str]:
+    """Return the names of the APIs whose HTTP routers should be registered.
+
+    An explicit `apis:` list is authoritative for the user-facing surface, including when
+    it is empty, except that serving `responses` implies the built-in APIs a responses
+    deployment is expected to expose. Only an absent list falls back to serving
+    everything the providers give us.
+    """
+    served = set(run_config.apis) if run_config.apis is not None else {api.value for api in impls}
+
+    if Api.responses.value in served:
+        served.update(RESPONSES_IMPLIED_APIS)
+
+    for inf in builtin_automatically_routed_apis():
+        # if we do not serve the corresponding router API, we should not serve the routing table API
+        if inf.router_api.value not in served:
+            continue
+        served.add(inf.routing_table_api.value)
+
+    served.update(ALWAYS_SERVED_APIS)
+    return served
 
 
 @asynccontextmanager
@@ -163,32 +200,22 @@ async def lifespan(app: StackApp) -> AsyncIterator[None]:
     if external_apis:
         register_external_api_routers(external_apis)
 
-    if app.stack.run_config.apis:
-        apis_to_serve = set(app.stack.run_config.apis)
-    else:
-        apis_to_serve = set(impls.keys())
+    served_apis = apis_to_serve(app.stack.run_config, impls)
 
-    for inf in builtin_automatically_routed_apis():
-        # if we do not serve the corresponding router API, we should not serve the routing table API
-        if inf.router_api.value not in apis_to_serve:
-            continue
-        apis_to_serve.add(inf.routing_table_api.value)
-
-    apis_to_serve.add("admin")
-    apis_to_serve.add("inspect")
-    apis_to_serve.add("providers")
-    apis_to_serve.add("prompts")
-    apis_to_serve.add("conversations")
-
-    for api_str in apis_to_serve:
+    for api_str in sorted(served_apis):
         api = Api(api_str)
-        impl = impls[api]
+        impl = impls.get(api)
+        if impl is None:
+            # `apis:` can name an API that no configured provider backs; the resolver
+            # ignores those, so there is nothing to build a router from.
+            logger.warning("Skipping API with no implementation", api=api_str)
+            continue
         router = build_fastapi_router(api, impl)
         if router:
             app.include_router(router)
             logger.debug("Registered FastAPI router", api=str(api))
 
-    logger.debug("Serving APIs", apis=list(apis_to_serve))
+    logger.debug("Serving APIs", apis=sorted(served_apis))
 
     # Start the registry refresh background task
     app.stack.create_registry_refresh_task()
@@ -218,7 +245,7 @@ class HSTSMiddleware:
         self.app = app
         self.hsts_value = f"max-age={max_age}; includeSubDomains".encode()
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
 
             async def send_with_hsts(message: MutableMapping[str, Any]) -> None:
@@ -239,7 +266,7 @@ class ClientVersionMiddleware:
         self.app = app
         self.server_version = parse_version("ogx-api")
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             headers = dict(scope.get("headers", []))
             client_version = headers.get(b"x-ogx-client-version", b"").decode()
@@ -248,7 +275,7 @@ class ClientVersionMiddleware:
                     if not _client_version_is_compatible(client_version, self.server_version):
                         return await _send_error_response(
                             send,
-                            status=httpx.codes.UPGRADE_REQUIRED,
+                            status=httpx2.codes.UPGRADE_REQUIRED,
                             message=f"Client version {client_version} is not compatible with server version {self.server_version}. Please update your client.",
                         )
                 except InvalidVersion:
@@ -277,7 +304,7 @@ class ProviderDataMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket"):
             headers = {k.decode(): v.decode() for k, v in scope.get("headers", [])}
             user = user_from_scope(dict(scope))
@@ -351,7 +378,7 @@ class ZstdDecompressionMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
 
@@ -451,8 +478,6 @@ def create_app() -> StackApp:
     Returns:
         Configured StackApp instance.
     """
-    migrate_legacy_config_dir()
-
     config_file_str = os.getenv("OGX_CONFIG")
     if config_file_str is None:
         raise ValueError("OGX_CONFIG environment variable is required")

@@ -25,7 +25,7 @@ from ogx.core.storage.datatypes import SqlStoreReference, StorageBackendType
 from ogx.core.storage.sqlstore.sqlstore import _sqlstore_impl
 from ogx.log import get_logger
 from ogx_api import ConflictError, PaginatedResponse
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore, SqlValue
 
 logger = get_logger(name=__name__, category="providers::utils")
 
@@ -282,10 +282,10 @@ class AuthorizedSqlStore:
             return "1=1", {}
         return " AND ".join(parts), params
 
-    async def insert(self, table: str, data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None:
+    async def insert(self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]) -> None:
         """Insert a row or batch of rows with automatic access control attribute capture."""
         current_user = get_authenticated_user()
-        enhanced_data: Mapping[str, Any] | Sequence[Mapping[str, Any]]
+        enhanced_data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]
         if isinstance(data, Mapping):
             enhanced_data = _enhance_item_with_access_control(
                 data,
@@ -303,7 +303,7 @@ class AuthorizedSqlStore:
     async def upsert(
         self,
         table: str,
-        data: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
         conflict_columns: list[str],
         update_columns: list[str] | None = None,
     ) -> None:
@@ -350,7 +350,7 @@ class AuthorizedSqlStore:
     async def fetch_all(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
@@ -404,10 +404,10 @@ class AuthorizedSqlStore:
     async def fetch_one(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         action: Action = Action.READ,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, SqlValue] | None:
         """Fetch one row with automatic access control checking."""
         results = await self.fetch_all(
             table=table,
@@ -419,7 +419,7 @@ class AuthorizedSqlStore:
 
         return results.data[0] if results.data else None
 
-    async def update(self, table: str, data: Mapping[str, Any], where: Mapping[str, Any]) -> None:
+    async def update(self, table: str, data: Mapping[str, SqlValue], where: Mapping[str, SqlValue]) -> None:
         """Update rows with access control enforcement.
 
         Verifies the current user has UPDATE permission on existing rows before
@@ -466,7 +466,7 @@ class AuthorizedSqlStore:
 
         await self.sql_store.update(table, enhanced_data, where)
 
-    async def delete(self, table: str, where: Mapping[str, Any]) -> None:
+    async def delete(self, table: str, where: Mapping[str, SqlValue]) -> None:
         """Delete rows with access control enforcement.
 
         Verifies the current user has DELETE permission on existing rows before
@@ -511,23 +511,40 @@ class AuthorizedSqlStore:
         for operation in operations:
             await self._check_access_for_rows(operation.table, operation.where, Action.DELETE, current_user)
 
+        tenant_where, tenant_params = self._build_tenant_filter(current_user)
+
         if self._can_apply_sql_policy_filter_for_mutations(current_user):
             access_where, access_params = self._build_access_control_where_clause(self.policy)
-            filtered_operations = [
-                DeleteOperation(
-                    table=operation.table,
-                    where=operation.where,
-                    where_sql=(
-                        access_where if operation.where_sql is None else f"({operation.where_sql}) AND ({access_where})"
-                    ),
-                    where_sql_params={**(operation.where_sql_params or {}), **access_params},
-                )
-                for operation in operations
-            ]
-            await self.sql_store.delete_many(filtered_operations)
+            combined_where, combined_params = self._combine_where_clauses(
+                (access_where, access_params),
+                (tenant_where, tenant_params),
+            )
+            await self.sql_store.delete_many(self._apply_extra_where(operations, combined_where, combined_params))
+            return
+
+        if tenant_where != "1=1":
+            await self.sql_store.delete_many(self._apply_extra_where(operations, tenant_where, tenant_params))
             return
 
         await self.sql_store.delete_many(operations)
+
+    @staticmethod
+    def _apply_extra_where(
+        operations: Sequence[DeleteOperation], extra_where: str, extra_params: Mapping[str, Any]
+    ) -> list[DeleteOperation]:
+        """AND `extra_where` onto each operation's existing where_sql, per operation (each may
+        already carry its own where_sql and target a different table)."""
+        return [
+            DeleteOperation(
+                table=operation.table,
+                where=operation.where,
+                where_sql=(
+                    extra_where if operation.where_sql is None else f"({operation.where_sql}) AND ({extra_where})"
+                ),
+                where_sql_params={**(operation.where_sql_params or {}), **extra_params},
+            )
+            for operation in operations
+        ]
 
     async def _check_access_for_rows(
         self,

@@ -1716,6 +1716,8 @@ components:
             type: object
           - type: 'null'
       type: object
+      required:
+      - name
       title: OpenAIJSONSchema
       description: JSON schema specification for OpenAI-compatible structured response format.
     OpenAIResponseFormatJSONObject:
@@ -3011,6 +3013,10 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        namespace:
+          anyOf:
+          - type: string
+          - type: 'null'
       type: object
       required:
       - call_id
@@ -3813,6 +3819,7 @@ components:
       - llm
       - embedding
       - rerank
+      - systemone
       title: ModelType
       description: Enumeration of supported model types in OGX.
     Prompt:
@@ -3978,7 +3985,7 @@ components:
       properties:
         data:
           items:
-            $ref: '#/components/schemas/OpenAIResponseObjectWithInput'
+            $ref: '#/components/schemas/OpenAIResponseObject'
           type: array
           title: Data
         has_more:
@@ -4162,208 +4169,6 @@ components:
       type: object
       title: OpenAIResponseInputToolWebSearch
       description: Web search tool configuration for OpenAI response inputs.
-    OpenAIResponseObjectWithInput:
-      properties:
-        background:
-          type: boolean
-          title: Background
-        created_at:
-          type: integer
-          title: Created At
-        completed_at:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        error:
-          anyOf:
-          - $ref: '#/components/schemas/OpenAIResponseError'
-            title: OpenAIResponseError
-          - type: 'null'
-          title: OpenAIResponseError
-        frequency_penalty:
-          type: number
-          title: Frequency Penalty
-        id:
-          type: string
-          title: Id
-        incomplete_details:
-          anyOf:
-          - $ref: '#/components/schemas/OpenAIResponseIncompleteDetails'
-            title: OpenAIResponseIncompleteDetails
-          - type: 'null'
-          title: OpenAIResponseIncompleteDetails
-        model:
-          type: string
-          title: Model
-        object:
-          type: string
-          title: Object
-          enum:
-          - response
-          default: response
-        output:
-          items:
-            $ref: '#/components/schemas/OpenAIResponseOutputItem'
-          type: array
-          title: Output
-        parallel_tool_calls:
-          type: boolean
-          title: Parallel Tool Calls
-        previous_response_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-        prompt_cache_key:
-          anyOf:
-          - type: string
-          - type: 'null'
-        prompt:
-          anyOf:
-          - $ref: '#/components/schemas/OpenAIResponsePrompt'
-            title: OpenAIResponsePrompt
-          - type: 'null'
-          title: OpenAIResponsePrompt
-        status:
-          type: string
-          title: Status
-        temperature:
-          type: number
-          title: Temperature
-        text:
-          $ref: '#/components/schemas/OpenAIResponseText'
-        top_p:
-          type: number
-          title: Top P
-        top_logprobs:
-          type: integer
-          title: Top Logprobs
-        tools:
-          items:
-            oneOf:
-            - $ref: '#/components/schemas/OpenAIResponseInputToolWebSearch'
-              title: OpenAIResponseInputToolWebSearch
-            - $ref: '#/components/schemas/OpenAIResponseInputToolFileSearch'
-              title: OpenAIResponseInputToolFileSearch
-            - $ref: '#/components/schemas/OpenAIResponseInputToolFunction'
-              title: OpenAIResponseInputToolFunction
-            - $ref: '#/components/schemas/OpenAIResponseToolMCP'
-              title: OpenAIResponseToolMCP
-            discriminator:
-              propertyName: type
-              mapping:
-                file_search: '#/components/schemas/OpenAIResponseInputToolFileSearch'
-                function: '#/components/schemas/OpenAIResponseInputToolFunction'
-                mcp: '#/components/schemas/OpenAIResponseToolMCP'
-                web_search: '#/components/schemas/OpenAIResponseInputToolWebSearch'
-                web_search_2025_08_26: '#/components/schemas/OpenAIResponseInputToolWebSearch'
-                web_search_preview: '#/components/schemas/OpenAIResponseInputToolWebSearch'
-                web_search_preview_2025_03_11: '#/components/schemas/OpenAIResponseInputToolWebSearch'
-            title: OpenAIResponseInputToolWebSearch | ... (4 variants)
-          type: array
-          title: Tools
-        tool_choice:
-          anyOf:
-          - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceMode'
-            title: OpenAIResponseInputToolChoiceMode
-          - oneOf:
-            - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceAllowedTools'
-              title: OpenAIResponseInputToolChoiceAllowedTools
-            - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceFileSearch'
-              title: OpenAIResponseInputToolChoiceFileSearch
-            - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceWebSearch'
-              title: OpenAIResponseInputToolChoiceWebSearch
-            - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceFunctionTool'
-              title: OpenAIResponseInputToolChoiceFunctionTool
-            - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceMCPTool'
-              title: OpenAIResponseInputToolChoiceMCPTool
-            - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceCustomTool'
-              title: OpenAIResponseInputToolChoiceCustomTool
-            discriminator:
-              propertyName: type
-              mapping:
-                allowed_tools: '#/components/schemas/OpenAIResponseInputToolChoiceAllowedTools'
-                custom: '#/components/schemas/OpenAIResponseInputToolChoiceCustomTool'
-                file_search: '#/components/schemas/OpenAIResponseInputToolChoiceFileSearch'
-                function: '#/components/schemas/OpenAIResponseInputToolChoiceFunctionTool'
-                mcp: '#/components/schemas/OpenAIResponseInputToolChoiceMCPTool'
-                web_search: '#/components/schemas/OpenAIResponseInputToolChoiceWebSearch'
-                web_search_2025_08_26: '#/components/schemas/OpenAIResponseInputToolChoiceWebSearch'
-                web_search_preview: '#/components/schemas/OpenAIResponseInputToolChoiceWebSearch'
-                web_search_preview_2025_03_11: '#/components/schemas/OpenAIResponseInputToolChoiceWebSearch'
-            title: OpenAIResponseInputToolChoiceAllowedTools | ... (6 variants)
-          - type: 'null'
-          title: OpenAIResponseInputToolChoiceMode
-        truncation:
-          anyOf:
-          - $ref: '#/components/schemas/ResponseTruncation'
-            title: ResponseTruncation
-          - type: 'null'
-          title: ResponseTruncation
-        usage:
-          anyOf:
-          - $ref: '#/components/schemas/OpenAIResponseUsage'
-            title: OpenAIResponseUsage
-          - type: 'null'
-          title: OpenAIResponseUsage
-        instructions:
-          anyOf:
-          - type: string
-          - type: 'null'
-        skills:
-          anyOf:
-          - items:
-              type: string
-            type: array
-          - type: 'null'
-        max_tool_calls:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        reasoning:
-          anyOf:
-          - $ref: '#/components/schemas/OpenAIResponseReasoning'
-            title: OpenAIResponseReasoning
-          - type: 'null'
-          title: OpenAIResponseReasoning
-        max_output_tokens:
-          anyOf:
-          - type: integer
-          - type: 'null'
-        service_tier:
-          type: string
-          title: Service Tier
-        metadata:
-          anyOf:
-          - additionalProperties:
-              type: string
-            type: object
-          - type: 'null'
-        presence_penalty:
-          type: number
-          title: Presence Penalty
-        store:
-          type: boolean
-          title: Store
-        safety_identifier:
-          anyOf:
-          - type: string
-          - type: 'null'
-        input:
-          items:
-            $ref: '#/components/schemas/OpenAIResponseMessageOutputUnion'
-          type: array
-          title: Input
-      type: object
-      required:
-      - created_at
-      - id
-      - model
-      - output
-      - status
-      - store
-      - input
-      title: OpenAIResponseObjectWithInput
-      description: OpenAI response object extended with input context information.
     OpenAIResponseOutput:
       discriminator:
         mapping:
@@ -4431,10 +4236,22 @@ components:
       properties:
         format:
           anyOf:
-          - $ref: '#/components/schemas/OpenAIResponseTextFormat'
-            title: OpenAIResponseTextFormat
+          - oneOf:
+            - $ref: '#/components/schemas/OpenAIResponseTextFormatText'
+              title: OpenAIResponseTextFormatText
+            - $ref: '#/components/schemas/OpenAIResponseTextFormatJSONObject'
+              title: OpenAIResponseTextFormatJSONObject
+            - $ref: '#/components/schemas/OpenAIResponseTextFormatJSONSchema'
+              title: OpenAIResponseTextFormatJSONSchema
+            discriminator:
+              propertyName: type
+              mapping:
+                json_object: '#/components/schemas/OpenAIResponseTextFormatJSONObject'
+                json_schema: '#/components/schemas/OpenAIResponseTextFormatJSONSchema'
+                text: '#/components/schemas/OpenAIResponseTextFormatText'
+            title: OpenAIResponseTextFormatText | OpenAIResponseTextFormatJSONObject | OpenAIResponseTextFormatJSONSchema
           - type: 'null'
-          title: OpenAIResponseTextFormat
+          title: Format
         verbosity:
           anyOf:
           - type: string
@@ -4523,6 +4340,7 @@ components:
           file_search: '#/components/schemas/OpenAIResponseInputToolFileSearch'
           function: '#/components/schemas/OpenAIResponseInputToolFunction'
           mcp: '#/components/schemas/OpenAIResponseInputToolMCP'
+          namespace: '#/components/schemas/OpenAIResponseInputToolNamespace'
           web_search: '#/components/schemas/OpenAIResponseInputToolWebSearch'
           web_search_2025_08_26: '#/components/schemas/OpenAIResponseInputToolWebSearch'
           web_search_preview: '#/components/schemas/OpenAIResponseInputToolWebSearch'
@@ -4537,7 +4355,9 @@ components:
         title: OpenAIResponseInputToolFunction
       - $ref: '#/components/schemas/OpenAIResponseInputToolMCP'
         title: OpenAIResponseInputToolMCP
-      title: OpenAIResponseInputToolWebSearch | ... (4 variants)
+      - $ref: '#/components/schemas/OpenAIResponseInputToolNamespace'
+        title: OpenAIResponseInputToolNamespace
+      title: OpenAIResponseInputToolWebSearch | ... (5 variants)
     OpenAIResponseInputToolMCP:
       properties:
         type:
@@ -6237,11 +6057,6 @@ components:
       description: A URL reference to external content.
     ToolDef:
       properties:
-        toolgroup_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: The ID of the tool group this tool belongs to.
         name:
           type: string
           title: Name
@@ -6275,72 +6090,17 @@ components:
       title: ToolDef
       description: Tool definition used in runtime contexts.
     ListToolDefsResponse:
+      description: Response containing a list of tool definitions.
       properties:
         data:
+          description: List of tool definitions.
           items:
             $ref: '#/components/schemas/ToolDef'
-          type: array
           title: Data
-          description: List of tool definitions.
-      type: object
+          type: array
       required:
       - data
       title: ListToolDefsResponse
-      description: Response containing a list of tool definitions.
-    ToolGroup:
-      description: A group of related tools managed together.
-      properties:
-        identifier:
-          description: Unique identifier for this resource in ogx
-          title: Identifier
-          type: string
-        provider_resource_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: Unique identifier for this resource in the provider
-          nullable: true
-        provider_id:
-          description: ID of the provider that owns this resource
-          title: Provider Id
-          type: string
-        type:
-          title: Type
-          type: string
-          enum:
-          - tool_group
-        mcp_endpoint:
-          anyOf:
-          - $ref: '#/components/schemas/URL'
-            title: URL
-          - type: 'null'
-          description: Model Context Protocol endpoint URL for remote tool groups.
-          nullable: true
-          title: URL
-        args:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          description: Additional arguments for the tool group.
-          nullable: true
-      required:
-      - identifier
-      - provider_id
-      title: ToolGroup
-      type: object
-    ListToolGroupsResponse:
-      description: Response containing a list of tool groups.
-      properties:
-        data:
-          description: List of tool groups.
-          items:
-            $ref: '#/components/schemas/ToolGroup'
-          title: Data
-          type: array
-      required:
-      - data
-      title: ListToolGroupsResponse
       type: object
     Chunk:
       properties:
@@ -6432,7 +6192,7 @@ components:
       description: |-
         `ChunkMetadata` is backend metadata for a `Chunk` that is used to store additional information about the chunk that
             will not be used in the context during inference, but is required for backend functionality. The `ChunkMetadata`
-            is set during chunk creation in `FileSearchToolRuntimeImpl().insert()`and is not expected to change after.
+            is set during chunk creation in `make_overlapped_chunks()` and is not expected to change after.
             Use `Chunk.metadata` for metadata that will be used in the context during inference.
     InsertChunksRequest:
       properties:
@@ -8106,6 +7866,29 @@ components:
       - Not Implemented
       title: HealthStatus
       description: Health check status values for provider readiness.
+    HybridSearchOptions:
+      properties:
+        embedding_weight:
+          type: number
+          minimum: 0.0
+          title: Embedding Weight
+          description: The weight of the embedding in the reciprocal ranking fusion.
+        text_weight:
+          type: number
+          minimum: 0.0
+          title: Text Weight
+          description: The weight of the text in the reciprocal ranking fusion.
+      type: object
+      required:
+      - embedding_weight
+      - text_weight
+      title: HybridSearchOptions
+      description: |-
+        Weights that balance embedding and keyword matches in hybrid search.
+
+        Matches OpenAI's file_search `ranking_options.hybrid_search`. The weights are relative:
+        they are normalized to sum to 1 and applied as weighted Reciprocal Rank Fusion. Vector stores
+        whose provider cannot apply the weights reject the search with a 400 error.
     InputTokensDetails:
       properties:
         cached_tokens:
@@ -8591,6 +8374,33 @@ components:
       type: object
       title: OpenAIResponseInputToolChoiceWebSearch
       description: Indicates that the model should use web search to generate a response
+    OpenAIResponseInputToolNamespace:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - namespace
+        name:
+          type: string
+          minLength: 1
+          title: Name
+        description:
+          type: string
+          title: Description
+        tools:
+          items:
+            $ref: '#/components/schemas/OpenAIResponseInputToolFunction'
+          type: array
+          minItems: 1
+          title: Tools
+      type: object
+      required:
+      - name
+      - description
+      - tools
+      title: OpenAIResponseInputToolNamespace
+      description: Namespace tool configuration grouping function tools under a shared name.
     OpenAIResponseOutputMessageFileSearchToolCallResults:
       properties:
         attributes:
@@ -8730,29 +8540,31 @@ components:
         Configuration for reasoning effort in OpenAI responses.
 
         Controls how much reasoning the model performs before generating a response.
-    OpenAIResponseTextFormat:
+    OpenAIResponseTextFormatJSONObject:
       properties:
         type:
-          anyOf:
-          - type: string
-            enum:
-            - text
-          - type: string
-            enum:
-            - json_schema
-          - type: string
-            enum:
-            - json_object
-          title: string
+          type: string
+          title: Type
+          enum:
+          - json_object
+      type: object
+      title: OpenAIResponseTextFormatJSONObject
+      description: JSON object output format for the Responses API (JSON mode, no schema).
+    OpenAIResponseTextFormatJSONSchema:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - json_schema
         name:
-          anyOf:
-          - type: string
-          - type: 'null'
+          type: string
+          minLength: 1
+          title: Name
         schema:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
+          additionalProperties: true
+          type: object
+          title: Schema
         description:
           anyOf:
           - type: string
@@ -8762,8 +8574,21 @@ components:
           - type: boolean
           - type: 'null'
       type: object
-      title: OpenAIResponseTextFormat
-      description: Configuration for Responses API text format.
+      required:
+      - name
+      - schema
+      title: OpenAIResponseTextFormatJSONSchema
+      description: JSON schema output format (structured outputs) for the Responses API.
+    OpenAIResponseTextFormatText:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - text
+      type: object
+      title: OpenAIResponseTextFormatText
+      description: Plain text output format for the Responses API.
     OpenAIResponseUsageInputTokensDetails:
       properties:
         cached_tokens:
@@ -8982,6 +8807,13 @@ components:
           - type: string
           - type: 'null'
           description: Model identifier for neural reranker
+        hybrid_search:
+          anyOf:
+          - $ref: '#/components/schemas/HybridSearchOptions'
+            title: HybridSearchOptions
+          - type: 'null'
+          description: Weights that control how reciprocal rank fusion balances semantic embedding matches versus sparse keyword matches. Setting it selects hybrid search, and score_threshold then applies to the fused reciprocal rank fusion scores. Vector stores whose provider cannot apply the weights reject the search with a 400 error, which fails the whole request when the search is a Responses file_search or memory retrieval.
+          title: HybridSearchOptions
       type: object
       title: SearchRankingOptions
       description: |-
@@ -9163,6 +8995,333 @@ components:
       - version
       title: SkillVersionDeleteResponse
       description: Response from deleting a skill version. Matches OpenAI DeletedSkillVersion wire format.
+    SystemOneChoiceAnswer:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - choice
+        choice:
+          type: string
+          title: Choice
+          description: The selected option name, one of the question's `criteria` keys.
+        probabilities:
+          additionalProperties:
+            type: number
+          type: object
+          title: Probabilities
+          description: Probability assigned to each option.
+        confidence:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Confidence
+          description: Overall confidence in `choice`.
+      additionalProperties: false
+      type: object
+      required:
+      - choice
+      - probabilities
+      - confidence
+      title: SystemOneChoiceAnswer
+      description: Answer to a `choice` question.
+    SystemOneChoiceQuestion:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - choice
+        instructions:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+            title: array
+          - type: 'null'
+          title: string | object | array
+          description: The question to answer about `state`.
+        criteria:
+          additionalProperties:
+            anyOf:
+            - type: string
+            - additionalProperties: true
+              type: object
+            - items: {}
+              type: array
+              title: array
+            - type: 'null'
+            title: string | object | array
+          type: object
+          maxProperties: 255
+          title: Criteria
+          description: Option name -> description (string, object, array, or null). Up to 255 options.
+      additionalProperties: false
+      type: object
+      required:
+      - criteria
+      title: SystemOneChoiceQuestion
+      description: A question answered by picking one of up to 255 named options.
+    SystemOneNoulAnswer:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - noul
+        noul:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Noul
+          description: Calibrated probability that the answer is true.
+      additionalProperties: false
+      type: object
+      required:
+      - noul
+      title: SystemOneNoulAnswer
+      description: Answer to a `noul` question.
+    SystemOneNoulCriteria:
+      properties:
+        'true':
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+            title: array
+          - type: 'null'
+          title: string | object | array
+          description: What a yes (value near 1) means.
+        'false':
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+            title: array
+          - type: 'null'
+          title: string | object | array
+          description: What a no (value near 0) means.
+      additionalProperties: false
+      type: object
+      title: SystemOneNoulCriteria
+      description: Optional descriptions of the yes and no outcomes of a `noul` question.
+    SystemOneNoulQuestion:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - noul
+        instructions:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+            title: array
+          - type: 'null'
+          title: string | object | array
+          description: The question to answer about `state`.
+        criteria:
+          anyOf:
+          - $ref: '#/components/schemas/SystemOneNoulCriteria'
+            title: SystemOneNoulCriteria
+          - type: 'null'
+          description: Optional descriptions of the true/false outcomes.
+          title: SystemOneNoulCriteria
+      additionalProperties: false
+      type: object
+      title: SystemOneNoulQuestion
+      description: A yes/no question, answered with a calibrated probability.
+    SystemOneRequest:
+      properties:
+        model:
+          type: string
+          title: Model
+          description: The decision model to use for judgment.
+        state:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+            title: array
+          title: string | object | array
+          description: The context the questions are evaluated against.
+        questions:
+          additionalProperties:
+            oneOf:
+            - $ref: '#/components/schemas/SystemOneNoulQuestion'
+              title: SystemOneNoulQuestion
+            - $ref: '#/components/schemas/SystemOneChoiceQuestion'
+              title: SystemOneChoiceQuestion
+            - $ref: '#/components/schemas/SystemOneScoreQuestion'
+              title: SystemOneScoreQuestion
+            discriminator:
+              propertyName: type
+              mapping:
+                choice: '#/components/schemas/SystemOneChoiceQuestion'
+                noul: '#/components/schemas/SystemOneNoulQuestion'
+                score: '#/components/schemas/SystemOneScoreQuestion'
+            title: SystemOneNoulQuestion | SystemOneChoiceQuestion | SystemOneScoreQuestion
+          type: object
+          minProperties: 1
+          title: Questions
+          description: Questions to answer about `state`, keyed by caller-chosen name.
+      additionalProperties: false
+      type: object
+      required:
+      - model
+      - state
+      - questions
+      title: SystemOneRequest
+      description: Request body for POST /v1/systemone.
+    SystemOneResponse:
+      properties:
+        model:
+          type: string
+          title: Model
+          description: The decision model that produced the answers.
+        answers:
+          additionalProperties:
+            oneOf:
+            - $ref: '#/components/schemas/SystemOneNoulAnswer'
+              title: SystemOneNoulAnswer
+            - $ref: '#/components/schemas/SystemOneChoiceAnswer'
+              title: SystemOneChoiceAnswer
+            - $ref: '#/components/schemas/SystemOneScoreAnswer'
+              title: SystemOneScoreAnswer
+            discriminator:
+              propertyName: type
+              mapping:
+                choice: '#/components/schemas/SystemOneChoiceAnswer'
+                noul: '#/components/schemas/SystemOneNoulAnswer'
+                score: '#/components/schemas/SystemOneScoreAnswer'
+            title: SystemOneNoulAnswer | SystemOneChoiceAnswer | SystemOneScoreAnswer
+          type: object
+          title: Answers
+          description: Answers to the request's questions, keyed by the same names.
+        usage:
+          $ref: '#/components/schemas/SystemOneUsage'
+          description: Token usage for this call.
+      additionalProperties: false
+      type: object
+      required:
+      - model
+      - answers
+      title: SystemOneResponse
+      description: Response body for POST /v1/systemone.
+    SystemOneScoreAnswer:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - score
+        score:
+          type: number
+          title: Score
+          description: Probability-weighted score across the rubric's ordered levels; can land between levels.
+        legend:
+          additionalProperties:
+            anyOf:
+            - type: string
+            - additionalProperties: true
+              type: object
+            - items: {}
+              type: array
+              title: array
+            title: string | object | array
+          type: object
+          title: Legend
+          description: Each level (string key) mapped back to its description.
+        probabilities:
+          additionalProperties:
+            type: number
+          type: object
+          title: Probabilities
+          description: Probability assigned to each rubric level.
+        confidence:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Confidence
+          description: Overall confidence in `score`.
+      additionalProperties: false
+      type: object
+      required:
+      - score
+      - legend
+      - probabilities
+      - confidence
+      title: SystemOneScoreAnswer
+      description: Answer to a `score` question.
+    SystemOneScoreQuestion:
+      properties:
+        type:
+          type: string
+          title: Type
+          enum:
+          - score
+        instructions:
+          anyOf:
+          - type: string
+          - additionalProperties: true
+            type: object
+          - items: {}
+            type: array
+            title: array
+          - type: 'null'
+          title: string | object | array
+          description: The question to answer about `state`.
+        criteria:
+          items:
+            anyOf:
+            - type: string
+            - additionalProperties: true
+              type: object
+            - items: {}
+              type: array
+              title: array
+            title: string | object | array
+          type: array
+          maxItems: 10
+          minItems: 1
+          title: Criteria
+          description: Ordered list of level descriptions, one per score from zero.
+      additionalProperties: false
+      type: object
+      required:
+      - criteria
+      title: SystemOneScoreQuestion
+      description: A question answered against an ordered rubric of 1-10 levels.
+    SystemOneUsage:
+      properties:
+        input_tokens:
+          type: integer
+          minimum: 0.0
+          title: Input Tokens
+          description: Number of tokens in `state` and the questions.
+          default: 0
+        output_tokens:
+          type: integer
+          minimum: 0.0
+          title: Output Tokens
+          description: Number of tokens used to produce the answers.
+          default: 0
+      additionalProperties: false
+      type: object
+      title: SystemOneUsage
+      description: Token usage for a SystemOne judgment call.
     UpdatePromptBodyRequest:
       properties:
         prompt:
@@ -9679,6 +9838,21 @@ components:
       - in_progress
       - completed
       type: string
+    OpenAIResponseTextFormat:
+      discriminator:
+        mapping:
+          json_object: '#/components/schemas/OpenAIResponseTextFormatJSONObject'
+          json_schema: '#/components/schemas/OpenAIResponseTextFormatJSONSchema'
+          text: '#/components/schemas/OpenAIResponseTextFormatText'
+        propertyName: type
+      oneOf:
+      - $ref: '#/components/schemas/OpenAIResponseTextFormatText'
+        title: OpenAIResponseTextFormatText
+      - $ref: '#/components/schemas/OpenAIResponseTextFormatJSONObject'
+        title: OpenAIResponseTextFormatJSONObject
+      - $ref: '#/components/schemas/OpenAIResponseTextFormatJSONSchema'
+        title: OpenAIResponseTextFormatJSONSchema
+      title: OpenAIResponseTextFormatText | OpenAIResponseTextFormatJSONObject | OpenAIResponseTextFormatJSONSchema
     OpenAIResponseInputToolChoice:
       anyOf:
       - $ref: '#/components/schemas/OpenAIResponseInputToolChoiceMode'
@@ -9819,17 +9993,6 @@ components:
       - toolgroup_id
       - provider_id
       title: ToolGroupInput
-      type: object
-    ListToolsRequest:
-      description: Request model for listing tools.
-      properties:
-        toolgroup_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: The ID of the tool group to filter tools by.
-          nullable: true
-      title: ListToolsRequest
       type: object
     ConnectorInput:
       description: Input for creating a connector
@@ -10018,6 +10181,45 @@ components:
       - models
       title: GoogleListModelsResponse
       type: object
+    TypeSafeModelInfo:
+      description: |-
+        A model in TypeSafe's ``GET /v1/models`` response shape.
+
+        :name: Model name or alias accepted by the ``model`` field of a SystemOne request
+        :description: Human-readable description of the model and its capabilities
+        :release_date: Model release date, formatted as YYYY-MM-DD
+      properties:
+        name:
+          description: Model name or alias accepted by a SystemOne request's model field.
+          title: Name
+          type: string
+        description:
+          default: ''
+          description: Human-readable description of the model and its capabilities.
+          title: Description
+          type: string
+        release_date:
+          default: ''
+          description: Model release date, formatted as YYYY-MM-DD.
+          title: Release Date
+          type: string
+      required:
+      - name
+      title: TypeSafeModelInfo
+      type: object
+    TypeSafeListModelsResponse:
+      description: Response containing a list of TypeSafe model objects (SystemOne judgment models).
+      properties:
+        models:
+          description: List of SystemOne (judgment) model objects.
+          items:
+            $ref: '#/components/schemas/TypeSafeModelInfo'
+          title: Models
+          type: array
+      required:
+      - models
+      title: TypeSafeListModelsResponse
+      type: object
     GetModelRequest:
       description: Request model for getting a model by ID.
       properties:
@@ -10048,11 +10250,11 @@ components:
       - responses
       - batches
       - vector_io
-      - tool_runtime
       - container_runtime
+      - web_search
       - models
       - vector_stores
-      - tool_groups
+      - web_search_providers
       - files
       - file_processors
       - prompts
@@ -10130,12 +10332,6 @@ components:
           description: Notes whether this provider is an external provider.
           title: Is External
           type: boolean
-        toolgroup_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: For tool_runtime providers, the built-in tool group ID this provider serves (e.g. 'builtin::websearch').
-          nullable: true
         deps__:
           items:
             type: string
@@ -10211,12 +10407,6 @@ components:
           description: Notes whether this provider is an external provider.
           title: Is External
           type: boolean
-        toolgroup_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: For tool_runtime providers, the built-in tool group ID this provider serves (e.g. 'builtin::websearch').
-          nullable: true
         deps__:
           items:
             type: string
@@ -10321,12 +10511,6 @@ components:
           description: Notes whether this provider is an external provider.
           title: Is External
           type: boolean
-        toolgroup_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: For tool_runtime providers, the built-in tool group ID this provider serves (e.g. 'builtin::websearch').
-          nullable: true
         deps__:
           items:
             type: string
@@ -12432,10 +12616,6 @@ tags:
 - description: Providers API for inspecting, listing, and modifying providers and their configurations.
   name: Providers
   x-displayName: Providers
-- description: ''
-  name: ToolGroups
-- description: ''
-  name: ToolRuntime
 - description: Tool listing and management.
   name: Tools
   x-displayName: Tools
@@ -12464,8 +12644,6 @@ x-tagGroups:
   - Prompts
   - Providers
   - Responses
-  - ToolGroups
-  - ToolRuntime
   - Tools
   - Vector Stores
   - VectorIO

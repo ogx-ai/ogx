@@ -3,6 +3,7 @@
 #
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
+import sqlite3
 import ssl
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, cast
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Delete,
     Float,
     Index,
     Integer,
@@ -21,26 +23,32 @@ from sqlalchemy import (
     Text,
     and_,
     event,
+    exists,
     inspect,
     or_,
     select,
     text,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql.dml import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.sqlite.dml import Insert as SqliteInsert
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.ext.asyncio.engine import AsyncEngine
 from sqlalchemy.ext.asyncio.session import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.types import TypeEngine
 
 from ogx.core.storage.datatypes import PostgresSqlStoreConfig, SqlAlchemySqlStoreConfig, SqliteSqlStoreConfig
 from ogx.log import get_logger
 from ogx_api import PaginatedResponse
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore, SqlValue
 
 logger = get_logger(name=__name__, category="providers::utils")
 
-TYPE_MAPPING: dict[ColumnType, Any] = {
+TYPE_MAPPING: dict[ColumnType, type[TypeEngine[Any]]] = {
     ColumnType.INTEGER: Integer,
     ColumnType.STRING: String,
     ColumnType.FLOAT: Float,
@@ -154,6 +162,8 @@ class SqlAlchemySqlStoreImpl(SqlStore):
             engine_kwargs["max_overflow"] = self.config.max_overflow
             if self.config.pool_recycle >= 0:
                 engine_kwargs["pool_recycle"] = self.config.pool_recycle
+            if self.config.connection_string is not None:
+                connect_args["dsn"] = self.config.connection_string.get_secret_value()
             ssl_context = self._build_ssl()
             if ssl_context is not None:
                 connect_args["ssl"] = ssl_context
@@ -168,7 +178,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         if self._is_sqlite_backend:
 
             @event.listens_for(engine.sync_engine, "connect")
-            def set_sqlite_pragma(dbapi_conn: Any, connection_record: Any) -> None:
+            def set_sqlite_pragma(dbapi_conn: sqlite3.Connection, connection_record: Any) -> None:
                 cursor = dbapi_conn.cursor()
                 # Enable Write-Ahead Logging for better concurrency
                 cursor.execute("PRAGMA journal_mode=WAL")
@@ -238,7 +248,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         async with self._engine.begin() as connection:
             await connection.run_sync(lambda sync_connection: index.create(sync_connection, checkfirst=True))
 
-    async def insert(self, table: str, data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None:
+    async def insert(self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
         async with self.async_session() as session:
@@ -248,11 +258,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def upsert(
         self,
         table: str,
-        data: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
         conflict_columns: list[str],
         update_columns: list[str] | None = None,
         update_where_sql: str | None = None,
-        update_where_sql_params: Mapping[str, Any] | None = None,
+        update_where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
@@ -282,12 +292,28 @@ class SqlAlchemySqlStoreImpl(SqlStore):
             await session.execute(stmt)
             await session.commit()
 
+    async def insert_do_nothing(
+        self, table: str, data: Mapping[str, SqlValue] | Sequence[Mapping[str, SqlValue]]
+    ) -> None:
+        """Insert rows, skipping any that would violate a unique constraint.
+
+        Unlike insert, a conflicting row is dropped silently instead of raising, so it is safe
+        when several workers race to write the same row (e.g. a one-time migration flag).
+        """
+        await self._ensure_engine()  # Lazy init in current event loop
+        assert self.async_session is not None  # _ensure_engine guarantees this
+        table_obj = self.metadata.tables[table]
+        stmt = self._get_dialect_insert(table_obj).values(data).on_conflict_do_nothing()
+        async with self.async_session() as session:
+            await session.execute(stmt)
+            await session.commit()
+
     async def fetch_all(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
@@ -332,8 +358,12 @@ class SqlAlchemySqlStoreImpl(SqlStore):
                     raise ValueError(f"Cursor key column '{cursor_key_column}' not found in table '{table}'")
 
                 # Get cursor value for the order column, scoped by the same
-                # access filters as the main query to prevent cross-tenant leaks
+                # filters as the main query so the cursor row is the one this page
+                # would return (the key column need not be unique across filters)
                 cursor_query = select(table_obj.c[order_column]).where(table_obj.c[cursor_key_column] == cursor_id)
+                if where:
+                    for key, value in where.items():
+                        cursor_query = cursor_query.where(_build_where_expr(table_obj.c[key], value))
                 if where_sql:
                     cursor_clause = text(where_sql)
                     if where_sql_params:
@@ -432,11 +462,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def fetch_one(
         self,
         table: str,
-        where: Mapping[str, Any] | None = None,
+        where: Mapping[str, SqlValue] | None = None,
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, SqlValue] | None:
         result = await self.fetch_all(table, where, where_sql, where_sql_params, limit=1, order_by=order_by)
         if not result.data:
             return None
@@ -445,10 +475,10 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def update(
         self,
         table: str,
-        data: Mapping[str, Any],
-        where: Mapping[str, Any],
+        data: Mapping[str, SqlValue],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
@@ -470,10 +500,10 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     def _build_delete_statement(
         self,
         table: str,
-        where: Mapping[str, Any],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
-    ) -> tuple[Any, Mapping[str, Any] | None]:
+        where_sql_params: Mapping[str, SqlValue] | None = None,
+    ) -> tuple[Delete, Mapping[str, SqlValue] | None]:
         if not where:
             raise ValueError("where is required for delete")
 
@@ -490,9 +520,9 @@ class SqlAlchemySqlStoreImpl(SqlStore):
     async def delete(
         self,
         table: str,
-        where: Mapping[str, Any],
+        where: Mapping[str, SqlValue],
         where_sql: str | None = None,
-        where_sql_params: Mapping[str, Any] | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
     ) -> None:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
@@ -558,7 +588,7 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         try:
             async with self._engine.begin() as conn:
 
-                def check_column_exists(sync_conn: Any) -> tuple[bool, bool]:
+                def check_column_exists(sync_conn: Connection) -> tuple[bool, bool]:
                     inspector = inspect(sync_conn)
 
                     table_names = inspector.get_table_names()
@@ -595,7 +625,90 @@ class SqlAlchemySqlStoreImpl(SqlStore):
             else:
                 raise RuntimeError(f"Failed to add column {column_name} to {table}") from e
 
-    def _get_dialect_insert(self, table: Table) -> Any:
+    async def table_exists(self, table: str) -> bool:
+        """Return whether ``table`` is present in the database, registered with this store or not."""
+        await self._ensure_engine()  # Lazy init in current event loop
+        assert self._engine is not None  # _ensure_engine guarantees this
+        async with self._engine.connect() as conn:
+            return bool(await conn.run_sync(lambda sync_conn: inspect(sync_conn).has_table(table)))
+
+    async def primary_key_columns(self, table: str) -> list[str] | None:
+        """Return the primary key columns of ``table`` as the database has them, or None if it is absent."""
+        await self._ensure_engine()  # Lazy init in current event loop
+        assert self._engine is not None  # _ensure_engine guarantees this
+
+        def read_primary_key(sync_conn: Connection) -> list[str] | None:
+            inspector = inspect(sync_conn)
+            if not inspector.has_table(table):
+                return None
+            try:
+                return list(inspector.get_pk_constraint(table)["constrained_columns"])
+            except NoSuchTableError:
+                # The table was renamed or dropped between the existence check and this read.
+                return None
+
+        async with self._engine.connect() as conn:
+            primary_key: list[str] | None = await conn.run_sync(read_primary_key)
+            return primary_key
+
+    async def rename_table(self, table: str, new_name: str) -> None:
+        """Rename ``table`` to ``new_name`` in its own transaction, freeing the old name for a replacement.
+
+        Any registration of ``table`` with this store is dropped so that ``create_table`` can
+        register a table of a different shape under the old name afterwards.
+        """
+        await self._ensure_engine()  # Lazy init in current event loop
+        assert self._engine is not None  # _ensure_engine guarantees this
+        quote = self._engine.dialect.identifier_preparer.quote
+        async with self._engine.begin() as conn:
+            await conn.execute(text(f"ALTER TABLE {quote(table)} RENAME TO {quote(new_name)}"))
+        if table in self.metadata.tables:
+            self.metadata.remove(self.metadata.tables[table])
+
+    async def copy_missing_rows(self, source_table: str, target_table: str, key_columns: Sequence[str]) -> int:
+        """Insert every row of ``source_table`` whose key is absent from ``target_table``.
+
+        Only columns present in both tables are copied, so the tables may differ in
+        shape. Returns the number of rows inserted, or 0 when ``source_table`` does
+        not exist. Safe to run on every startup, which makes it usable for carrying
+        data over to a replacement table.
+        """
+        await self._ensure_engine()  # Lazy init in current event loop
+        assert self._engine is not None  # _ensure_engine guarantees this
+        target = self.metadata.tables[target_table]
+
+        async with self._engine.begin() as conn:
+
+            def reflect_source(sync_conn: Connection) -> Table | None:
+                inspector = inspect(sync_conn)
+                if source_table not in inspector.get_table_names():
+                    return None
+                return Table(source_table, MetaData(), autoload_with=sync_conn)
+
+            source = await conn.run_sync(reflect_source)
+            if source is None:
+                return 0
+
+            columns = [column.name for column in source.columns if column.name in target.c]
+            missing_keys = [key for key in key_columns if key not in columns]
+            if missing_keys:
+                raise ValueError(
+                    f"Failed to copy rows from {source_table} to {target_table}: key columns {missing_keys} "
+                    "are not present in both tables"
+                )
+
+            already_present = exists().where(and_(*(target.c[key] == source.c[key] for key in key_columns)))
+            select_missing = select(*(source.c[name] for name in columns)).where(~already_present)
+            # ON CONFLICT DO NOTHING makes the copy safe under concurrent workers that start
+            # migrating the same database at once: a row a sibling inserts first is skipped,
+            # not an error.
+            insert_missing = (
+                self._get_dialect_insert(target).from_select(columns, select_missing).on_conflict_do_nothing()
+            )
+            result = await conn.execute(insert_missing)
+            return int(result.rowcount or 0)
+
+    def _get_dialect_insert(self, table: Table) -> PostgresqlInsert | SqliteInsert:
         if self._is_sqlite_backend:
             return sqlite_insert(table)
         else:

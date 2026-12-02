@@ -77,7 +77,7 @@ fi
         check=False,
     )
 
-    assert install_log.read_text().strip() == "pip install sentence-transformers>=2"
+    assert install_log.read_text().strip() == "pip install -v sentence-transformers>=2"
     assert result.returncode == (0 if install_exit_code == 0 else 1), result.stdout + result.stderr
     assert pytest_log.exists() == (install_exit_code == 0)
 

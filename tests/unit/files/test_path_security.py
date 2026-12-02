@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from ogx.core.access_control.access_control import default_policy
 from ogx.core.conversations.conversations import (
@@ -32,7 +33,7 @@ from ogx.providers.inline.files.localfs import (
 from ogx.providers.utils.files.sanitize import (
     sanitize_content_disposition_filename,
 )
-from ogx_api import InvalidParameterError, OpenAIFilePurpose
+from ogx_api import InvalidParameterError, OpenAIFileObjectNotFoundError, OpenAIFilePurpose
 from ogx_api.conversations import AddItemsRequest
 from ogx_api.files.models import (
     RetrieveFileContentRequest,
@@ -85,7 +86,7 @@ async def conversation_service():
             ),
         )
         register_sqlstore_backends({"sql_sec": storage.backends["sql_sec"]})
-        stack_config = StackConfig(distro_name="test", apis=[], providers={}, storage=storage)
+        stack_config = StackConfig(distro_name="test", providers={}, storage=storage)
         config = ConversationServiceConfig(config=stack_config, policy=[])
         svc = ConversationServiceImpl(config, {})
         await svc.initialize()
@@ -191,6 +192,76 @@ class TestPathContainment:
 
         with pytest.raises(InvalidParameterError):
             await provider._lookup_file_id(file_id)
+
+    async def test_lookup_file_id_non_string_path_raises_not_found(self, files_provider):
+        """A row whose file_path is not a string is reported as not found, not a crash."""
+        provider = files_provider
+        assert provider.sql_store is not None
+
+        file_id = provider._generate_file_id()
+        await provider.sql_store.insert(
+            "openai_files",
+            {
+                "id": file_id,
+                "filename": "innocent.txt",
+                "purpose": "assistants",
+                "bytes": 10,
+                "created_at": 1,
+                "expires_at": 99999999999,
+                "file_path": "/placeholder",
+            },
+        )
+
+        # Poison the path with a BLOB, bypassing the typed store API.
+        raw = provider.sql_store.sql_store
+        await raw._ensure_engine()
+        async with raw._engine.connect() as conn:
+            await conn.execute(
+                text("UPDATE openai_files SET file_path = :p WHERE id = :id"),
+                {"p": b"\x00\x01", "id": file_id},
+            )
+            await conn.commit()
+
+        with pytest.raises(OpenAIFileObjectNotFoundError):
+            await provider._lookup_file_id(file_id)
+
+    async def test_delete_if_expired_skips_non_numeric_expires_at(self, files_provider):
+        """A row whose expires_at is not a number is skipped instead of crashing."""
+        provider = files_provider
+        assert provider.sql_store is not None
+
+        file_id = provider._generate_file_id()
+        on_disk = Path(provider.config.storage_dir) / file_id
+        on_disk.write_text("still here")
+
+        await provider.sql_store.insert(
+            "openai_files",
+            {
+                "id": file_id,
+                "filename": "innocent.txt",
+                "purpose": "assistants",
+                "bytes": 10,
+                "created_at": 1,
+                "expires_at": 99999999999,
+                "file_path": on_disk.as_posix(),
+            },
+        )
+
+        # Poison the expiry with text; the INTEGER column stores it as-is.
+        raw = provider.sql_store.sql_store
+        await raw._ensure_engine()
+        async with raw._engine.connect() as conn:
+            await conn.execute(
+                text("UPDATE openai_files SET expires_at = :e WHERE id = :id"),
+                {"e": "garbage", "id": file_id},
+            )
+            await conn.commit()
+
+        # Must not raise, and must not delete the file or the row.
+        await provider._delete_if_expired(file_id)
+        assert on_disk.exists()
+        row = await provider.sql_store.fetch_one("openai_files", where={"id": file_id})
+        assert row is not None
 
 
 # ---------------------------------------------------------------------------

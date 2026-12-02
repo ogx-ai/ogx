@@ -3,6 +3,8 @@
 #
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
+import time
+
 import pytest
 from openai import APIStatusError, NotFoundError, OpenAI
 
@@ -221,6 +223,169 @@ def test_list_response_input_items_with_limit_and_order(openai_client, client_wi
             assert hasattr(item, "type")
             assert item.type == "message"
             assert item.role in ["user", "assistant"]
+
+
+# Input shared by the #7057 stored-input-id tests. The recording hash includes the test id,
+# so each of these tests has its own recording of this conversation.
+_ID7057_INPUT = [
+    {"role": "user", "content": "Message A: What is the capital of France?"},
+    {"role": "assistant", "content": "The capital of France is Paris."},
+    {"role": "user", "content": "Message B: What about Spain?"},
+    {"role": "assistant", "content": "The capital of Spain is Madrid."},
+    {"role": "user", "content": "Message C: And Italy?"},
+]
+
+
+def test_stored_input_items_have_ids(openai_client, client_with_models, text_model_id):
+    """Every stored input item must have a non-null id — the OpenAI spec makes
+    ResponseInputMessageItem.id a required string. (#7057)"""
+    if isinstance(client_with_models, OGXAsLibraryClient):
+        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
+
+    client = openai_client
+
+    response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False)
+    items = client.responses.input_items.list(response_id=response.id).data
+
+    assert len(items) == 5
+    for item in items:
+        assert item.id is not None and item.id != "", (
+            f"stored input item (type={item.type}, role={item.role}) has no id: {item.model_dump()}"
+        )
+
+
+def test_stored_input_items_work_as_pagination_cursors(openai_client, client_with_models, text_model_id):
+    """Stored input item ids must work as after/before pagination cursors on the input_items list. (#7057)
+
+    before= is passed via extra_query: the server exposes the parameter, but the OpenAI SDK
+    does not yet have a typed keyword for it.
+    """
+    if isinstance(client_with_models, OGXAsLibraryClient):
+        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
+
+    client = openai_client
+
+    response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False)
+    # Explicit asc order: the default list order is desc (newest first), and cursors are
+    # relative to the list order.
+    items = client.responses.input_items.list(response_id=response.id, order="asc").data
+    first_id, last_id = items[0].id, items[-1].id
+    assert first_id is not None, f"first stored input item has no id to use as a cursor: {items[0].model_dump()}"
+
+    after = client.responses.input_items.list(response_id=response.id, after=first_id, order="asc")
+    assert len(after.data) == len(items) - 1, "after=<first id> should return all but the first item"
+    assert all(i.id != first_id for i in after.data), "cursor item must be excluded from the after= result"
+
+    before = client.responses.input_items.list(response_id=response.id, order="asc", extra_query={"before": last_id})
+    assert len(before.data) == len(items) - 1, "before=<last id> should return all but the last item"
+    assert all(i.id != last_id for i in before.data), "cursor item must be excluded from the before= result"
+
+
+def test_stored_input_items_round_trip_with_unique_ids(openai_client, client_with_models, text_model_id):
+    """Stored input item ids must be unique (unambiguous references), and they must be preserved
+    when the stored items are passed back as input for the next turn. (#7057)"""
+    if isinstance(client_with_models, OGXAsLibraryClient):
+        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
+
+    client = openai_client
+
+    response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False)
+    items = client.responses.input_items.list(response_id=response.id, order="asc").data
+    ids = [item.id for item in items]
+    assert all(i is not None for i in ids), f"stored input item ids contain nulls: {ids}"
+    assert len(set(ids)) == len(ids), f"stored input item ids are not unique: {ids}"
+
+    # Round-trip: pass the stored items (ids included, original order) back as input.
+    followup = client.responses.create(model=text_model_id, input=[item.model_dump() for item in items], stream=False)
+    relisted = client.responses.input_items.list(response_id=followup.id, order="asc").data
+    relisted_ids = [item.id for item in relisted]
+    assert relisted_ids == ids, f"round-tripped input items did not preserve their ids: {relisted_ids} != {ids}"
+
+
+def _wait_for_background_response(client: OpenAI, response_id: str, timeout: float = 360.0):
+    """Poll a background response until it reaches a terminal status. (#7057)
+
+    The cap must exceed the worker's BACKGROUND_RESPONSE_TIMEOUT_SECONDS (300 s):
+    in record mode the CI ollama thinking model can legitimately take minutes per
+    call, while replayed responses finish in seconds so this does not slow replay.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        status = client.responses.retrieve(response_id=response_id)
+        if status.status in ("completed", "incomplete", "failed", "cancelled", "expired"):
+            break
+        if time.monotonic() > deadline:
+            pytest.fail(
+                f"background response {response_id} did not reach a terminal status within {timeout}s (last status={status.status})"
+            )
+        time.sleep(1.0)
+    assert status.status == "completed", (
+        f"background response {response_id} ended with status={status.status}: {status.model_dump()}"
+    )
+    return status
+
+
+def test_background_stored_input_items_have_ids(openai_client, client_with_models, text_model_id):
+    """Background responses must store input items with ids, like foreground ones. (#7057)"""
+    if isinstance(client_with_models, OGXAsLibraryClient):
+        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
+
+    client = openai_client
+
+    response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False, background=True)
+    _wait_for_background_response(client, response.id)
+
+    items = client.responses.input_items.list(response_id=response.id).data
+    assert len(items) == 5
+    for item in items:
+        assert item.id is not None and item.id != "", (
+            f"stored input item (type={item.type}, role={item.role}) has no id: {item.model_dump()}"
+        )
+
+
+def test_background_stored_input_items_work_as_pagination_cursors(openai_client, client_with_models, text_model_id):
+    """Stored input item ids from background responses must work as after/before pagination cursors. (#7057)"""
+    if isinstance(client_with_models, OGXAsLibraryClient):
+        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
+
+    client = openai_client
+
+    response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False, background=True)
+    _wait_for_background_response(client, response.id)
+
+    items = client.responses.input_items.list(response_id=response.id, order="asc").data
+    first_id, last_id = items[0].id, items[-1].id
+    assert first_id is not None, f"first stored input item has no id to use as a cursor: {items[0].model_dump()}"
+
+    after = client.responses.input_items.list(response_id=response.id, after=first_id, order="asc")
+    assert len(after.data) == len(items) - 1, "after=<first id> should return all but the first item"
+    assert all(i.id != first_id for i in after.data), "cursor item must be excluded from the after= result"
+
+    before = client.responses.input_items.list(response_id=response.id, order="asc", extra_query={"before": last_id})
+    assert len(before.data) == len(items) - 1, "before=<last id> should return all but the last item"
+    assert all(i.id != last_id for i in before.data), "cursor item must be excluded from the before= result"
+
+
+def test_background_stored_input_items_round_trip_with_unique_ids(openai_client, client_with_models, text_model_id):
+    """Stored input item ids from background responses must be unique and preserved on round-trip. (#7057)"""
+    if isinstance(client_with_models, OGXAsLibraryClient):
+        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
+
+    client = openai_client
+
+    response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False, background=True)
+    _wait_for_background_response(client, response.id)
+
+    items = client.responses.input_items.list(response_id=response.id, order="asc").data
+    ids = [item.id for item in items]
+    assert all(i is not None for i in ids), f"stored input item ids contain nulls: {ids}"
+    assert len(set(ids)) == len(ids), f"stored input item ids are not unique: {ids}"
+
+    # Round-trip: pass the stored items (ids included, original order) back as input.
+    followup = client.responses.create(model=text_model_id, input=[item.model_dump() for item in items], stream=False)
+    relisted = client.responses.input_items.list(response_id=followup.id, order="asc").data
+    relisted_ids = [item.id for item in relisted]
+    assert relisted_ids == ids, f"round-tripped input items did not preserve their ids: {relisted_ids} != {ids}"
 
 
 @pytest.mark.skip(reason="Tool calling is not reliable.")

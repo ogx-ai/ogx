@@ -211,11 +211,9 @@ class ReferenceBatchesImpl(Batches):
         each request creates a new batch with a unique ID.
 
         Args:
-            input_file_id: The ID of an uploaded file containing requests for the batch.
-            endpoint: The endpoint to be used for all requests in the batch.
-            completion_window: The time window within which the batch should be processed.
-            metadata: Optional metadata for the batch.
-            idempotency_key: Optional idempotency key for enabling idempotent behavior.
+            request: The `CreateBatchRequest` payload, holding input_file_id,
+                endpoint, completion_window, metadata, and an optional
+                idempotency_key.
 
         Returns:
             The created or existing batch object.
@@ -637,7 +635,8 @@ class ReferenceBatchesImpl(Batches):
         completed_count = 0
         failed_count = 0
 
-        for chunk in itertools.batched(requests, self.config.max_concurrent_requests_per_batch):
+        # A short final chunk is expected when the request count isn't a multiple of the batch size.
+        for chunk in itertools.batched(requests, self.config.max_concurrent_requests_per_batch, strict=False):
             # we use a TaskGroup to ensure all process-single-request tasks are canceled when process-batch is cancelled
             async with asyncio.TaskGroup() as tg:
                 chunk_tasks = [tg.create_task(self._process_single_request(batch_id, request)) for request in chunk]

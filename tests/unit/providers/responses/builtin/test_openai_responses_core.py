@@ -39,7 +39,9 @@ from ogx_api.openai_responses import (
     OpenAIResponseOutputMessageMCPCall,
     OpenAIResponseOutputMessageWebSearchToolCall,
     OpenAIResponseText,
-    OpenAIResponseTextFormat,
+    OpenAIResponseTextFormatJSONObject,
+    OpenAIResponseTextFormatJSONSchema,
+    OpenAIResponseTextFormatText,
 )
 from ogx_api.responses.models import CreateResponseRequest
 from tests.unit.providers.responses.builtin.test_openai_responses_helpers import fake_stream
@@ -231,7 +233,7 @@ async def test_prepend_previous_response_basic(openai_responses_impl, mock_respo
         model="fake_model",
         output=[response_output_message],
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[input_item_message],
         messages=[OpenAIUserMessageParam(content="fake_previous_input")],
         store=True,
@@ -275,7 +277,7 @@ async def test_prepend_previous_response_web_search(openai_responses_impl, mock_
         model="fake_model",
         output=[output_web_search, output_message],
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[input_item_message],
         messages=[OpenAIUserMessageParam(content="test input")],
         store=True,
@@ -324,7 +326,7 @@ async def test_prepend_previous_response_mcp_tool_call(openai_responses_impl, mo
         model="fake_model",
         output=[output_tool_call, output_message],
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[input_item_message],
         messages=[OpenAIUserMessageParam(content="test input")],
         store=True,
@@ -440,7 +442,7 @@ async def test_create_openai_response_with_instructions_and_previous_response(
         model="fake_model",
         output=[response_output_message],
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[input_item_message],
         messages=[
             OpenAIUserMessageParam(content="Name some towns in Ireland"),
@@ -504,7 +506,7 @@ async def test_create_openai_response_with_previous_response_instructions(
         model="fake_model",
         output=[response_output_message],
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[input_item_message],
         messages=[
             OpenAIUserMessageParam(content="Name some towns in Ireland"),
@@ -592,7 +594,7 @@ async def test_get_openai_response_skips_input_reconstruction(openai_responses_i
         created_at=1234567890,
         model="meta-llama/Llama-3.1-8B-Instruct",
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[OpenAIResponseMessage(id="msg_1", role="user", content="Hi")],
         output=[],
         store=True,
@@ -634,7 +636,7 @@ async def test_responses_store_list_input_items_logic():
         object="response",
         status="completed",
         output=[],
-        text=OpenAIResponseText(format=(OpenAIResponseTextFormat(type="text"))),
+        text=OpenAIResponseText(format=(OpenAIResponseTextFormatText())),
         input=input_items,
         messages=[OpenAIUserMessageParam(content="First message")],
         store=True,
@@ -704,7 +706,7 @@ async def test_store_response_uses_incremental_input_with_previous_response(
         created_at=1234567890,
         model="meta-llama/Llama-3.1-8B-Instruct",
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[
             OpenAIResponseMessage(
                 id="msg-prev-user", role="user", content=[OpenAIResponseInputMessageContentText(text="What is 2+2?")]
@@ -764,7 +766,7 @@ async def test_store_response_disables_incremental_input_when_auto_compaction_ap
         created_at=1234567890,
         model="meta-llama/Llama-3.1-8B-Instruct",
         status="completed",
-        text=OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")),
+        text=OpenAIResponseText(format=OpenAIResponseTextFormatText()),
         input=[
             OpenAIResponseMessage(
                 id="msg-prev-user",
@@ -824,12 +826,12 @@ async def test_store_response_disables_incremental_input_when_auto_compaction_ap
 @pytest.mark.parametrize(
     "text_format, response_format",
     [
-        (OpenAIResponseText(format=OpenAIResponseTextFormat(type="text")), None),
+        (OpenAIResponseText(format=OpenAIResponseTextFormatText()), None),
         (
-            OpenAIResponseText(format=OpenAIResponseTextFormat(name="Test", schema={"foo": "bar"}, type="json_schema")),
-            OpenAIResponseFormatJSONSchema(json_schema=OpenAIJSONSchema(name="Test", schema={"foo": "bar"})),
+            OpenAIResponseText(format=OpenAIResponseTextFormatJSONSchema(name="Test", schema={"foo": "bar"})),
+            OpenAIResponseFormatJSONSchema(json_schema=OpenAIJSONSchema(name="Test", schema_={"foo": "bar"})),
         ),
-        (OpenAIResponseText(format=OpenAIResponseTextFormat(type="json_object")), OpenAIResponseFormatJSONObject()),
+        (OpenAIResponseText(format=OpenAIResponseTextFormatJSONObject()), OpenAIResponseFormatJSONObject()),
         # ensure text param with no format specified defaults to None
         (OpenAIResponseText(format=None), None),
         # ensure text param of None defaults to None
@@ -938,6 +940,159 @@ async def test_create_openai_response_with_output_types_as_input(
 
     assert stored_with_outputs.input == input_with_output_types
     assert len(stored_with_outputs.input) == 3
+
+
+async def test_prepare_input_items_for_storage_assigns_unique_ids(openai_responses_impl):
+    """Test that list-input messages without IDs are assigned unique msg_ IDs."""
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Hi")],
+        ),
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Answer briefly.")],
+        ),
+    ]
+
+    prepared = openai_responses_impl._prepare_input_items_for_storage(messages)
+    assert len(prepared) == 2
+    assert all(isinstance(item, OpenAIResponseMessage) for item in prepared)
+    assert all(item.id is not None for item in prepared)
+    assert all(item.id.startswith("msg_") for item in prepared)
+    assert prepared[0].id != prepared[1].id
+
+
+async def test_prepare_input_items_for_storage_preserves_existing_id(openai_responses_impl):
+    """Test that messages with existing IDs retain them."""
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Custom")],
+            id="msg_existing_12345",
+        ),
+    ]
+
+    prepared = openai_responses_impl._prepare_input_items_for_storage(messages)
+    assert len(prepared) == 1
+    assert prepared[0].id == "msg_existing_12345"
+
+
+async def test_create_openai_response_with_list_input_stores_ids(
+    openai_responses_impl, mock_inference_api, mock_responses_store
+):
+    """Test that creating a response with list of messages stores each with an ID."""
+    mock_inference_api.openai_chat_completion.return_value = fake_stream()
+
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Hi")],
+        ),
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Answer briefly.")],
+        ),
+    ]
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=messages,
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            temperature=0.1,
+            stream=False,
+            store=True,
+        )
+    )
+
+    assert mock_responses_store.upsert_response_object.called
+    store_call_args = mock_responses_store.upsert_response_object.call_args
+    stored_input = store_call_args.kwargs["input"]
+    assert len(stored_input) == 2
+    assert all(item.id is not None for item in stored_input)
+    assert all(item.id.startswith("msg_") for item in stored_input)
+    assert stored_input[0].id != stored_input[1].id
+
+
+async def test_background_response_queued_snapshot_stores_input_with_ids(
+    openai_responses_impl, mock_responses_store, monkeypatch
+):
+    """The queued snapshot of a background response must store input items with ids. (#7057)"""
+
+    async def _no_workers():
+        pass
+
+    # Keep the test hermetic: a live worker would consume the queue item and need a full
+    # lifecycle (and the worker's cancellation handling is not under test here).
+    monkeypatch.setattr(openai_responses_impl, "_ensure_workers_started", _no_workers)
+
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Hi")],
+        ),
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Answer briefly.")],
+        ),
+    ]
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=messages,
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            background=True,
+        )
+    )
+
+    assert mock_responses_store.store_response_object.called
+    stored_input = mock_responses_store.store_response_object.call_args.kwargs["input"]
+    assert len(stored_input) == 2
+    assert all(item.id is not None for item in stored_input)
+    assert all(item.id.startswith("msg_") for item in stored_input)
+    assert stored_input[0].id != stored_input[1].id
+
+
+async def test_background_response_enqueues_prepared_items_matching_queued_snapshot(
+    openai_responses_impl, mock_responses_store, monkeypatch
+):
+    """The background worker must receive the prepared input items (same ids as the queued snapshot),
+    so stored ids stay stable for the response lifetime instead of being re-assigned on completion.
+    The raw request input is passed separately for generation so the provider request body is
+    unchanged. (#7057)"""
+
+    async def _no_workers():
+        pass
+
+    # Keep the test hermetic: a live worker would race with get_nowait() for the queue item.
+    monkeypatch.setattr(openai_responses_impl, "_ensure_workers_started", _no_workers)
+
+    messages = [
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Hi")],
+        ),
+        OpenAIResponseMessage(
+            role="user",
+            content=[OpenAIResponseInputMessageContentText(text="Answer briefly.")],
+        ),
+    ]
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=messages,
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            background=True,
+        )
+    )
+
+    work_item = openai_responses_impl._background_queue.get_nowait()
+    enqueued_items = work_item.kwargs["input_items"]
+    assert len(enqueued_items) == 2
+    assert all(item.id is not None for item in enqueued_items)
+
+    queued_input = mock_responses_store.store_response_object.call_args.kwargs["input"]
+    assert [item.id for item in enqueued_items] == [item.id for item in queued_input]
 
 
 # End of file

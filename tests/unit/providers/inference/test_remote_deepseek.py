@@ -10,7 +10,7 @@ import ssl
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 from pydantic import SecretStr
 
@@ -66,7 +66,7 @@ class TestMessagesPassthrough:
     async def test_posts_to_the_anthropic_base_url_not_the_openai_one(self):
         adapter = _adapter()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -85,7 +85,7 @@ class TestMessagesPassthrough:
             anthropic_base_url="https://gateway.internal/deepseek-anthropic",
         )
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -100,7 +100,7 @@ class TestMessagesPassthrough:
     async def test_sends_anthropic_headers_and_config_api_key(self):
         adapter = _adapter(api_key="config-key")
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -121,7 +121,7 @@ class TestMessagesPassthrough:
             return_value=SimpleNamespace(deepseek_api_key=SecretStr("per-request-key"))
         )
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -137,7 +137,7 @@ class TestMessagesPassthrough:
     async def test_no_api_key_sends_no_key_required(self):
         adapter = _adapter()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -156,7 +156,7 @@ class TestMessagesPassthrough:
         chat-completions translation."""
         adapter = _adapter()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -179,7 +179,7 @@ class TestMessagesPassthrough:
     async def test_returns_the_parsed_response(self):
         adapter = _adapter()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -191,6 +191,45 @@ class TestMessagesPassthrough:
 
             assert isinstance(result, AnthropicMessageResponse)
             assert result.usage.input_tokens == 5
+
+
+class TestToolBodyNormalization:
+    """DeepSeek's /v1/messages rejects the optional ``type: "custom"`` tool marker with a 422
+    (unknown variant), so the adapter strips it from the passthrough body."""
+
+    async def test_strips_custom_tool_type_from_the_request_body(self):
+        adapter = _adapter()
+
+        with patch("httpx2.AsyncClient") as mock_client_class:
+            mock_client = MagicMock()
+            mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            request = AnthropicCreateMessageRequest.model_validate(
+                {
+                    "model": "test-model",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                    "max_tokens": 16,
+                    "tools": [
+                        {
+                            "type": "custom",
+                            "name": "calculator",
+                            "description": "Perform basic arithmetic.",
+                            "input_schema": {
+                                "type": "object",
+                                "properties": {"expression": {"type": "string"}},
+                                "required": ["expression"],
+                            },
+                        }
+                    ],
+                }
+            )
+            await adapter.anthropic_messages(request)
+
+            tool = mock_client.post.call_args.kwargs["json"]["tools"][0]
+            assert "type" not in tool
+            assert tool["name"] == "calculator"
+            assert tool["input_schema"]["required"] == ["expression"]
 
 
 @pytest.fixture
@@ -231,11 +270,11 @@ class TestUpstreamErrors:
     async def test_error_response_raises_with_status_and_message(self):
         adapter = _adapter()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
-            error_response = httpx.Response(
+        with patch("httpx2.AsyncClient") as mock_client_class:
+            error_response = httpx2.Response(
                 429,
                 json={"type": "error", "error": {"type": "rate_limit_error", "message": "rate limited"}},
-                request=httpx.Request("POST", "https://api.deepseek.com/anthropic/v1/messages"),
+                request=httpx2.Request("POST", "https://api.deepseek.com/anthropic/v1/messages"),
             )
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=error_response)
@@ -259,7 +298,7 @@ class TestCountTokensFallsBackToMessages:
     async def test_count_tokens_posts_to_messages_not_count_tokens(self):
         adapter = _adapter()
 
-        with patch("httpx.AsyncClient") as mock_client_class:
+        with patch("httpx2.AsyncClient") as mock_client_class:
             mock_client = MagicMock()
             mock_client.post = AsyncMock(return_value=MagicMock(json=lambda: _MESSAGE_RESPONSE_BODY))
             mock_client_class.return_value.__aenter__.return_value = mock_client
