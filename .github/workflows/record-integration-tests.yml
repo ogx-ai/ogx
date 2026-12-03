@@ -162,7 +162,7 @@ jobs:
             # Auto-trigger on PR: only secret-free providers (no secrets exposed to any PR).
             # web-search-placeholder is keyless (the Tavily key is scoped to the
             # web-search-tavily lane, which stays dispatch-only), so it runs here too.
-            PROVIDERS="ollama,ollama-reasoning,ollama-systemone,llama-cpp-server,llama-cpp-server-systemone,vllm,vllm-systemone,sglang,sglang-systemone,text-embeddings-inference,web-search-placeholder"
+            PROVIDERS="ollama,ollama-systemone,llama-cpp-server,llama-cpp-server-systemone,vllm,vllm-systemone,sglang,sglang-systemone,text-embeddings-inference,web-search-placeholder"
           fi
 
           {
@@ -245,7 +245,7 @@ jobs:
             # after it) room to finish at ~12 tok/s on the CPU runner.
             ogx_client_timeout: 900
             timeout_minutes: 90
-          - setup: ollama-reasoning
+          - setup: ollama
             suite: reasoning
           - setup: ollama
             suite: messages

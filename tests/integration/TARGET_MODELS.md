@@ -17,8 +17,8 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `reasoning` | `gpt` | 4 roots; Responses coverage: 114/128 (89%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 3/128 (2%) |
-| `reasoning` | `ollama-reasoning` | 4 roots; Responses coverage: 4/128 (3%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 5/128 (4%) |
+| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/128 (5%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -50,9 +50,8 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `llama-cpp-server` | llama-cpp-server/qwen3-0.6b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
 | `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages` | — |
-| `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `messages` | — |
+| `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
 | `ollama-postgres` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base` | — |
-| `ollama-reasoning` | ollama/deepseek-r1:1.5b | — | ollama/nomic-embed-text:v1.5 | — | `reasoning` | — |
 | `ollama-systemone` | — | — | — | — | `systemone` | — |
 | `sglang` | sglang/Qwen/Qwen3-0.6B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `sglang-systemone` | — | — | — | — | `systemone` | — |
@@ -93,7 +92,7 @@ This section is derived from the same replay recordings used to generate `docs/d
 |----------|--------|---------|----------|
 | OpenAI | 114 | 114 | 89% |
 | Azure | 109 | 109 | 85% |
-| Ollama | 4 | 4 | 3% |
-| vLLM | 3 | 3 | 2% |
+| Ollama | 6 | 6 | 5% |
+| vLLM | 5 | 5 | 4% |
 
 Total Responses features counted: 128.
