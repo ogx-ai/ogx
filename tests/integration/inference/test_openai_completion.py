@@ -10,6 +10,8 @@ import time
 import pytest
 from pydantic import BaseModel
 
+from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
+
 from ..helpers import (
     assert_text_contains,
     is_ollama_reasoning_model,
@@ -670,13 +672,24 @@ def test_openai_chat_completion_non_streaming_with_file(openai_client, client_wi
     assert_text_contains(response.choices[0].message.content, "hello world")
 
 
-_REASONING_MODEL_PATTERNS = ("gpt-oss", "deepseek-r1")
-
-
 def skip_if_model_doesnt_support_reasoning(model_id):
-    """Skip if the model is not known to emit reasoning/thinking tokens."""
-    if not any(p in model_id.lower() for p in _REASONING_MODEL_PATTERNS):
+    """Skip if the models.dev registry doesn't flag the model as a reasoning model."""
+    if not supports_reasoning(model_id):
         pytest.skip(f"Model {model_id} doesn't emit reasoning tokens; skipping reasoning passthrough test.")
+
+
+def skip_if_provider_doesnt_return_reasoning_in_chat_completions(client_with_models, model_id):
+    provider = provider_from_model(client_with_models, model_id)
+    if provider.provider_type in (
+        "remote::openai",
+        "remote::azure",
+    ):
+        # OpenAI's /v1/chat/completions does not return reasoning content for
+        # gpt models (reasoning is only exposed via the /responses API), so the
+        # passthrough assertion below cannot hold on this wire.
+        pytest.skip(
+            f"Model {model_id} hosted by {provider.provider_type} does not return reasoning content in chat completions."
+        )
 
 
 def test_openai_chat_completion_reasoning_passthrough(openai_client, client_with_models, text_model_id):
@@ -693,13 +706,16 @@ def test_openai_chat_completion_reasoning_passthrough(openai_client, client_with
     """
     skip_if_model_doesnt_support_openai_chat_completion(client_with_models, text_model_id)
     skip_if_model_doesnt_support_reasoning(text_model_id)
+    skip_if_provider_doesnt_return_reasoning_in_chat_completions(client_with_models, text_model_id)
 
     # Turn 1
     messages = [
         {"role": "system", "content": "You are a helpful assistant."},
         {"role": "user", "content": "What is 2+2? Think step by step."},
     ]
-    resp1 = openai_client.chat.completions.create(model=text_model_id, messages=messages, timeout=120)
+    # 900s (not 120): the gate only lets reasoning models through, and their
+    # default medium thinking overruns 120s on the CPU record runners.
+    resp1 = openai_client.chat.completions.create(model=text_model_id, messages=messages, timeout=900)
     msg1 = resp1.choices[0].message
 
     # Reasoning content arrives as a non-spec field; it lives in model_extra
@@ -715,7 +731,7 @@ def test_openai_chat_completion_reasoning_passthrough(openai_client, client_with
     messages.append(msg1.model_dump())
     messages.append({"role": "user", "content": "Now multiply that result by 3."})
 
-    resp2 = openai_client.chat.completions.create(model=text_model_id, messages=messages, timeout=120)
+    resp2 = openai_client.chat.completions.create(model=text_model_id, messages=messages, timeout=900)
     msg2 = resp2.choices[0].message
 
     assert msg2.content, "Expected a non-empty response in turn 2"
