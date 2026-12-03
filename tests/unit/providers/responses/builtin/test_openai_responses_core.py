@@ -1096,3 +1096,48 @@ async def test_background_response_enqueues_prepared_items_matching_queued_snaps
 
 
 # End of file
+
+
+async def test_system_input_message_carries_over_with_previous_response_id(
+    openai_responses_impl, mock_responses_store, mock_inference_api
+):
+    """A system message sent as an input item is part of the conversation and must reach the
+    next turn, while the per-request instructions must not be stored or carried over."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_inference_api.openai_chat_completion.return_value = fake_stream()
+
+    first = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=[
+                OpenAIResponseMessage(role="system", content="Always answer in French."),
+                OpenAIResponseMessage(role="user", content="Name a town in Ireland."),
+            ],
+            model=model,
+            instructions="Be concise.",
+            store=True,
+        )
+    )
+
+    stored = mock_responses_store.upsert_response_object.call_args.kwargs
+    assert [(m.role, m.content) for m in stored["messages"][:2]] == [
+        ("system", "Always answer in French."),
+        ("user", "Name a town in Ireland."),
+    ]
+    assert all(m.content != "Be concise." for m in stored["messages"])
+
+    mock_responses_store.get_response_object.return_value = _OpenAIResponseObjectWithInputAndMessages(
+        **first.model_dump(), input=stored["input"], messages=stored["messages"]
+    )
+    mock_inference_api.openai_chat_completion.reset_mock()
+    mock_inference_api.openai_chat_completion.return_value = fake_stream()
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="And another?", model=model, previous_response_id=first.id, store=True)
+    )
+
+    sent_messages = mock_inference_api.openai_chat_completion.call_args.args[0].messages
+    assert sent_messages[0].role == "system"
+    assert sent_messages[0].content == "Always answer in French."
+    assert all(m.content != "Be concise." for m in sent_messages)
+    assert sent_messages[-1].role == "user"
+    assert sent_messages[-1].content == "And another?"
