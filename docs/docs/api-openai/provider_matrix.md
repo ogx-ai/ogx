@@ -19,9 +19,9 @@ inference provider, based on integration test results.
 
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
-| azure | 109 | 109 | 0 | 85% |
-| ollama | 4 | 4 | 0 | 3% |
-| openai | 114 | 114 | 0 | 89% |
+| azure | 109 | 109 | 0 | 81% |
+| ollama | 10 | 10 | 0 | 8% |
+| openai | 114 | 114 | 0 | 85% |
 | vllm | 3 | 3 | 0 | 2% |
 
 ## Provider Details
@@ -31,7 +31,7 @@ Models, endpoints, and versions used during test recordings.
 | Provider | Model(s) | Endpoint | Version Info |
 |----------|----------|----------|--------------|
 | azure | gpt-4o | llama-stack-test.openai.azure.com, lls-test.openai.azure.com, ogx-test.openai.azure.com | openai sdk: 2.43.0 |
-| ollama | deepseek-r1:1.5b | — | openai sdk: 2.43.0 |
+| ollama | deepseek-r1:1.5b, qwen3.5:0.8b | — | openai sdk: 3.55.1 |
 | openai | gpt-5-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.31.0 |
 | vllm | Qwen/Qwen3-0.6B | — | openai sdk: 2.5.0, vllm server: 0.17.2rc1.dev79+g5ce2d10e4 |
 
@@ -87,6 +87,17 @@ Models, endpoints, and versions used during test recordings.
 | file search filter compound or | ✅ | — | ✅ | — |
 | file search streaming events | ✅ | — | ✅ | — |
 | text format | ✅ | — | ✅ | — |
+
+## Item Id Semantics
+
+| Feature | azure | ollama | openai | vllm |
+| --- | --- | --- | --- | --- |
+| responses conversation resend existing item id rejected | — | ✅ | — | — |
+| responses conversation unknown input id replaced | — | ✅ | — | — |
+| responses input without id list mints | — | ✅ | — | — |
+| responses input without id string mints | — | ✅ | — | — |
+| responses resend id from previous response rejected | — | ✅ | — | — |
+| responses unknown input id replaced | — | ✅ | — | — |
 
 ## Mcp Authentication
 

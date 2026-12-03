@@ -16,6 +16,13 @@ from tests.integration.fixtures.common import (  # noqa: F401
     require_server,
 )
 
+# Item-id semantics fixtures and divergence-marker hook (see the fixtures module)
+from tests.integration.fixtures.item_id_semantics import (  # noqa: F401
+    conversation_registry,
+    id_sem_client,
+    pytest_collection_modifyitems,
+)
+
 
 def pytest_configure(config):
     """Disable stderr pipe to prevent Rich logging from blocking on buffer saturation.

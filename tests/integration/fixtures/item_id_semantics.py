@@ -4,15 +4,20 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-"""Fixtures and xfail policy for the item-id semantics suite.
+"""Fixtures and xfail policy for the item-id semantics tests.
+
+The tests split across the conversations and responses suites (the
+conversations-API half in tests/integration/conversations, the responses-API
+half in tests/integration/responses); each directory's conftest imports this
+module so the fixtures and the divergence hook are visible there.
 
 Two targets:
 
 - local OGX server (default, like the rest of the integration suite) — parity check
 - live OpenAI API — reference check:
 
-    pytest tests/integration/item_id_semantics --live-openai
-    OGX_LIVE_OPENAI=1 pytest tests/integration/item_id_semantics
+    pytest tests/integration/conversations/test_item_id_semantics.py --live-openai
+    OGX_LIVE_OPENAI=1 pytest tests/integration/responses/test_item_id_semantics.py
 
 Divergence policy: tests marked ``@pytest.mark.divergence("Dn", reason)`` pin
 the OpenAI reference behavior. On the local target the marker is converted in
@@ -27,9 +32,6 @@ import os
 
 import pytest
 from openai import OpenAI
-
-# Imported so the fixture is visible in this directory (local-mode target).
-from tests.integration.fixtures.common import openai_client  # noqa: F401
 
 
 def is_live_openai(config) -> bool:
@@ -66,7 +68,7 @@ def id_sem_client(request):
 
 @pytest.fixture(scope="session")
 def conversation_registry(request, id_sem_client):
-    """Collects conversation ids created by this suite; deletes them (best effort)."""
+    """Collects conversation ids created by the tests; deletes them (best effort)."""
     ids: list[str] = []
     yield ids
     for conv_id in ids:

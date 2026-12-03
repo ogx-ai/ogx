@@ -12,13 +12,13 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `responses` | `gpt` | `responses` only; Responses coverage: 114/128 (89%) |
-| `responses` | `azure` | `responses` only; Responses coverage: 109/128 (85%) |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 114/128 (89%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 114/134 (85%) |
+| `responses` | `azure` | `responses` only; Responses coverage: 109/134 (81%) |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 114/134 (85%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 3/128 (2%) |
-| `reasoning` | `ollama-reasoning` | 4 roots; Responses coverage: 4/128 (3%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 3/134 (2%) |
+| `reasoning` | `ollama-reasoning` | 4 roots; Responses coverage: 10/134 (7%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -91,9 +91,9 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 114 | 114 | 89% |
-| Azure | 109 | 109 | 85% |
-| Ollama | 4 | 4 | 3% |
+| OpenAI | 114 | 114 | 85% |
+| Azure | 109 | 109 | 81% |
+| Ollama | 10 | 10 | 7% |
 | vLLM | 3 | 3 | 2% |
 
-Total Responses features counted: 128.
+Total Responses features counted: 134.
