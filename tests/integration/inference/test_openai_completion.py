@@ -10,9 +10,12 @@ import time
 import pytest
 from pydantic import BaseModel
 
-from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
-
-from ..helpers import assert_text_contains, is_ollama_reasoning_model, provider_from_model
+from ..helpers import (
+    assert_text_contains,
+    is_ollama_reasoning_model,
+    provider_from_model,
+    reasoning_effort_steering,
+)
 from ..test_cases.test_case import TestCase
 
 
@@ -164,20 +167,6 @@ def skip_if_doesnt_support_json_schema(client_with_models, model_id):
         "remote::deepseek",  # DeepSeek doesn't support response_format type 'json_schema'
     ):
         pytest.skip(f"Model {model_id} hosted by {provider.provider_type} doesn't support json_schema response_format.")
-
-
-def reasoning_effort_steering(model_id):
-    """Explicit reasoning-effort steering for chat-completion tests on reasoning models.
-
-    Models that reason by default apply their own medium reasoning effort
-    when the caller sends none; on the CPU record runners that rambles past
-    the client timeout even for trivial prompts. These tests assert on answer
-    content, not reasoning, so they set the effort explicitly (tests that
-    exercise reasoning set it themselves).
-    """
-    if supports_reasoning(model_id):
-        return {"reasoning_effort": "low"}
-    return {}
 
 
 _OLLAMA_REASONING_COMPLETION_MAX_TOKENS = 8192
