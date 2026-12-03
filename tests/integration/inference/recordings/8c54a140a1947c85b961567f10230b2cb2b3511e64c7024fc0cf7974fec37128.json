@@ -1,0 +1,82 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_reasoning_passthrough[txt=ollama/qwen3.5:0.8b]",
+  "request": {
+    "method": "POST",
+    "url": "http://0.0.0.0:11434/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5:0.8b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant."
+        },
+        {
+          "role": "user",
+          "content": "What is 2+2? Think step by step."
+        },
+        {
+          "role": "assistant",
+          "content": "2 + 2 = **4**\n\nHere's my step-by-step thinking:  \n1. **Identify the operation**: You're adding two numbers (2 and 2).  \n2. **Recall basic arithmetic rules**: In standard addition, we count the total when adding values. For example, if I have 2 apples on the left side of a balance scale, then I add the same amount to the right side, meaning 2 + 2 equals 4.  \n3. **Verify with logic**: Think of it as \"counting units\" \u2014 since each number adds up to 2, total is 4.  \n\nNo tricks apply here \u2014 this is a basic arithmetic addition problem. \u2705",
+          "reasoning": "Okay, the user is asking me to solve the math problem \"2+2\" and think step by step. Let me consider the possible reasons they might need clarification or alternative thoughts. First, I should provide the correct answer first: 4 is the solution to this addition problem.\n\nWait, but maybe they're testing my ability to think step-by-step and confirm the result. I need to make sure I'm not just giving a direct answer but explaining each step clearly. So I should break it down into steps: identify the operation (addition), apply the rules (counting units), calculate the total.\n\nLet me outline the steps: start with counting two, then count again, add the results. Since addition is commutative, order doesn't matter here. 2+2 = 4 because we're adding the values of both numbers together. Also, verify that there are no tricks or exceptions that change this result in standard arithmetic.\n\nI should also mention common pitfalls like miscounting or applying incorrect rules, but since this is a straightforward problem, keep it simple. Maybe structure the explanation with bullet points or numbered steps for clarity. Ensure the answer is clear and easy to follow."
+        },
+        {
+          "role": "user",
+          "content": "Now multiply that result by 3."
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5:0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-8c54a140a194",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "To solve this step by step:\n\n**First:** Calculate $2 + 2$.  \n- The number on the left represents one unit (e.g., 2 apples), then we add the same number to the right (another 2).  \n- Adding them: $2 + 2 = 4$ units total.  \n\n**Then:** Multiply that result by 3.  \n- $4 \\times 3 = 12$.  \n\nFinal answer: $\\boxed{12}$",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning": "Okay, let's see. The user wants me to take the previous answer to multiply by 3. Wait, no\u2014the question says \"now multiply that result by 3\" which means after thinking about 2+2, I need to compute (2 + 2) \u00d7 3.\n\nWait, hold on, but in math, there's a mistake here. Because 2 plus 2 equals 4, so multiplying that result by 3 would be 4 times 3, which is 12. Wait, but wait\u2014the user said \"multiply that result by 3\". So the result of 2+2 is 4. Multiplying that by 3 gives 12. But I need to make sure there's no confusion about whether it's a different scenario. The first question is asking for 2+2, but maybe there was another thought step involved. But according to the user, they've just done multiplication.\n\nWait, in the user's last question, they might have had a mistake. Let me check again. Wait, the original query started with 2+2 and asked to think step by step. Then the next part is \"Now multiply that result by 3.\" So yes, so first answer was 4. Then 4 * 3 = 12. But wait, did I miss something? Let me confirm. The question says:\n\nThe user first asks: What is 2+2? Think step by step. Then the next part: Now multiply that result by 3. So the user wants me to compute 4 multiplied by 3. Yes. So in math terms, 4 \u00d7 3 is 12. But let me check again. If I had to think about whether this is a standard question, for example, if someone asked \"What is 2+2?\" then multiplying that by 3 would be correct here. But wait, maybe there's another interpretation. Wait, the user might have intended to ask something else? No, they say \"That result\" refers to the answer from the first question, which was 2+2. So yes, 4 times 3 is 12. I think that's correct."
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5:0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "fp_ollama",
+        "usage": {
+          "completion_tokens": 562,
+          "prompt_tokens": 196,
+          "total_tokens": 758,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 29,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
