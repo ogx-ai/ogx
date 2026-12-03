@@ -19,9 +19,9 @@ inference provider, based on integration test results.
 
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
-| azure | 109 | 109 | 0 | 81% |
+| azure | 115 | 115 | 0 | 86% |
 | ollama | 10 | 10 | 0 | 8% |
-| openai | 114 | 114 | 0 | 85% |
+| openai | 120 | 120 | 0 | 90% |
 | vllm | 3 | 3 | 0 | 2% |
 
 ## Provider Details
@@ -92,12 +92,12 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| responses conversation resend existing item id rejected | — | ✅ | — | — |
-| responses conversation unknown input id replaced | — | ✅ | — | — |
-| responses input without id list mints | — | ✅ | — | — |
-| responses input without id string mints | — | ✅ | — | — |
-| responses resend id from previous response rejected | — | ✅ | — | — |
-| responses unknown input id replaced | — | ✅ | — | — |
+| responses conversation resend existing item id rejected | ✅ | ✅ | ✅ | — |
+| responses conversation unknown input id replaced | ✅ | ✅ | ✅ | — |
+| responses input without id list mints | ✅ | ✅ | ✅ | — |
+| responses input without id string mints | ✅ | ✅ | ✅ | — |
+| responses resend id from previous response rejected | ✅ | ✅ | ✅ | — |
+| responses unknown input id replaced | ✅ | ✅ | ✅ | — |
 
 ## Mcp Authentication
 

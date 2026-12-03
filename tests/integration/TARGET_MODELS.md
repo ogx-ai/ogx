@@ -12,9 +12,9 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `responses` | `gpt` | `responses` only; Responses coverage: 114/134 (85%) |
-| `responses` | `azure` | `responses` only; Responses coverage: 109/134 (81%) |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 114/134 (85%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 120/134 (90%) |
+| `responses` | `azure` | `responses` only; Responses coverage: 115/134 (86%) |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 120/134 (90%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
 | `reasoning` | `vllm` | 4 roots; Responses coverage: 3/134 (2%) |
@@ -91,8 +91,8 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 114 | 114 | 85% |
-| Azure | 109 | 109 | 81% |
+| OpenAI | 120 | 120 | 90% |
+| Azure | 115 | 115 | 86% |
 | Ollama | 10 | 10 | 7% |
 | vLLM | 3 | 3 | 2% |
 
