@@ -29,7 +29,7 @@ SCHEDULE_MATRICES: dict[str, list[dict[str, str]]] = matrix_config.get("schedule
 PROVIDER_PATH_TO_SETUPS: list[tuple[str, list[str]]] = [
     (
         "src/ogx/providers/remote/inference/ollama/",
-        ["ollama", "ollama-vision", "ollama-postgres", "ollama-reasoning", "ollama-systemone"],
+        ["ollama", "ollama-vision", "ollama-postgres", "ollama-systemone"],
     ),
     ("src/ogx/providers/remote/inference/openai/", ["gpt"]),
     ("src/ogx/providers/remote/inference/azure/", ["azure"]),

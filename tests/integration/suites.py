@@ -146,17 +146,6 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "judge_model": "sglang/togethercomputer/Tev1-0.8B-experimental",
         },
     ),
-    "ollama-reasoning": Setup(
-        name="ollama",
-        description="Local Ollama provider with a reasoning-capable model (deepseek-r1)",
-        env={
-            "OLLAMA_URL": "http://0.0.0.0:11434/v1",
-        },
-        defaults={
-            "text_model": "ollama/deepseek-r1:1.5b",
-            "embedding_model": "ollama/nomic-embed-text:v1.5",
-        },
-    ),
     "ollama-systemone": Setup(
         name="ollama",
         description="Local Ollama provider with a SystemOne decision model (tev1:0.8b)",

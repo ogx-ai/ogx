@@ -54,7 +54,6 @@ SETUP_PROVIDER_ALIASES = {
     "sglang": "sglang",
     "ollama": "ollama",
     "ollama-vision": "ollama",
-    "ollama-reasoning": "ollama",
     "gemini": "gemini",
     "anthropic": "anthropic",
     "groq": "groq",
