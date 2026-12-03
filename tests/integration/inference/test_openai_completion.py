@@ -678,6 +678,20 @@ def skip_if_model_doesnt_support_reasoning(model_id):
         pytest.skip(f"Model {model_id} doesn't emit reasoning tokens; skipping reasoning passthrough test.")
 
 
+def skip_if_provider_doesnt_return_reasoning_in_chat_completions(client_with_models, model_id):
+    provider = provider_from_model(client_with_models, model_id)
+    if provider.provider_type in (
+        "remote::openai",
+        "remote::azure",
+    ):
+        # OpenAI's /v1/chat/completions does not return reasoning content for
+        # gpt models (reasoning is only exposed via the /responses API), so the
+        # passthrough assertion below cannot hold on this wire.
+        pytest.skip(
+            f"Model {model_id} hosted by {provider.provider_type} does not return reasoning content in chat completions."
+        )
+
+
 def test_openai_chat_completion_reasoning_passthrough(openai_client, client_with_models, text_model_id):
     """Verify that reasoning tokens survive a round-trip through OGX.
 
@@ -692,6 +706,7 @@ def test_openai_chat_completion_reasoning_passthrough(openai_client, client_with
     """
     skip_if_model_doesnt_support_openai_chat_completion(client_with_models, text_model_id)
     skip_if_model_doesnt_support_reasoning(text_model_id)
+    skip_if_provider_doesnt_return_reasoning_in_chat_completions(client_with_models, text_model_id)
 
     # Turn 1
     messages = [
