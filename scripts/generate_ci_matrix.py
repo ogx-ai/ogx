@@ -29,7 +29,7 @@ SCHEDULE_MATRICES: dict[str, list[dict[str, str]]] = matrix_config.get("schedule
 PROVIDER_PATH_TO_SETUPS: list[tuple[str, list[str]]] = [
     (
         "src/ogx/providers/remote/inference/ollama/",
-        ["ollama", "ollama-vision", "ollama-postgres", "ollama-reasoning", "ollama-systemone"],
+        ["ollama", "ollama-postgres", "ollama-reasoning", "ollama-systemone"],
     ),
     ("src/ogx/providers/remote/inference/openai/", ["gpt"]),
     ("src/ogx/providers/remote/inference/azure/", ["azure"]),
@@ -94,7 +94,7 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
 
     Args:
         schedule: GitHub cron schedule string (e.g., "1 0 * * 0" for weekly)
-        test_setup: Manual test setup input (e.g., "ollama-vision")
+        test_setup: Manual test setup input (e.g., "ollama", "gpt")
         matrix_key: Matrix configuration key from ci_matrix.json (e.g., "default")
         changed_files: List of changed file paths for targeted PR testing
 
@@ -104,9 +104,6 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
     # Weekly scheduled test matrices (highest priority)
     if schedule and schedule in SCHEDULE_MATRICES:
         matrix = SCHEDULE_MATRICES[schedule]
-    # Manual input for specific setup
-    elif test_setup == "ollama-vision":
-        matrix = [{"suite": "vision", "setup": "ollama-vision"}]
     # Use specified matrix key from ci_matrix.json
     elif matrix_key:
         if matrix_key not in matrix_config:
