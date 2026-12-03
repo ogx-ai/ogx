@@ -116,6 +116,21 @@ STREAMING_PERSISTED_EVENT_TYPES = {
 }
 
 
+def _messages_for_storage(
+    messages: list[OpenAIMessageParam], conversation_message_ids: frozenset[int]
+) -> list[OpenAIMessageParam]:
+    """Drop the system messages injected for this request only.
+
+    System messages that arrived as input items are part of the conversation, as on
+    OpenAI, so they are kept and carry over to previous_response_id and conversation turns.
+    """
+    return [
+        message
+        for message in messages
+        if not isinstance(message, OpenAISystemMessageParam) or id(message) in conversation_message_ids
+    ]
+
+
 @dataclass
 class _BackgroundWorkItem:
     """Typed queue item that pairs business kwargs with the originating request context."""
@@ -750,6 +765,7 @@ class OpenAIResponsesImpl:
         output_items: list,
         incremental_input: bool = False,
         is_background_response: bool = False,
+        conversation_message_ids: frozenset[int] = frozenset(),
     ) -> None:
         """Persist response state at significant streaming events.
 
@@ -796,6 +812,7 @@ class OpenAIResponsesImpl:
                         orchestrator=orchestrator,
                         input_items=input_items,
                         output_items=output_items,
+                        conversation_message_ids=conversation_message_ids,
                         incremental_input=incremental_input,
                         force_background=True,
                     )
@@ -806,6 +823,7 @@ class OpenAIResponsesImpl:
                 orchestrator=orchestrator,
                 input_items=input_items,
                 output_items=output_items,
+                conversation_message_ids=conversation_message_ids,
                 incremental_input=incremental_input,
                 force_background=False,
             )
@@ -819,6 +837,7 @@ class OpenAIResponsesImpl:
         orchestrator,
         input_items: list[OpenAIResponseInput],
         output_items: list,
+        conversation_message_ids: frozenset[int],
         incremental_input: bool,
         force_background: bool,
     ) -> None:
@@ -844,11 +863,8 @@ class OpenAIResponsesImpl:
                 if force_background:
                     current_snapshot = current_snapshot.model_copy(update={"background": True})
                 # Get current messages (filter out system messages)
-                messages_to_store = list(
-                    filter(
-                        lambda x: not isinstance(x, OpenAISystemMessageParam),
-                        orchestrator.final_messages or orchestrator.ctx.messages,
-                    )
+                messages_to_store = _messages_for_storage(
+                    orchestrator.final_messages or orchestrator.ctx.messages, conversation_message_ids
                 )
                 await self.responses_store.upsert_response_object(
                     response_object=current_snapshot,
@@ -862,12 +878,7 @@ class OpenAIResponsesImpl:
                 final_response = stream_chunk.response
                 if force_background:
                     final_response = final_response.model_copy(update={"background": True})
-                messages_to_store = list(
-                    filter(
-                        lambda x: not isinstance(x, OpenAISystemMessageParam),
-                        orchestrator.final_messages,
-                    )
-                )
+                messages_to_store = _messages_for_storage(orchestrator.final_messages, conversation_message_ids)
                 await self.responses_store.upsert_response_object(
                     response_object=final_response,
                     input=input_items,
@@ -881,11 +892,8 @@ class OpenAIResponsesImpl:
                 if force_background:
                     failed_response = failed_response.model_copy(update={"background": True})
                 # Preserve any accumulated non-system messages for failed responses
-                messages_to_store = list(
-                    filter(
-                        lambda x: not isinstance(x, OpenAISystemMessageParam),
-                        orchestrator.final_messages or orchestrator.ctx.messages,
-                    )
+                messages_to_store = _messages_for_storage(
+                    orchestrator.final_messages or orchestrator.ctx.messages, conversation_message_ids
                 )
                 await self.responses_store.upsert_response_object(
                     response_object=failed_response,
@@ -1306,6 +1314,11 @@ class OpenAIResponsesImpl:
                 all_input = compacted_input
                 messages = await convert_response_input_to_chat_messages(all_input, files_api=self.files_api)
 
+        # Everything below injects per-request system messages (instructions, skills, prompt,
+        # memory) that must not be persisted. System messages already in `messages` came from
+        # the input or the stored history, belong to the conversation, and are kept.
+        conversation_message_ids = frozenset(id(message) for message in messages)
+
         if request.instructions:
             messages.insert(0, OpenAISystemMessageParam(content=request.instructions))
 
@@ -1436,6 +1449,7 @@ class OpenAIResponsesImpl:
                         orchestrator=orchestrator,
                         input_items=input_items_for_storage,
                         output_items=output_items,
+                        conversation_message_ids=conversation_message_ids,
                         incremental_input=incremental,
                         is_background_response=bool(request.background),
                     )
@@ -1449,9 +1463,7 @@ class OpenAIResponsesImpl:
                     and request.store
                 ):
                     if request.conversation:
-                        messages_to_store = list(
-                            filter(lambda x: not isinstance(x, OpenAISystemMessageParam), orchestrator.final_messages)
-                        )
+                        messages_to_store = _messages_for_storage(orchestrator.final_messages, conversation_message_ids)
                         await self._sync_response_to_conversation(request.conversation, request.input, output_items)
                         await self.responses_store.store_conversation_messages(request.conversation, messages_to_store)
                         self._schedule_memory_write(
