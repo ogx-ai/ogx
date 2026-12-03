@@ -2,11 +2,11 @@ name: Setup Ollama
 description: Start Ollama and pull required models
 inputs:
   suite:
-    description: 'Test suite to use: base, responses, vision, etc.'
+    description: 'Test suite to use: base, responses, etc.'
     required: false
     default: ''
   setup:
-    description: 'Setup name (ollama, ollama-vision, quickstart, etc.)'
+    description: 'Setup name (ollama, quickstart, etc.)'
     required: false
     default: 'ollama'
   ollama-version:
@@ -42,10 +42,7 @@ runs:
           docker exec ollama ollama pull "$1"
         }
 
-        if [ "$SUITE" == "vision" ]; then
-          pull_model "qwen3-vl:2b"
-          pull_model "nomic-embed-text:v1.5"
-        elif [ "$SUITE" == "systemone" ]; then
+        if [ "$SUITE" == "systemone" ]; then
           # Decision model for the SystemOne judgment suite (text-only, ~0.8 GB;
           # requires Ollama >= 0.35.0).
           pull_model "tev1:0.8b"
@@ -56,7 +53,6 @@ runs:
         else
           pull_model "qwen3.5:0.8b"
           pull_model "nomic-embed-text:v1.5"
-          pull_model "llama-guard3:1b"
         fi
 
         echo "All models pulled successfully"

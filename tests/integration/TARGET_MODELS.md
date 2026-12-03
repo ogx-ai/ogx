@@ -12,7 +12,6 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `vision` | `ollama-vision` | `test_vision_inference.py` only |
 | `responses` | `gpt` | `responses` only; Responses coverage: 114/127 (90%) |
 | `responses` | `azure` | `responses` only; Responses coverage: 109/127 (86%) |
 | `reasoning` | `gpt` | 4 roots; Responses coverage: 114/127 (90%) |
@@ -51,10 +50,9 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `llama-cpp-server` | llama-cpp-server/qwen3-0.6b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
 | `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages` | — |
-| `ollama` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
+| `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
 | `ollama-postgres` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base` | — |
 | `ollama-systemone` | — | — | — | — | `systemone` | — |
-| `ollama-vision` | — | ollama/qwen3-vl:2b | ollama/nomic-embed-text:v1.5 | — | `vision` | — |
 | `sglang` | sglang/Qwen/Qwen3-0.6B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `sglang-systemone` | — | — | — | — | `systemone` | — |
 | `text-embeddings-inference` | — | — | text-embeddings-inference/nomic-ai/nomic-embed-text-v1.5 | — | `text-embeddings-inference` | — |

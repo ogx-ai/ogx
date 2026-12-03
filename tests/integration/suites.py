@@ -54,23 +54,14 @@ class Setup(BaseModel):
 SETUP_DEFINITIONS: dict[str, Setup] = {
     "ollama": Setup(
         name="ollama",
-        description="Local Ollama provider with text models",
+        description="Local Ollama provider with text and vision models",
         env={
             "OLLAMA_URL": "http://0.0.0.0:11434/v1",
         },
         defaults={
             "text_model": "ollama/qwen3.5:0.8b",
-            "embedding_model": "ollama/nomic-embed-text:v1.5",
-        },
-    ),
-    "ollama-vision": Setup(
-        name="ollama",
-        description="Local Ollama provider with a vision model",
-        env={
-            "OLLAMA_URL": "http://0.0.0.0:11434/v1",
-        },
-        defaults={
-            "vision_model": "ollama/qwen3-vl:2b",
+            # Qwen3.5 is natively vision-language; the text model serves both
+            "vision_model": "ollama/qwen3.5:0.8b",
             "embedding_model": "ollama/nomic-embed-text:v1.5",
         },
     ),
@@ -538,8 +529,8 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
     ),
     # Full inference directory against a single self-hosted text backend (vllm, sglang,
     # llama-cpp-server, or ollama via default_setup). These CI servers serve a text,
-    # embedding, and (for llama-cpp-server) rerank model, but no vision model, so
-    # vision tests skip.
+    # embedding, and (for llama-cpp-server) rerank model; vision tests run when the
+    # setup declares a vision model (ollama does) and skip otherwise.
     "inference": Suite(
         name="inference",
         roots=["tests/integration/inference"],
@@ -573,11 +564,6 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
         name="web_search",
         roots=["tests/integration/web_search"],
         default_setup="web-search-placeholder",
-    ),
-    "vision": Suite(
-        name="vision",
-        roots=["tests/integration/inference/test_vision_inference.py"],
-        default_setup="ollama-vision",
     ),
     # Reasoning tests self-skip when the model or provider lacks the relevant
     # capability (reasoning content, reasoning_effort, reasoning summaries), so
