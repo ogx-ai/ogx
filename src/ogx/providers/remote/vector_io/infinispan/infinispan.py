@@ -25,6 +25,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -556,6 +557,10 @@ class InfinispanVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresPr
     Infinispan adapter for vector store operations.
     Uses httpx2.AsyncClient for HTTP REST API communication with Infinispan server.
     """
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(
         self,

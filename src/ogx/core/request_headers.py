@@ -9,11 +9,12 @@ import json
 import os
 from collections.abc import MutableMapping
 from contextlib import AbstractContextManager
+from types import TracebackType
 from typing import TYPE_CHECKING, Any, cast
 
 from starlette.types import Scope
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.log import get_logger
 
 from .utils.dynamic import instantiate_class_type
@@ -44,7 +45,12 @@ class RequestProviderDataContext(AbstractContextManager[None]):
         # Save the current value and set the new one
         self.token = PROVIDER_DATA_VAR.set(self.provider_data)
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         # Restore the previous value
         if self.token is not None:
             PROVIDER_DATA_VAR.reset(self.token)
@@ -55,7 +61,7 @@ class NeedsRequestProviderData:
 
     __provider_spec__: "ProviderSpec"
 
-    def get_request_provider_data(self) -> Any:
+    def get_request_provider_data(self, quiet: bool = False) -> Any:
         spec = self.__provider_spec__
         if not spec:
             raise ValueError(f"Provider spec not set on {self.__class__}")
@@ -74,7 +80,11 @@ class NeedsRequestProviderData:
             provider_data = validator(**val)
             return provider_data
         except Exception as e:
-            log.error(f"Error parsing provider data: {e}")
+            # quiet=True for providers where a missing per-request key is a normal
+            # condition (e.g. web search backends, which fall back to their config
+            # key) rather than a misconfiguration to flag on every request.
+            if not quiet:
+                log.error("Error parsing provider data", error=str(e))
             return None
 
 

@@ -11,9 +11,12 @@ from ogx.core.datatypes import (
     RoutedProtocol,
     StackConfig,
 )
+from ogx.core.routing_tables.models import ModelsRoutingTable
+from ogx.core.routing_tables.vector_stores import VectorStoresRoutingTable
+from ogx.core.routing_tables.web_search import WebSearchRoutingTable
 from ogx.core.store import DistributionRegistry
 from ogx.providers.utils.inference.inference_store import InferenceStore
-from ogx_api import Api, RoutingTable
+from ogx_api import Api
 
 
 async def get_routing_table_impl(
@@ -22,15 +25,11 @@ async def get_routing_table_impl(
     _deps,
     dist_registry: DistributionRegistry,
     policy: list[AccessRule],
-) -> Any:
-    from ..routing_tables.models import ModelsRoutingTable
-    from ..routing_tables.toolgroups import ToolGroupsRoutingTable
-    from ..routing_tables.vector_stores import VectorStoresRoutingTable
-
-    api_to_tables = {
+) -> ModelsRoutingTable | VectorStoresRoutingTable | WebSearchRoutingTable:
+    api_to_tables: dict[str, type[ModelsRoutingTable | VectorStoresRoutingTable | WebSearchRoutingTable]] = {
         "models": ModelsRoutingTable,
-        "tool_groups": ToolGroupsRoutingTable,
         "vector_stores": VectorStoresRoutingTable,
+        "web_search_providers": WebSearchRoutingTable,
     }
 
     if api.value not in api_to_tables:
@@ -43,23 +42,21 @@ async def get_routing_table_impl(
 
 
 async def get_auto_router_impl(
-    api: Api, routing_table: RoutingTable, deps: dict[str, Any], run_config: StackConfig, policy: list[AccessRule]
-) -> Any:
+    api: Api,
+    routing_table: ModelsRoutingTable | VectorStoresRoutingTable | WebSearchRoutingTable,
+    deps: dict[Api, Any],
+    run_config: StackConfig,
+    policy: list[AccessRule],
+) -> RoutedProtocol:
     from .inference import InferenceRouter
-    from .tool_runtime import ToolRuntimeRouter
     from .vector_io import VectorIORouter
+    from .web_search import WebSearchRouter
 
-    api_to_routers = {
-        "vector_io": VectorIORouter,
-        "inference": InferenceRouter,
-        "tool_runtime": ToolRuntimeRouter,
-    }
-    if api.value not in api_to_routers:
-        raise ValueError(f"API {api.value} not found in router map")
-
-    api_to_dep_impl = {}
+    api_to_dep_impl: dict[str, Any] = {}
     # TODO: move pass configs to routers instead
     if api == Api.inference:
+        if not isinstance(routing_table, ModelsRoutingTable):
+            raise ValueError(f"Failed to create router: API {api.value} got an unexpected routing table type")
         inference_ref = run_config.storage.stores.inference
         if inference_ref is None:
             raise ValueError("storage.stores.inference must be configured in run config")
@@ -70,11 +67,19 @@ async def get_auto_router_impl(
             )
             await inference_store.initialize()
             api_to_dep_impl["store"] = inference_store
+        impl: InferenceRouter | VectorIORouter | WebSearchRouter = InferenceRouter(routing_table, **api_to_dep_impl)
     elif api == Api.vector_io:
+        if not isinstance(routing_table, VectorStoresRoutingTable):
+            raise ValueError(f"Failed to create router: API {api.value} got an unexpected routing table type")
         api_to_dep_impl["vector_stores_config"] = run_config.vector_stores
         api_to_dep_impl["inference_api"] = deps.get(Api.inference)
-
-    impl = api_to_routers[api.value](routing_table, **api_to_dep_impl)
+        impl = VectorIORouter(routing_table, **api_to_dep_impl)
+    elif api == Api.web_search:
+        if not isinstance(routing_table, WebSearchRoutingTable):
+            raise ValueError(f"Failed to create router: API {api.value} got an unexpected routing table type")
+        impl = WebSearchRouter(routing_table)
+    else:
+        raise ValueError(f"API {api.value} not found in router map")
 
     await impl.initialize()
     return impl

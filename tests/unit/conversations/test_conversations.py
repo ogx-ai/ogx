@@ -19,7 +19,7 @@ import pytest
 from openai.types.conversations.conversation import Conversation as OpenAIConversation
 from openai.types.conversations.conversation_item import ConversationItem as OpenAIConversationItem
 from pydantic import TypeAdapter
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from ogx.core.access_control.datatypes import AccessRule
 from ogx.core.conversations.conversations import (
@@ -915,3 +915,53 @@ async def test_list_items_empty_conversation(service):
     assert result.has_more is False
     assert result.first_id == ""
     assert result.last_id == ""
+
+
+async def _poison_raw_value(service, table: str, column: str, value: object, id: str) -> None:
+    """Write a value straight into the database, bypassing the typed store API.
+
+    Used to simulate a corrupted row (e.g. a non-numeric INTEGER column or a
+    JSON column holding a non-object) and verify the typed narrowing paths.
+    """
+    sql_store_impl = service.sql_store.sql_store
+    await sql_store_impl._ensure_engine()
+    async with sql_store_impl._engine.connect() as conn:
+        await conn.execute(text(f"UPDATE {table} SET {column} = :value WHERE id = :id"), {"value": value, "id": id})
+        await conn.commit()
+
+
+async def test_get_conversation_corrupted_created_at_raises_not_found(service):
+    """A found row whose created_at is not an integer is reported as not found, not a crash."""
+    conversation = await service.create_conversation(CreateConversationRequest())
+
+    await _poison_raw_value(service, "openai_conversations", "created_at", "garbage", conversation.id)
+
+    with pytest.raises(ConversationNotFoundError):
+        await service.get_conversation(GetConversationRequest(conversation_id=conversation.id))
+
+
+async def test_get_conversation_metadata_non_object_becomes_none(service):
+    """Dict metadata round-trips; a stored non-object metadata value is dropped to None."""
+    conversation = await service.create_conversation(CreateConversationRequest(metadata={"key": "value"}))
+
+    got = await service.get_conversation(GetConversationRequest(conversation_id=conversation.id))
+    assert got.metadata == {"key": "value"}
+
+    # A valid-JSON scalar (a JSON string) decodes to a str, not a dict.
+    await _poison_raw_value(service, "openai_conversations", "metadata", '"just a string"', conversation.id)
+
+    got = await service.get_conversation(GetConversationRequest(conversation_id=conversation.id))
+    assert got.metadata is None
+
+
+async def test_add_items_rejects_corrupted_stored_item_data(service):
+    """Copying an item whose stored item_data is not an object is a 400."""
+    conv_a = await service.create_conversation(CreateConversationRequest())
+    item_id = (await service.add_items(conv_a.id, AddItemsRequest(items=[_message("hello from A")]))).data[0].id
+
+    # item_data is a JSON column; poison it with a valid-JSON scalar.
+    await _poison_raw_value(service, ITEMS_TABLE, "item_data", '"not an object"', item_id)
+
+    conv_b = await service.create_conversation(CreateConversationRequest())
+    with pytest.raises(InvalidParameterError, match="Stored item data is not a valid object"):
+        await service.add_items(conv_b.id, AddItemsRequest(items=[_message("copy it", item_id)]))

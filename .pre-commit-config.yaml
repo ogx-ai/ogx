@@ -2,7 +2,7 @@ exclude: 'build/'
 minimum_pre_commit_version: 4.4.0
 x-uv-dependency: &uv-dependency "uv==0.9.15"
 default_language_version:
-    python: python3.12
+    python: python3.14
 
 repos:
 -   repo: https://github.com/pre-commit/pre-commit-hooks
@@ -71,6 +71,10 @@ repos:
           - rich
           - types-requests
           - pydantic
+          # starlette: the middleware code returns from `await self.app(...)` typed
+          # via starlette's ASGIApp; without it, ASGIApp is untyped in the hook env
+          # and `warn_return_any` fails on `return await ...` from `-> None` functions
+          - starlette
         pass_filenames: false
 
 # - repo: https://github.com/tcort/markdown-link-check

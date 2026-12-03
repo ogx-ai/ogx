@@ -43,7 +43,7 @@ def sample_chunks(embedding_dimension):
 
     embedded_chunks = []
     for _i, (content, doc_id) in enumerate(chunks_data):
-        chunk_id = generate_chunk_id(doc_id, content)
+        chunk_id = generate_chunk_id(document_id=doc_id, chunk_text=content)
         embedding = np.random.random(int(embedding_dimension)).tolist()  # Generate deterministic dummy embeddings
         embedded_chunk = EmbeddedChunk(
             content=content,
@@ -249,6 +249,63 @@ def test_insert_chunks_with_precomputed_embeddings(
     assert response.chunks[0].metadata["source"] == "precomputed"
 
 
+@vector_provider_wrapper
+def test_reinserting_chunk_upserts_vector_without_duplicates(
+    client_with_empty_registry, embedding_model_id, embedding_dimension, vector_io_provider_id
+):
+    """Re-inserting a chunk_id must upsert its vector row, not add a second one (#7059).
+
+    insert_chunks is documented as an upsert. On sqlite-vec the vec0 table has no
+    unique key on id, so a re-insert left the old vector row in place and queries
+    returned the same chunk twice, filling k with copies.
+    """
+    vector_store_name = "test_reinsert_chunk_upsert"
+    register_response = client_with_empty_registry.vector_stores.create(
+        name=vector_store_name,
+        extra_body={
+            "provider_id": vector_io_provider_id,
+            "embedding_model": embedding_model_id,
+            "embedding_dimension": int(embedding_dimension),
+        },
+    )
+    vector_store_id = register_response.id
+
+    def embedded_chunk(chunk_id: str, value: float) -> EmbeddedChunk:
+        return EmbeddedChunk(
+            content=f"content for {chunk_id}",
+            chunk_id=chunk_id,
+            metadata={"document_id": "doc"},
+            chunk_metadata=ChunkMetadata(document_id="doc", chunk_id=chunk_id),
+            embedding=[value] * int(embedding_dimension),
+            embedding_model="test-embedding-model",
+            embedding_dimension=int(embedding_dimension),
+        )
+
+    client_with_empty_registry.vector_io.insert(
+        vector_store_id=vector_store_id,
+        chunks=[embedded_chunk("chunk-a", 0.1), embedded_chunk("chunk-b", 0.2)],
+    )
+    # Re-insert chunk-a with the same embedding: the store must still hold exactly
+    # two chunks.
+    client_with_empty_registry.vector_io.insert(
+        vector_store_id=vector_store_id,
+        chunks=[embedded_chunk("chunk-a", 0.1)],
+    )
+
+    response = client_with_empty_registry.vector_io.query(
+        vector_store_id=vector_store_id,
+        query="precomputed embedding test",
+        params={"max_chunks": 5},
+    )
+
+    chunk_ids = [chunk.chunk_id for chunk in response.chunks]
+    assert len(chunk_ids) == 2, (
+        f"expected exactly 2 distinct chunks after re-inserting chunk-a, got {chunk_ids} "
+        f"(provider={vector_io_provider_id})"
+    )
+    assert len(set(chunk_ids)) == 2, f"duplicate chunk ids in query results: {chunk_ids}"
+
+
 # expect this test to fail
 @vector_provider_wrapper
 def test_query_returns_valid_object_when_identical_to_embedding_in_vdb(
@@ -274,7 +331,7 @@ def test_query_returns_valid_object_when_identical_to_embedding_in_vdb(
 
     from ogx.providers.utils.vector_io.vector_utils import generate_chunk_id
 
-    chunk_id = generate_chunk_id("doc1", "duplicate")
+    chunk_id = generate_chunk_id(document_id="doc1", chunk_text="duplicate")
     chunks_with_embeddings = [
         EmbeddedChunk(
             content="duplicate",

@@ -63,7 +63,7 @@ def start_ogx_server(config_name: str, *, log_stderr: bool | None = None) -> sub
     if os.path.exists("server.log"):
         os.remove("server.log")
 
-    cmd = f"ogx stack run {config_name}"
+    cmd = f"ogx run {config_name}"
     devnull = open(os.devnull, "w")
     process = subprocess.Popen(
         shlex.split(cmd),
@@ -144,6 +144,7 @@ def get_provider_data():
     keymap = {
         "TAVILY_SEARCH_API_KEY": "tavily_search_api_key",
         "EXA_API_KEY": "exa_search_api_key",
+        "SEARCHAPI_API_KEY": "searchapi_search_api_key",
         "BRAVE_SEARCH_API_KEY": "brave_search_api_key",
         "FIREWORKS_API_KEY": "fireworks_api_key",
         "GEMINI_API_KEY": "gemini_api_key",

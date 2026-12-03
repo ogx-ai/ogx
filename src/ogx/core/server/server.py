@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, MutableMapping
 from contextlib import asynccontextmanager
 from importlib.metadata import version as parse_version
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TextIO, cast
 
 import httpx2
 import yaml
@@ -47,11 +47,10 @@ from ogx.core.stack import (
     Stack,
 )
 from ogx.core.utils.config import redact_sensitive_fields
-from ogx.core.utils.config_dirs import migrate_legacy_config_dir
 from ogx.core.utils.config_resolution import resolve_config_or_distro
 from ogx.log import LoggingConfig, get_logger, parse_yaml_config, setup_logging
 from ogx_api import Api, ConflictError, ResourceNotFoundError
-from ogx_api.common.errors import OpenAIErrorResponse
+from ogx_api.common.errors import OGXError, OpenAIErrorResponse
 
 from .auth import AuthenticationMiddleware, RouteAuthorizationMiddleware, TenancyMiddleware
 from .metrics import RequestMetricsMiddleware
@@ -78,11 +77,11 @@ def warn_with_traceback(
     category: type[Warning],
     filename: str,
     lineno: int,
-    file: Any = None,
+    file: TextIO | None = None,
     line: str | None = None,
 ) -> None:
     """Custom warning handler that prints a full stack traceback alongside the warning."""
-    log = file if hasattr(file, "write") else sys.stderr
+    log = file if file is not None and hasattr(file, "write") else sys.stderr
     traceback.print_stack(file=log)
     log.write(warnings.formatwarning(message, category, filename, lineno, line))
 
@@ -132,7 +131,10 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         http_exc = HTTPException(status_code=httpx2.codes.BAD_REQUEST, detail=str(exc))
 
     return JSONResponse(
-        status_code=http_exc.status_code, content=OpenAIErrorResponse.from_message(http_exc.detail).to_dict()
+        status_code=http_exc.status_code,
+        content=OpenAIErrorResponse.from_message(
+            http_exc.detail, code=exc.code if isinstance(exc, OGXError) else None
+        ).to_dict(),
     )
 
 
@@ -243,7 +245,7 @@ class HSTSMiddleware:
         self.app = app
         self.hsts_value = f"max-age={max_age}; includeSubDomains".encode()
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
 
             async def send_with_hsts(message: MutableMapping[str, Any]) -> None:
@@ -264,7 +266,7 @@ class ClientVersionMiddleware:
         self.app = app
         self.server_version = parse_version("ogx-api")
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             headers = dict(scope.get("headers", []))
             client_version = headers.get(b"x-ogx-client-version", b"").decode()
@@ -302,7 +304,7 @@ class ProviderDataMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket"):
             headers = {k.decode(): v.decode() for k, v in scope.get("headers", [])}
             user = user_from_scope(dict(scope))
@@ -376,7 +378,7 @@ class ZstdDecompressionMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
 
@@ -476,8 +478,6 @@ def create_app() -> StackApp:
     Returns:
         Configured StackApp instance.
     """
-    migrate_legacy_config_dir()
-
     config_file_str = os.getenv("OGX_CONFIG")
     if config_file_str is None:
         raise ValueError("OGX_CONFIG environment variable is required")

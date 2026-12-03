@@ -53,7 +53,7 @@ from ogx_api.openai_responses import (
     OpenAIResponseOutputMessageReasoningContent,
     OpenAIResponseOutputMessageReasoningItem,
     OpenAIResponseText,
-    OpenAIResponseTextFormat,
+    OpenAIResponseTextFormatText,
 )
 
 
@@ -381,7 +381,7 @@ class TestConvertResponseInputToChatMessages:
 
 class TestConvertResponseTextToChatResponseFormat:
     async def test_convert_text_format(self):
-        text = OpenAIResponseText(format=OpenAIResponseTextFormat(type="text"))
+        text = OpenAIResponseText(format=OpenAIResponseTextFormatText())
         result = await convert_response_text_to_chat_response_format(text)
 
         assert isinstance(result, OpenAIResponseFormatText)

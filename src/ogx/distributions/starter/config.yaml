@@ -9,8 +9,8 @@ apis:
 - messages
 - responses
 - skills
-- tool_runtime
 - vector_io
+- web_search
 providers:
   inference:
   - provider_id: ${env.CEREBRAS_API_KEY:+cerebras}
@@ -78,6 +78,7 @@ providers:
       api_key: ${env.GEMINI_API_KEY:=}
       access_token: ${env.GEMINI_ACCESS_TOKEN:=}
       project: ${env.GEMINI_AI_PROJECT:=}
+      base_url: ${env.GEMINI_BASE_URL:=https://generativelanguage.googleapis.com/v1beta/openai/}
   - provider_id: ${env.VERTEX_AI_PROJECT:+vertexai}
     provider_type: remote::vertexai
     config:
@@ -214,6 +215,9 @@ providers:
   - provider_id: builtin
     provider_type: inline::builtin
     config:
+      sqlstore:
+        table_name: message_batches
+        backend: sql_default
       kvstore:
         namespace: message_batches
         backend: kv_default
@@ -233,10 +237,13 @@ providers:
   - provider_id: builtin
     provider_type: inline::builtin
     config:
+      sqlstore:
+        table_name: skills
+        backend: sql_default
       persistence:
         namespace: skills
         backend: kv_default
-  tool_runtime:
+  web_search:
   - provider_id: exa-search
     provider_type: remote::exa-search
     config:
@@ -264,10 +271,11 @@ providers:
     config:
       api_key: ${env.SERPLY_API_KEY:=}
       max_results: 3
-  - provider_id: file-search
-    provider_type: inline::file-search
-  - provider_id: model-context-protocol
-    provider_type: remote::model-context-protocol
+  - provider_id: searchapi-search
+    provider_type: remote::searchapi-search
+    config:
+      api_key: ${env.SEARCHAPI_API_KEY:=}
+      max_results: 3
   batches:
   - provider_id: reference
     provider_type: inline::reference
@@ -366,6 +374,7 @@ vector_stores:
   file_ingestion_params:
     default_chunk_size_tokens: 512
     default_chunk_overlap_tokens: 128
+    embedding_batch_size: 256
   chunk_retrieval_params:
     chunk_multiplier: 5
     max_tokens_in_context: 4000

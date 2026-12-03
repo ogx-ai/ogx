@@ -13,7 +13,7 @@ from pydantic import SecretStr
 _YAML_SAFE_SCALARS = (str, int, float, bool, type(None))
 
 
-def reveal_secret_fields(data: Any) -> Any:
+def reveal_secret_fields(data: dict[str, Any]) -> Any:
     """Recursively make model_dump() output safe for yaml.safe_load() roundtrips.
 
     Converts SecretStr to plaintext, Enum to its value, and Path-like
