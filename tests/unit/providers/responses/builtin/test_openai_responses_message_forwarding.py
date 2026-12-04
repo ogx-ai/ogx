@@ -427,6 +427,48 @@ async def test_truncation_retry_drops_oldest_turn(
     assert retry_messages[2].content == "Third question"
 
 
+async def test_truncation_retry_keeps_current_input(
+    openai_responses_impl,
+    mock_inference_api,
+):
+    """When the current input alone exceeds the context window, truncation='auto'
+    must not drop it and answer the instructions alone; the response fails instead."""
+    error_body = {
+        "error": {
+            "code": "context_length_exceeded",
+            "message": "This model's maximum context length is 128000 tokens. However your input contains 200000 tokens.",
+            "type": "invalid_request_error",
+        }
+    }
+
+    class ContextLengthError(Exception):
+        status_code = 400
+        body = error_body
+
+    async def mock_chat_completion(params):
+        if any(message.role == "user" for message in params.messages):
+            raise ContextLengthError("context length exceeded")
+        return fake_stream()
+
+    mock_inference_api.openai_chat_completion.side_effect = mock_chat_completion
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Summarize this very long document",
+            instructions="You are a helpful assistant.",
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            truncation=ResponseTruncation.auto,
+            stream=True,
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    for call in mock_inference_api.openai_chat_completion.call_args_list:
+        assert [message.role for message in call.args[0].messages] == ["system", "user"]
+    assert chunks[-1].type == "response.failed"
+    assert chunks[-1].response.error.code == "context_length_exceeded"
+
+
 @pytest.mark.parametrize("truncation", [None, ResponseTruncation.disabled])
 @pytest.mark.parametrize("stream", [True, False])
 @pytest.mark.parametrize(
