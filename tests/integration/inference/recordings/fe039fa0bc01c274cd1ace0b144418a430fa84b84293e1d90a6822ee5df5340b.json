@@ -1,0 +1,84 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_reasoning_passthrough[txt=llama-cpp-server/qwen3-0.6b]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3-0.6b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant."
+        },
+        {
+          "role": "user",
+          "content": "What is 2+2? Think step by step."
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3-0.6b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-fe039fa0bc01",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "2 + 2 equals 4.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "Okay, the user is asking what 2 plus 2 is. Let me think step by step. First, I need to confirm the basic arithmetic operation here. Adding two numbers together is straightforward. So, 2 + 2 equals 4. \n\nWait, but maybe I should check if there's any trick or hidden meaning in the question. The numbers are both 2, so adding them should just be simple. No parentheses or any other operations mentioned here. The user might be testing if I can recognize that adding two 2s results in four, which is a common math fact.\n\nI should make sure there's no context I'm missing. The question is pretty straightforward. There's no indication of a larger problem or a different interpretation. So, the answer is definitely 4. I don't see any other possibilities here. Just a simple addition.\n"
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3-0.6b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 188,
+          "prompt_tokens": 31,
+          "total_tokens": 219,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31,
+          "prompt_ms": 167.408,
+          "prompt_per_token_ms": 5.400258064516128,
+          "prompt_per_second": 185.17633565898885,
+          "predicted_n": 188,
+          "predicted_ms": 4504.182,
+          "predicted_per_token_ms": 24.086534759358287,
+          "predicted_per_second": 41.516972449159475
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

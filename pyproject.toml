@@ -381,26 +381,13 @@ warn_return_any = true
 follow_imports = "silent"
 exclude = [
     # ============================================================================
-    # Files that need strict typing issues fixed (12 files)
+    # Files that need strict typing issues fixed (2 files)
     # ============================================================================
     # These files have some type hints but fail strict type checking due to
     # incomplete annotations, Any usage, or other strict mode violations.
     # Each entry is a specific file; verify with `uv run mypy <file>` and
     # remove the entry once the file typechecks cleanly.
     #
-    # Providers - Remote - Inference (5 files)
-    "^src/ogx/providers/remote/inference/bedrock/config\\.py$",
-    "^src/ogx/providers/remote/inference/oci/auth\\.py$",
-    "^src/ogx/providers/remote/inference/oci/oci\\.py$",
-    "^src/ogx/providers/remote/inference/watsonx/config\\.py$",
-    "^src/ogx/providers/remote/inference/watsonx/watsonx\\.py$",
-    # Providers - Remote - Vector IO (3 files)
-    "^src/ogx/providers/remote/vector_io/milvus/milvus\\.py$",
-    "^src/ogx/providers/remote/vector_io/oci/oci26ai\\.py$",
-    "^src/ogx/providers/remote/vector_io/qdrant/qdrant\\.py$",
-    # Providers - Utils (2 files)
-    "^src/ogx/providers/utils/bedrock/client\\.py$",
-    "^src/ogx/providers/utils/bedrock/refreshable_boto_session\\.py$",
     # Distributions (1 file)
     "^src/ogx/distributions/template\\.py$",
     # Testing (1 file)
@@ -411,21 +398,16 @@ exclude = [
 # packages that lack typing annotations, do not have stubs, or are unavailable.
 module = [
     "yaml",
-    "fire",
     "redis.asyncio",
-    "torchtune.*",
-    "fairscale.*",
-    "torchvision.*",
-    "datasets>=5.2.0",
     "nest_asyncio",
-    "streamlit_option_menu",
-    "lmformatenforcer.*",
     "google.genai.*",
     "docling.*",
-    "docling_core.*",
     "unstructured.*",
-    "unstructured_client.*",
+    "oci",
+    "oci.*",
     "asyncpg",
+    "pymilvus",
+    "oracledb",
 ]
 ignore_missing_imports = true
 
