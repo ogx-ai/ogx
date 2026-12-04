@@ -12,7 +12,7 @@
           "content": "What's the weather in San Francisco?"
         }
       ],
-      "max_tokens": 256,
+      "max_tokens": 2048,
       "tools": [
         {
           "type": "custom",
@@ -38,20 +38,20 @@
   "response": {
     "status": 200,
     "body": {
-      "id": "msg_6e95b434c37e4f58bb6f5c5b1ee7ee7d",
+      "id": "msg_7e0824ec93504dd7858c7635853237a9",
       "type": "message",
       "role": "assistant",
       "content": [
         {
           "type": "thinking",
-          "thinking": "\nOkay, the user is asking for the weather in San Francisco. I need to use the get_weather function here. The function requires the location parameter, which in this case is \"San Francisco\". I should make sure to format the arguments correctly as a JSON object. Let me check the required parameters again to confirm. The function's parameters are an object with a \"location\" property of type string. So, I'll structure the tool_call with the function name and the location as \"San Francisco\". That should get the current weather information for the user.\n"
+          "thinking": "\nOkay, the user is asking about the weather in San Francisco. I need to use the get_weather function for that. The function requires the location parameter, which in this case is San Francisco. I should make sure to format the response correctly with the tool_call tags. Let me check the parameters again to confirm. The location is a string, so \"San Francisco, CA\" should be the correct input. Alright, I'll generate the tool call with that information.\n"
         },
         {
           "type": "tool_use",
-          "id": "call_93273836ad5042ce800f9fe7",
+          "id": "call_ec01bdfe45c24eb09b0a40a1",
           "name": "get_weather",
           "input": {
-            "location": "San Francisco"
+            "location": "San Francisco, CA"
           }
         }
       ],
@@ -59,7 +59,7 @@
       "stop_reason": "tool_use",
       "usage": {
         "input_tokens": 184,
-        "output_tokens": 136
+        "output_tokens": 121
       }
     },
     "is_streaming": false

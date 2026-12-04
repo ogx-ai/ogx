@@ -60,6 +60,9 @@ def messages_client(messages_base_url):
 #   - vllm (Qwen3-0.6B): thinks by default in a typical deployment; keep the
 #     deployment standard and just raise max_tokens so text follows the
 #     thinking blocks.
+#   - sglang (Qwen3-0.6B): same model as the vllm lane — thinks by default,
+#     and at max_tokens=64 the thinking block exhausts the budget and no
+#     text is emitted at all.
 #   - ollama (qwen3.5:0.8b): hybrid-thinking model that thinks by default,
 #     like vllm's Qwen3-0.6B; keep the deployment standard and just raise
 #     max_tokens so text follows the thinking blocks.
@@ -70,7 +73,7 @@ def messages_client(messages_base_url):
 # Other providers default to non-thinking models.
 _THINKING_DISABLED_SETUPS = frozenset({"fireworks"})
 _THINKING_BUDGET_SETUPS = frozenset({"meta"})
-_THINKING_FLOOR_SETUPS = frozenset({"meta", "vllm", "gpt", "ollama", "ollama-postgres"})
+_THINKING_FLOOR_SETUPS = frozenset({"meta", "vllm", "gpt", "ollama", "ollama-postgres", "sglang"})
 _THINKING_BUDGET_TOKENS = 1024
 _THINKING_MAX_TOKENS = 2048
 

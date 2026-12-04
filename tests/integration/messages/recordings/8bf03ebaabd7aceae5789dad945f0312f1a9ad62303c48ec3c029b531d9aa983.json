@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_create_and_retrieve[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_create_and_retrieve[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is 3+3? Reply with just the number."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_205251ea428a4348b813c22900263132",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user is asking, \"What is 3+3? Reply with just the number.\" So, they want me to compute 3 plus 3 and just provide the result. Let me think about how to approach this.\n\nFirst, I need to perform the addition operation. 3 plus 3. Well, adding two numbers together. I know that 3 + 3 is 6. So, the answer should be 6. But wait, the user said to reply with just the number. So, I should make sure I don't add anything else, just the number 6.\n\nI should double-check to avoid any mistakes. Let me add 3 and 3 again. Yep, that's definitely 6. No other steps or operations are needed here. The question is straightforward, so there's no complexity involved. The user probably just wants the result of the sum. \n\nIs there any possibility that the user might have a different intention? Maybe they want the sum in another form, but the problem is simple. The answer is 6. So, I can confidently say that the number is 6.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\n6"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 21,
+        "output_tokens": 237
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

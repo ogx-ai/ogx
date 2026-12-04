@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_results[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_results[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'hello' and nothing else."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_54763f69b7bb4320a436ab937de094c2",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user just asked me to say 'hello' and nothing else. Let me think about how to respond.\n\nFirst, I need to make sure I'm following the exact instruction. The user said 'Say \"hello\" and nothing else.' So I should only output the word 'hello' and nothing else. \n\nWait, but maybe they want a friendly response. Sometimes, people might expect a greeting that includes a bit of warmth. However, the user's instruction is clear, so I should stick to what they asked for. \n\nI should check if there's any ambiguity. The instruction is straightforward: only say 'hello' and nothing else. So no need to add anything else. \n\nIs there any chance they might have wanted a different response? No, because the query is specific. The user probably just wants the word 'hello' in a sentence, not a greeting. \n\nTherefore, my answer should be 'hello' as per the user's request.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\nhello"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 16,
+        "output_tokens": 202
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
