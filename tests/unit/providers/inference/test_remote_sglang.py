@@ -16,7 +16,12 @@ from ogx.providers.utils.inference.systemone import LOCAL_ENGINE_API_KEY
 from ogx_api import (
     HealthStatus,
     ModelType,
+    OpenAIChatCompletion,
+    OpenAIChatCompletionChunk,
     OpenAIChatCompletionRequestWithExtraBody,
+    OpenAIJSONSchema,
+    OpenAIResponseFormatJSONObject,
+    OpenAIResponseFormatJSONSchema,
     OpenAIUserMessageParam,
     SystemOneRequest,
     SystemOneResponse,
@@ -115,6 +120,227 @@ async def test_chat_completion_applies_configured_max_tokens():
         )
 
     assert captured["params"].max_tokens == 512
+
+
+def _strict_schema_params(reasoning_effort=None, strict=True) -> OpenAIChatCompletionRequestWithExtraBody:
+    return OpenAIChatCompletionRequestWithExtraBody(
+        model="m",
+        messages=[OpenAIUserMessageParam(role="user", content="hi")],
+        response_format=OpenAIResponseFormatJSONSchema(
+            json_schema=OpenAIJSONSchema(name="P", strict=strict, schema={"type": "object"})
+        ),
+        reasoning_effort=reasoning_effort,
+    )
+
+
+async def test_strict_output_disables_thinking_when_not_requested():
+    """A strict json_schema request without a requested effort must run with thinking off."""
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(_strict_schema_params())
+
+    assert captured["params"].reasoning_effort == "none"
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+async def test_strict_output_rejects_explicit_thinking_effort(effort):
+    """Requesting thinking alongside strict structured output is a caller conflict, not a coin-flip."""
+    adapter = _adapter()
+    with pytest.raises(ValueError, match="conflicts with a strict json_schema"):
+        await adapter.openai_chat_completion(_strict_schema_params(reasoning_effort=effort))
+
+
+async def test_strict_output_keeps_an_explicit_none_effort():
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(_strict_schema_params(reasoning_effort="none"))
+
+    assert captured["params"].reasoning_effort == "none"
+
+
+@pytest.mark.parametrize("strict", [None, False])
+async def test_non_strict_output_leaves_reasoning_untouched(strict):
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(_strict_schema_params(strict=strict))
+
+    assert captured["params"].reasoning_effort is None
+
+
+async def test_json_object_output_leaves_reasoning_untouched():
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(
+            OpenAIChatCompletionRequestWithExtraBody(
+                model="m",
+                messages=[OpenAIUserMessageParam(role="user", content="hi")],
+                response_format=OpenAIResponseFormatJSONObject(),
+            )
+        )
+
+    assert captured["params"].reasoning_effort is None
+
+
+def _tool_call(index: int, name: str) -> dict:
+    return {"index": index, "id": f"call_{name}", "function": {"name": name, "arguments": "{}"}}
+
+
+def _two_call_message() -> dict:
+    return {"role": "assistant", "tool_calls": [_tool_call(0, "get_weather"), _tool_call(1, "get_time")]}
+
+
+def _params_with(ptc) -> OpenAIChatCompletionRequestWithExtraBody:
+    return OpenAIChatCompletionRequestWithExtraBody(
+        model="m", messages=[OpenAIUserMessageParam(role="user", content="hi")], parallel_tool_calls=ptc
+    )
+
+
+async def test_parallel_tool_calls_false_truncates_non_streaming():
+    """The server ignores the flag, so the adapter truncates to the first call."""
+    adapter = _adapter()
+    completion = OpenAIChatCompletion.model_validate(
+        {
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": _two_call_message()}],
+        }
+    )
+
+    async def fake_super(params):
+        return completion
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        result = await adapter.openai_chat_completion(_params_with(False))
+
+    tool_calls = result.choices[0].message.tool_calls
+    assert len(tool_calls) == 1
+    assert tool_calls[0].function.name == "get_weather"
+
+
+async def test_parallel_tool_calls_false_truncates_streaming():
+    adapter = _adapter()
+
+    async def source():
+        yield OpenAIChatCompletionChunk.model_validate(
+            {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": "m",
+                "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [_tool_call(0, "get_weather")]}}],
+            }
+        )
+        yield OpenAIChatCompletionChunk.model_validate(
+            {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": "m",
+                "choices": [{"index": 0, "delta": {"tool_calls": [_tool_call(1, "get_time")]}}],
+            }
+        )
+
+    async def fake_super(params):
+        return source()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        stream = await adapter.openai_chat_completion(_params_with(False))
+        chunks = [chunk async for chunk in stream]
+
+    assert len(chunks) == 2
+    assert chunks[0].choices[0].delta.tool_calls[0].index == 0
+    assert chunks[1].choices[0].delta.tool_calls == []
+
+
+@pytest.mark.parametrize("ptc", [None, True])
+async def test_parallel_tool_calls_unset_or_true_leaves_calls_alone(ptc):
+    adapter = _adapter()
+    completion = OpenAIChatCompletion.model_validate(
+        {
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": _two_call_message()}],
+        }
+    )
+
+    async def fake_super(params):
+        return completion
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        result = await adapter.openai_chat_completion(_params_with(ptc))
+
+    assert len(result.choices[0].message.tool_calls) == 2
+
+
+async def test_single_tool_call_is_left_alone_when_parallel_disabled():
+    adapter = _adapter()
+    completion = OpenAIChatCompletion.model_validate(
+        {
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {"role": "assistant", "tool_calls": [_tool_call(0, "get_weather")]},
+                }
+            ],
+        }
+    )
+
+    async def fake_super(params):
+        return completion
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        result = await adapter.openai_chat_completion(_params_with(False))
+
+    assert [tc.function.name for tc in result.choices[0].message.tool_calls] == ["get_weather"]
 
 
 async def test_reasoning_history_is_sent_as_reasoning_content():

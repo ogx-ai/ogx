@@ -15,6 +15,7 @@ from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
 from ..helpers import (
     assert_text_contains,
     is_ollama_reasoning_model,
+    is_weak_model,
     provider_from_model,
     reasoning_effort_steering,
 )
@@ -115,17 +116,6 @@ def skip_if_doesnt_support_n(client_with_models, model_id):
         "remote::deepseek",  # n > 1 is not supported
     ):
         pytest.skip(f"Model {model_id} hosted by {provider.provider_type} doesn't support n param.")
-
-
-# Cheap/weak models (e.g. Fireworks' nemotron-lightning) are used to exercise a provider's
-# API surface, not to verify answer quality. For such a model the `n=2` test still asserts the
-# service returns two results (fewer would be a broken service), but skips the per-choice
-# content check, since a weak model is not expected to produce correct answers.
-_WEAK_MODEL_MARKERS = ("nemotron",)
-
-
-def is_weak_model(model_id: str) -> bool:
-    return any(marker in model_id for marker in _WEAK_MODEL_MARKERS)
 
 
 def skip_if_model_doesnt_support_openai_chat_completion(client_with_models, model_id):

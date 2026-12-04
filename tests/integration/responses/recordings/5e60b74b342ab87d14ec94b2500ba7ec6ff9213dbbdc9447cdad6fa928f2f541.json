@@ -1,0 +1,113 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_with_tool_calls_dropped[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What's the weather?"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "index": 0,
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\": \"SF\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_1",
+          "content": "{\"temp\": 65}"
+        },
+        {
+          "role": "assistant",
+          "content": "It's 65F in SF."
+        },
+        {
+          "role": "user",
+          "content": "Thanks!"
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-5e60b74b342a",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n**Handoff Summary:**  \n- **Current Progress:** Resolved the weather query for San Francisco, confirming the temperature.  \n- **Key Decisions:** Determined the location and requested a summary.  \n- **Important Context:** Provided the city and temperature as requested.  \n- **Constraints:** Followed user preferences for a concise response.  \n- **Remaining Tasks:** Next step is to present the weather forecast.  \n- **Critical Data:** No additional data is required for continuation.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user wants a handoff summary for another LLM. Let me start by recalling the previous conversation. The initial request was to check the weather in San Francisco, and the response was a temperature of 65\u00b0F. Now the user says \"Thanks!\" and wants a summary.\n\nThe handoff summary needs to include current progress, key decisions, important context, constraints, user preferences, remaining tasks, and any critical info. Let me make sure to structure it concisely and focus on what's needed for the next LLM to resume.\n\nFirst, mention the progress made, which was checking the weather. Then key decisions like the temperature. Next, important context like the city and the temperature. Constraints or user preferences might be that the user wants a summary. Then what remains to be done, maybe the next step is to provide the weather forecast. Also, any critical data or references needed, but since the user already got the answer, maybe just the temperature.\n\nNeed to check if all points are covered and if it's concise. Avoid jargon, keep it clear. Let me put it all together now.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 329
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 329,
+          "prompt_tokens": 166,
+          "total_tokens": 495,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 230,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 230
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

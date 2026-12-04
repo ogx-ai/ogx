@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_create_and_retrieve[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_create_and_retrieve[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is 2+2? Reply with just the number."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_bf87aa87702e4f3fb6f74cd8da8eb73d",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user is asking, \"What is 2+2?\" and wants the answer just the number. Let me think about how to approach this.\n\nFirst, I need to confirm the mathematical operation here. The question is straightforward: adding 2 and 2. So, 2 plus 2 equals 4. The user is probably expecting a simple answer without any extra steps or explanations. They might be testing if I can recognize the basic arithmetic operation quickly.\n\nI should make sure there's no trick here. Sometimes questions can have hidden elements, but in this case, it's just two numbers being added together. So, the answer is 4. I need to present it clearly and concisely. Let me check the instructions again to ensure I'm just returning the number. Yep, the user said \"Reply with just the number.\" So, 4 is the correct answer here.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\n4"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 21,
+        "output_tokens": 188
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

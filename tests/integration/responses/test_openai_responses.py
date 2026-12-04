@@ -10,6 +10,7 @@ import pytest
 
 from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
 
+from ..helpers import provider_from_model
 from .helpers import (
     is_gpt_5_nano,
     skip_if_gpt_nano_limited_params,
@@ -821,13 +822,26 @@ class TestOpenAIResponses:
             assert len(retrieved.output) == 0
 
     def _skip_service_tier_for_unsupported(self, client_with_models, text_model_id):
-        if text_model_id.startswith("azure/"):
-            pytest.skip("Azure OpenAI does not support the service_tier parameter")
-        if text_model_id.startswith("watsonx/"):
-            pytest.skip("WatsonX does not support the service_tier parameter")
+        # These native wires may reject the service_tier parameter outright
+        # rather than map it, which the assertions below do not cover.
+        provider = provider_from_model(client_with_models, text_model_id)
+        if provider.provider_type in ("remote::azure", "remote::watsonx"):
+            pytest.skip(
+                f"Model {text_model_id} hosted by {provider.provider_type} does not support the service_tier parameter"
+            )
         skip_if_provider_is_vertexai(client_with_models, text_model_id, "does not support the service_tier parameter")
-        if text_model_id.startswith("vllm/"):
-            pytest.skip("vLLM does not support the service_tier parameter")
+
+    def _expected_service_tier(self, client_with_models, text_model_id, requested):
+        """The tier the response should carry for a *requested* tier.
+
+        The native OpenAI wire honors the requested tier. Translated wires have
+        no tier concept: the builtin responses translation maps an unsupported
+        tier to 'default' in the response.
+        """
+        provider = provider_from_model(client_with_models, text_model_id)
+        if provider.provider_type == "remote::openai":
+            return requested
+        return "default"
 
     def test_openai_response_with_service_tier_auto(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with service_tier='auto'.
@@ -849,7 +863,11 @@ class TestOpenAIResponses:
 
     @pytest.mark.parametrize("service_tier", ["default", "priority"])
     def test_openai_response_with_service_tier(self, openai_client, client_with_models, text_model_id, service_tier):
-        """Test OpenAI response with explicit service_tier values that should be preserved."""
+        """Test OpenAI response with explicit service_tier values.
+
+        The native OpenAI wire preserves the requested tier; translated wires
+        map it to 'default'.
+        """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
             pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
@@ -860,18 +878,31 @@ class TestOpenAIResponses:
             service_tier=service_tier,
         )
 
+        expected = self._expected_service_tier(client_with_models, text_model_id, service_tier)
         assert response.id.startswith("resp_")
         assert len(response.output_text.strip()) > 0
-        assert response.service_tier == service_tier
+        assert response.service_tier == expected
 
     def test_openai_response_with_service_tier_flex(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with service_tier='flex'.
 
-        The flex tier may not be supported by all providers (e.g. OpenAI rejects it
-        for certain models). This test verifies the request is accepted with the
+        Translated wires map the tier to 'default'. On the native OpenAI wire
+        the flex tier may not be supported by all models (e.g. OpenAI rejects
+        it for certain models), so the request is either accepted with the
         exact tier preserved, or properly rejected.
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
+        expected = self._expected_service_tier(client_with_models, text_model_id, "flex")
+
+        if expected != "flex":
+            response = openai_client.responses.create(
+                model=text_model_id,
+                input=[{"role": "user", "content": "What is the speed of light?"}],
+                service_tier="flex",
+            )
+            assert response.id.startswith("resp_")
+            assert response.service_tier == expected
+            return
 
         try:
             response = openai_client.responses.create(
@@ -927,28 +958,33 @@ class TestOpenAIResponses:
             stream=True,
         )
 
+        expected = self._expected_service_tier(client_with_models, text_model_id, service_tier)
         chunks = list(stream)
         validator = StreamingValidator(chunks)
         validator.assert_basic_event_sequence()
         validator.validate_event_structure()
 
-        # Verify service_tier is preserved in the created event
+        # The created event echoes the requested tier; the completed event
+        # carries the tier the wire actually used.
         created_events = [e for e in chunks if e.type == "response.created"]
         assert len(created_events) == 1
         assert created_events[0].response.service_tier == service_tier
 
-        # Verify service_tier is preserved in the completed event
+        # Verify service_tier in the completed event
         completed_events = [e for e in chunks if e.type == "response.completed"]
         assert len(completed_events) == 1
-        assert completed_events[0].response.service_tier == service_tier
+        assert completed_events[0].response.service_tier == expected
 
     def test_openai_response_with_service_tier_flex_streaming(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with service_tier='flex' in streaming mode.
 
-        The flex tier may not be supported by all providers. This test verifies
-        the request is accepted with the exact tier preserved, or produces a proper failure event.
+        Translated wires map the tier to 'default'. On the native OpenAI wire
+        the flex tier may not be supported by all models, so the request is
+        either accepted with the exact tier preserved, or produces a proper
+        failure event.
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
+        expected = self._expected_service_tier(client_with_models, text_model_id, "flex")
 
         stream = openai_client.responses.create(
             model=text_model_id,
@@ -968,7 +1004,7 @@ class TestOpenAIResponses:
         assert len(completed_events) + len(failed_events) == 1
 
         if completed_events:
-            assert completed_events[0].response.service_tier == "flex"
+            assert completed_events[0].response.service_tier == expected
 
     def test_openai_response_with_service_tier_auto_and_previous_response(
         self, openai_client, client_with_models, text_model_id
@@ -1000,11 +1036,16 @@ class TestOpenAIResponses:
     def test_openai_response_with_service_tier_and_previous_response(
         self, openai_client, client_with_models, text_model_id, service_tier
     ):
-        """Test that explicit service_tier values are preserved with previous_response_id."""
+        """Test that explicit service_tier values round-trip with previous_response_id.
+
+        The native OpenAI wire preserves the requested tier; translated wires
+        map it to 'default'.
+        """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
             pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
 
+        expected = self._expected_service_tier(client_with_models, text_model_id, service_tier)
         response1 = openai_client.responses.create(
             model=text_model_id,
             input=[{"role": "user", "content": "What is 8+8?"}],
@@ -1012,7 +1053,7 @@ class TestOpenAIResponses:
         )
 
         assert response1.id.startswith("resp_")
-        assert response1.service_tier == service_tier
+        assert response1.service_tier == expected
 
         response2 = openai_client.responses.create(
             model=text_model_id,
@@ -1022,7 +1063,7 @@ class TestOpenAIResponses:
         )
 
         assert response2.id.startswith("resp_")
-        assert response2.service_tier == service_tier
+        assert response2.service_tier == expected
         assert len(response2.output_text.strip()) > 0
 
     def test_openai_response_streaming_includes_usage(self, openai_client, text_model_id):
