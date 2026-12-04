@@ -1,0 +1,87 @@
+{
+  "test_id": "tests/integration/responses/test_reasoning.py::test_reasoning_summary_event_ordering[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant that summarizes reasoning traces."
+        },
+        {
+          "role": "user",
+          "content": "Summarize the following chain-of-thought reasoning in one or two sentences. Focus only on the final conclusion and the most important reasoning step.\n\nReasoning:\n\nOkay, so the question is asking, \"What is 2 + 2?\" Hmm, let me think. First, I need to remember how addition works. Addition is basically adding the numbers together. So, if I have two 2s, I should add them.\n\nWait, but let me make sure I'm not missing anything here. Sometimes people get confused with the order of operations, but in this case, the numbers are just two 2s. So, 2 + 2 would be straightforward. Let me write that down: 2 + 2. \n\nNow, adding the two 2s. Let's do the math. 2 plus 2... That's 4. So, the answer should be 4. \n\nBut wait, maybe I should double-check. Let me think of another way to visualize it. If I have two apples and another two apples, how many apples do I have in total? Well, two apples plus two apples equals four apples. Yep, that makes sense. \n\nIs there any chance that the question is tricking me? Like, maybe a play on words or something? But 2 + 2 is just adding two numbers together, right? There's no hidden meaning here. The numbers are simple, so I don't think there's a trick involved. \n\nAnother thing to consider: sometimes people might add them in a different order, but since addition is commutative, the order doesn't matter. So 2 + 2 is the same as 2 + 2. \n\nI think that's all. The answer should be 4.\n"
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false,
+      "temperature": 0.3
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-6472873123f4",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n2 + 2 equals 4.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, let's see. The user wants me to summarize the reasoning in one or two sentences, focusing on the final conclusion and the most important step. The original reasoning starts with understanding how addition works, then applies it to 2 + 2. The key step here is recognizing that addition is combining two numbers, so 2 + 2 equals 4. The final conclusion is 4. I need to make sure I only include the final conclusion and the main reasoning step. Let me check again: the main step is adding the two 2s, leading to 4. Yep, that's it. So the summary should be that 2 + 2 equals 4.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 153
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 153,
+          "prompt_tokens": 385,
+          "total_tokens": 538,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 143,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 143
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

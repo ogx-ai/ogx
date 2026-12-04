@@ -1,0 +1,41 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'done' and nothing else."
+        }
+      ],
+      "max_tokens": 32,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_05756ac4e578434392dddc73e99fe0d9",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user wants me to say 'done' and nothing else. Let me check the instructions again. They said \"Say 'done' and"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "max_tokens",
+      "usage": {
+        "input_tokens": 16,
+        "output_tokens": 32
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

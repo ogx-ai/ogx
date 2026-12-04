@@ -1,0 +1,41 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_results[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_results[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'world' and nothing else."
+        }
+      ],
+      "max_tokens": 32,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_0e9aa413b519480fa2cf9ab60910ea30",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user wants me to say 'world' and nothing else. Let me make sure I understand correctly. They just want the word 'world"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "max_tokens",
+      "usage": {
+        "input_tokens": 16,
+        "output_tokens": 32
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

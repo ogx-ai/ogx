@@ -9,7 +9,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 
-from .helpers import extract_text_content, skip_if_text_model_prefix
+from .helpers import extract_text_content, is_weak_model, skip_if_text_model_prefix
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +51,7 @@ def test_langchain_basic(responses_client, langchain_chat):
     assert content == retrieved_response.output_text
 
 
-def test_langchain_chain(responses_client, langchain_chat):
+def test_langchain_chain(responses_client, langchain_chat, text_model_id):
     """Test langchain chaining with Responses"""
 
     chat = langchain_chat()
@@ -85,9 +85,10 @@ def test_langchain_chain(responses_client, langchain_chat):
 
     # Extract content and validate
     content = extract_text_content(response.content)
-    assert all(country in content.lower() for country in ["russia", "canada"])
-    # Response varies depending on model
-    assert any(country in content.lower() for country in ["china", "united states"])
+    if not is_weak_model(text_model_id):
+        assert all(country in content.lower() for country in ["russia", "canada"])
+        # Response varies depending on model
+        assert any(country in content.lower() for country in ["china", "united states"])
 
     # Call the Responses API directly and verify consistency with langchain's response
     retrieved_response = responses_client.responses.retrieve(response_id=response.id)

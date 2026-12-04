@@ -320,12 +320,16 @@ def test_include_logprobs_with_web_search(client_with_models, text_model_id):
     ]
 
     # Create a response with built-in tool and include["message.output_text.logprobs"]
+    # tool_choice forces the web_search call: small models (e.g. the local
+    # Qwen3-0.6B) may otherwise decline to search and answer directly, which
+    # would skip the very flow this test exercises.
     response = client_with_models.responses.create(
         model=text_model_id,
         input=input,
         stream=False,
         include=include,
         tools=tools,
+        tool_choice={"type": "web_search"},
     )
 
     # Verify we got one built-in tool call and output message has logprobs

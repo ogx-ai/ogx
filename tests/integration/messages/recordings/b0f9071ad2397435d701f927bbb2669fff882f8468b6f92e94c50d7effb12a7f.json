@@ -1,0 +1,49 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_multi_turn[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_multi_turn[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "My name is Alice."
+        },
+        {
+          "role": "assistant",
+          "content": "Hello Alice! Nice to meet you."
+        },
+        {
+          "role": "user",
+          "content": "What is my name?"
+        }
+      ],
+      "max_tokens": 64,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_5915cdf8ec144e5e9179271653995aaf",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user just asked, \"What is my name?\" and I need to respond. Let me think. I remember that in previous interactions, I used to respond with a friendly greeting and asked about Alice. Now, since Alice is the user's name, I should acknowledge that. I should make sure"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "max_tokens",
+      "usage": {
+        "input_tokens": 36,
+        "output_tokens": 64
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

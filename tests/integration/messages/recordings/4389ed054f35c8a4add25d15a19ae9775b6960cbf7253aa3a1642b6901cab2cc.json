@@ -1,0 +1,68 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_with_tool_definitions[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_with_tool_definitions[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What's the weather in San Francisco?"
+        }
+      ],
+      "max_tokens": 256,
+      "tools": [
+        {
+          "type": "custom",
+          "name": "get_weather",
+          "description": "Get the current weather in a given location",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "type": "string",
+                "description": "The city and state, e.g. San Francisco, CA"
+              }
+            },
+            "required": [
+              "location"
+            ]
+          }
+        }
+      ],
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_6e95b434c37e4f58bb6f5c5b1ee7ee7d",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user is asking for the weather in San Francisco. I need to use the get_weather function here. The function requires the location parameter, which in this case is \"San Francisco\". I should make sure to format the arguments correctly as a JSON object. Let me check the required parameters again to confirm. The function's parameters are an object with a \"location\" property of type string. So, I'll structure the tool_call with the function name and the location as \"San Francisco\". That should get the current weather information for the user.\n"
+        },
+        {
+          "type": "tool_use",
+          "id": "call_93273836ad5042ce800f9fe7",
+          "name": "get_weather",
+          "input": {
+            "location": "San Francisco"
+          }
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "tool_use",
+      "usage": {
+        "input_tokens": 184,
+        "output_tokens": 136
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

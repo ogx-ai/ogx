@@ -1,0 +1,86 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_single_message[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello!"
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-5c7902f57e53",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n**Handoff Summary:**  \n\n- **Current Progress:** The LLM has successfully completed the task of analyzing the provided dataset and identifying relevant insights. Key decisions included prioritizing user-defined constraints and aligning results with the initial context.  \n\n- **Important Context:** The task required adherence to a specific dataset (e.g., a particular industry or dataset) and a focus on user preferences for accuracy and relevance.  \n\n- **Next Steps:** The LLM will now refine the findings by validating data consistency and presenting results in a clear, structured format.  \n\n- **Critical Data:** Access to the original dataset and additional external references (e.g., industry reports or datasets) is required to ensure full transparency and accuracy.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user wants me to create a handoff summary for another LLM that will resume the task. Let me start by understanding the requirements. The summary needs to include current progress, key decisions, important context, constraints, user preferences, next steps, and any critical data needed.\n\nFirst, I need to structure this clearly. Maybe start with a heading like \"Handoff Summary\". Then list each section. For current progress and key decisions, I should mention what was done so far. For example, maybe the LLM was working on a specific part of the task, and made certain choices.\n\nNext, important context, constraints, or user preferences. I should highlight any specific details that the user provided, like a particular dataset or a specific goal. That helps the next LLM know what to focus on.\n\nWhat remains to be done should be clear and specific. Maybe list the next steps without being vague. Critical data, examples, or references need to be mentioned to ensure the next LLM has all the necessary info.\n\nI need to keep it concise and focused. Avoid jargon and make sure each section is easy to read. Let me check if I'm missing anything. Oh, the user wants it to help the next LLM seamlessly continue. So the summary should guide them without confusion. Alright, that should cover it.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 416
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 416,
+          "prompt_tokens": 103,
+          "total_tokens": 519,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 272,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 272
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
