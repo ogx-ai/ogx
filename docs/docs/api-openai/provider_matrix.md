@@ -19,11 +19,11 @@ inference provider, based on integration test results.
 
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
-| azure | 109 | 109 | 0 | 82% |
-| ollama | 4 | 4 | 0 | 3% |
-| openai | 114 | 114 | 0 | 86% |
-| sglang | 118 | 118 | 0 | 89% |
-| vllm | 3 | 3 | 0 | 2% |
+| azure | 115 | 115 | 0 | 83% |
+| ollama | 12 | 12 | 0 | 9% |
+| openai | 120 | 120 | 0 | 86% |
+| sglang | 118 | 118 | 0 | 85% |
+| vllm | 5 | 5 | 0 | 4% |
 
 ## Provider Details
 
@@ -32,7 +32,7 @@ Models, endpoints, and versions used during test recordings.
 | Provider | Model(s) | Endpoint | Version Info |
 |----------|----------|----------|--------------|
 | azure | gpt-4o | llama-stack-test.openai.azure.com, lls-test.openai.azure.com, ogx-test.openai.azure.com | openai sdk: 2.43.0 |
-| ollama | deepseek-r1:1.5b | — | openai sdk: 2.43.0 |
+| ollama | qwen3.5:0.8b | — | openai sdk: 3.55.1 |
 | openai | gpt-5-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.31.0 |
 | sglang | Qwen/Qwen3-0.6B | — | openai sdk: 3.57.0 |
 | vllm | Qwen/Qwen3-0.6B | — | openai sdk: 2.5.0, vllm server: 0.17.2rc1.dev79+g5ce2d10e4 |
@@ -90,6 +90,17 @@ Models, endpoints, and versions used during test recordings.
 | file search streaming events | ✅ | — | ✅ | ✅ | — |
 | text format | ✅ | — | ✅ | ✅ | — |
 
+## Item Id Semantics
+
+| Feature | azure | ollama | openai | sglang | vllm |
+| --- | --- | --- | --- | --- | --- |
+| responses conversation resend existing item id rejected | ✅ | ✅ | ✅ | — | — |
+| responses conversation unknown input id replaced | ✅ | ✅ | ✅ | — | — |
+| responses input without id list mints | ✅ | ✅ | ✅ | — | — |
+| responses input without id string mints | ✅ | ✅ | ✅ | — | — |
+| responses resend id from previous response rejected | ✅ | ✅ | ✅ | — | — |
+| responses unknown input id replaced | ✅ | ✅ | ✅ | — | — |
+
 ## Langchain Responses
 
 | Feature | azure | ollama | openai | sglang | vllm |
@@ -107,49 +118,49 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | sglang | vllm |
 | --- | --- | --- | --- | --- | --- |
-| background false is synchronous | ✅ | — | ✅ | ✅ | — |
-| background returns queued | ✅ | — | ✅ | ✅ | — |
-| cancel completed response fails | ✅ | — | ✅ | ✅ | — |
-| incomplete details length | ✅ | — | ✅ | ✅ | — |
-| incomplete details length streaming | ✅ | — | ✅ | ✅ | — |
-| incomplete details max iterations exceeded | ✅ | — | ✅ | ⏭️ | — |
-| incomplete details max iterations exceeded streaming | ✅ | — | ✅ | ✅ | — |
-| incomplete details null when completed | ✅ | — | ✅ | ✅ | — |
-| reasoning effort | ⏭️ | — | ✅ | ⏭️ | — |
-| reasoning effort streaming | ⏭️ | — | ✅ | ⏭️ | — |
-| streaming failed error code is spec compliant | ✅ | — | ✅ | ✅ | — |
-| streaming includes usage | ✅ | — | ✅ | ✅ | — |
-| streaming invalid base64 image failure code is spec compliant | ✅ | — | ✅ | ✅ | — |
-| with max output tokens | ✅ | — | ✅ | ✅ | — |
-| with parallel tool calls and previous response | ✅ | — | ✅ | ✅ | — |
-| with parallel tool calls disabled | ✅ | — | ✅ | ✅ | — |
-| with parallel tool calls disabled streaming | ✅ | — | ✅ | ✅ | — |
-| with parallel tool calls enabled | ✅ | — | ✅ | ✅ | — |
-| with prompt cache key | ✅ | — | ✅ | ✅ | — |
-| with prompt cache key and previous response | ✅ | — | ✅ | ✅ | — |
-| with prompt cache key streaming | ✅ | — | ✅ | ✅ | — |
-| with service tier | ⏭️ | — | ✅ | ✅ | — |
-| with service tier and previous response | ⏭️ | — | ✅ | ✅ | — |
-| with service tier auto | ⏭️ | — | ✅ | ✅ | — |
-| with service tier auto and previous response | ⏭️ | — | ✅ | ✅ | — |
-| with service tier auto streaming | ⏭️ | — | ✅ | ✅ | — |
-| with service tier flex | ⏭️ | — | ✅ | ✅ | — |
-| with service tier flex streaming | ⏭️ | — | ✅ | ✅ | — |
-| with service tier streaming | ⏭️ | — | ✅ | ✅ | — |
-| with small max output tokens | ✅ | — | ✅ | ✅ | — |
-| with stream options and previous response | ✅ | — | ✅ | ✅ | — |
-| with stream options includes usage | ✅ | — | ✅ | ✅ | — |
-| with stream options non streaming | ✅ | — | ✅ | ✅ | — |
-| with top logprobs | ✅ | — | ⏭️ | ✅ | — |
-| with top logprobs and previous response | ✅ | — | ⏭️ | ✅ | — |
-| with top logprobs streaming | ✅ | — | ⏭️ | ✅ | — |
-| with top p | ✅ | — | ⏭️ | ✅ | — |
-| with top p and previous response | ✅ | — | ⏭️ | ✅ | — |
-| with top p streaming | ✅ | — | ⏭️ | ✅ | — |
-| with truncation and previous response | ✅ | — | ✅ | ✅ | — |
-| with truncation auto | ✅ | — | ✅ | ✅ | — |
-| with truncation disabled | ✅ | — | ✅ | ✅ | — |
-| with truncation disabled streaming | ✅ | — | ✅ | ✅ | — |
+| background false is synchronous | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| background returns queued | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| cancel completed response fails | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| incomplete details length | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| incomplete details length streaming | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| incomplete details max iterations exceeded | ✅ | ⏭️ | ✅ | ⏭️ | ⏭️ |
+| incomplete details max iterations exceeded streaming | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| incomplete details null when completed | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| reasoning effort | ⏭️ | ✅ | ✅ | ⏭️ | ✅ |
+| reasoning effort streaming | ⏭️ | ✅ | ✅ | ⏭️ | ✅ |
+| streaming failed error code is spec compliant | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| streaming includes usage | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| streaming invalid base64 image failure code is spec compliant | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with max output tokens | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with parallel tool calls and previous response | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with parallel tool calls disabled | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with parallel tool calls disabled streaming | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with parallel tool calls enabled | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with prompt cache key | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with prompt cache key and previous response | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with prompt cache key streaming | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier and previous response | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier auto | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier auto and previous response | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier auto streaming | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier flex | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier flex streaming | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with service tier streaming | ⏭️ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with small max output tokens | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with stream options and previous response | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with stream options includes usage | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with stream options non streaming | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with top logprobs | ✅ | ⏭️ | ⏭️ | ✅ | ⏭️ |
+| with top logprobs and previous response | ✅ | ⏭️ | ⏭️ | ✅ | ⏭️ |
+| with top logprobs streaming | ✅ | ⏭️ | ⏭️ | ✅ | ⏭️ |
+| with top p | ✅ | ⏭️ | ⏭️ | ✅ | ⏭️ |
+| with top p and previous response | ✅ | ⏭️ | ⏭️ | ✅ | ⏭️ |
+| with top p streaming | ✅ | ⏭️ | ⏭️ | ✅ | ⏭️ |
+| with truncation and previous response | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with truncation auto | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with truncation disabled | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
+| with truncation disabled streaming | ✅ | ⏭️ | ✅ | ✅ | ⏭️ |
 
 ## Prompt Templates
 
