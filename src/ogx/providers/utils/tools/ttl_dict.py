@@ -63,7 +63,7 @@ class TTLDict(dict):
 
     def __repr__(self):
         with self._lock:
-            for key in self.keys():
+            for key in list(self.keys()):
                 if self._is_expired(key):
                     del self._expires[key]
                     super().__delitem__(key)
