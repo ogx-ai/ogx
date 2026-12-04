@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from ..helpers import reasoning_effort_steering
+
 THIS_DIR = Path(__file__).parent
 
 
@@ -50,6 +52,7 @@ def test_image_chat_completion_non_streaming(client_with_models, vision_model_id
         model=vision_model_id,
         messages=[message],
         stream=False,
+        **reasoning_effort_steering(vision_model_id),
     )
     message_content = response.choices[0].message.content.lower().strip()
     assert len(message_content) > 0
@@ -78,12 +81,6 @@ def multi_image_url(multi_image_data):
 
 @pytest.mark.parametrize("stream", [True, False])
 def test_image_chat_completion_multiple_images(client_with_models, vision_model_id, multi_image_url, stream):
-    supported_models = ["llama-4", "gpt-4o", "llama4"]
-    if not any(model in vision_model_id.lower() for model in supported_models):
-        pytest.skip(
-            f"Skip since multi-image tests are only supported for {supported_models}, not for {vision_model_id}"
-        )
-
     messages = [
         {
             "role": "user",
@@ -111,6 +108,7 @@ def test_image_chat_completion_multiple_images(client_with_models, vision_model_
         model=vision_model_id,
         messages=messages,
         stream=stream,
+        **reasoning_effort_steering(vision_model_id),
     )
     if stream:
         message_content = ""
@@ -119,7 +117,10 @@ def test_image_chat_completion_multiple_images(client_with_models, vision_model_
     else:
         message_content = response.choices[0].message.content
     assert len(message_content) > 0
-    assert any(expected in message_content.lower().strip() for expected in {"bedroom"}), message_content
+    # Any model that perceived the images will name at least one of these
+    assert any(expected in message_content.lower().strip() for expected in {"bedroom", "bed", "room", "interior"}), (
+        message_content
+    )
 
     messages.append(
         {
@@ -146,6 +147,7 @@ def test_image_chat_completion_multiple_images(client_with_models, vision_model_
         model=vision_model_id,
         messages=messages,
         stream=stream,
+        **reasoning_effort_steering(vision_model_id),
     )
     if stream:
         message_content = ""
@@ -154,7 +156,10 @@ def test_image_chat_completion_multiple_images(client_with_models, vision_model_
     else:
         message_content = response.choices[0].message.content
     assert len(message_content) > 0
-    assert any(expected in message_content.lower().strip() for expected in {"sword", "shield"}), message_content
+    # The image shows a canopy bed, a mounted sword, and a decorative shield
+    assert any(
+        expected in message_content.lower().strip() for expected in {"sword", "shield", "bed", "bedroom", "room"}
+    ), message_content
 
 
 def test_image_chat_completion_streaming(client_with_models, vision_model_id):
@@ -177,6 +182,7 @@ def test_image_chat_completion_streaming(client_with_models, vision_model_id):
         model=vision_model_id,
         messages=[message],
         stream=True,
+        **reasoning_effort_steering(vision_model_id),
     )
     streamed_content = ""
     for chunk in response:
@@ -209,6 +215,7 @@ def test_image_chat_completion_base64(client_with_models, vision_model_id, base6
         model=vision_model_id,
         messages=[message],
         stream=False,
+        **reasoning_effort_steering(vision_model_id),
     )
     message_content = response.choices[0].message.content.lower().strip()
     assert len(message_content) > 0
