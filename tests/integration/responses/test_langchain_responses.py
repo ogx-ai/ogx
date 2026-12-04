@@ -51,7 +51,7 @@ def test_langchain_basic(responses_client, langchain_chat):
     assert content == retrieved_response.output_text
 
 
-def test_langchain_chain(responses_client, langchain_chat, text_model_id):
+def test_langchain_chain(responses_client, langchain_chat, request):
     """Test langchain chaining with Responses"""
 
     chat = langchain_chat()
@@ -85,7 +85,10 @@ def test_langchain_chain(responses_client, langchain_chat, text_model_id):
 
     # Extract content and validate
     content = extract_text_content(response.content)
-    if not is_weak_model(text_model_id):
+    # text_model_id is fetched via request (not the signature): putting it in the
+    # signature changes the pytest parametrize ids, which would invalidate the
+    # existing recordings for this test.
+    if not is_weak_model(request.getfixturevalue("text_model_id")):
         assert all(country in content.lower() for country in ["russia", "canada"])
         # Response varies depending on model
         assert any(country in content.lower() for country in ["china", "united states"])
