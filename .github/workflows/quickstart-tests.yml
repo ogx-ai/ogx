@@ -42,8 +42,9 @@ permissions:
 jobs:
   quickstart:
     # Only the Ollama backend runs here: it needs no API keys, so it also runs on pull
-    # requests from forks.
-    name: Quickstart (ollama, ${{ matrix.server }}, ${{ github.event_name == 'schedule' && 'pypi' || inputs.source || 'wheels' }})
+    # requests from forks. Each coding agent gets its own job because one agent session
+    # takes minutes on a CPU runner; agent "none" runs every use case without an agent.
+    name: Quickstart (ollama, ${{ matrix.server }}, ${{ matrix.agent == 'none' && 'no agent' || matrix.agent }}, ${{ github.event_name == 'schedule' && 'pypi' || inputs.source || 'wheels' }})
     if: github.event_name != 'schedule' || github.repository == 'ogx-ai/ogx'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -51,6 +52,11 @@ jobs:
       fail-fast: false
       matrix:
         server: [secure, insecure, docker]
+        agent: [none, claude, codex, opencode]
+        exclude:
+          # steps.json marks Secure + Codex unsupported: Codex refuses the self-signed certificate.
+          - server: secure
+            agent: codex
     env:
       OGX_SOURCE: ${{ github.event_name == 'schedule' && 'pypi' || inputs.source || 'wheels' }}
       QUICKSTART_OLLAMA_CMD: docker exec ollama ollama
@@ -65,6 +71,7 @@ jobs:
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
 
       - name: Setup Node.js
+        if: matrix.agent == 'codex' || matrix.agent == 'opencode'
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 22
@@ -81,6 +88,8 @@ jobs:
         run: |
           # The Quickstart runs ogxai/distribution-starter. Tag this checkout's build with
           # that name so pull requests test their own code; nightly runs the published image.
+          # Every Docker job builds its own copy in parallel: passing one image between jobs
+          # would put the build and a multi-gigabyte upload in front of all of them.
           docker buildx build --platform linux/amd64 --load -f containers/Containerfile \
             --build-arg INSTALL_MODE=editable --build-arg DISTRO_NAME=starter \
             --tag ogxai/distribution-starter:latest .
@@ -90,17 +99,30 @@ jobs:
         with:
           setup: quickstart
 
-      - name: Install the coding agents
+      - name: Install the coding agent
+        if: matrix.agent != 'none'
+        env:
+          AGENT: ${{ matrix.agent }}
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash -s -- latest
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          npm install -g @openai/codex @opencode/cli
+          case "$AGENT" in
+            claude)
+              curl -fsSL https://claude.ai/install.sh | bash -s -- latest
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+              ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) npm install -g @opencode/cli ;;
+          esac
 
       - name: Run the quickstart
         env:
           SERVER: ${{ matrix.server }}
+          AGENT: ${{ matrix.agent }}
+          # The test only checks that the agent replies. Without a cap, the 3B model sometimes
+          # writes a long answer to the one-word prompt, which takes minutes on a CPU runner.
+          # opencode and Codex take their limits from the config `ogx connect` generates.
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: 256
         run: |
-          args=(--backend ollama --server "$SERVER")
+          args=(--backend ollama --server "$SERVER" --agent "$AGENT")
           if [ "$OGX_SOURCE" = "wheels" ]; then
             args+=(--wheels dist)
           fi
