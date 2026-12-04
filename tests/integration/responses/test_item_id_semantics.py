@@ -4,7 +4,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-"""Item-id semantics for the Conversations API and the Responses API.
+"""Item-id semantics for the Responses API (item-id reference behavior).
 
 These tests pin the reference behavior measured against live OpenAI
 (api.openai.com, 2026-11-23). The reference rule is uniform: **client-supplied
@@ -13,14 +13,7 @@ by server-minted ones, ids of ill-formed shape are rejected, and re-sending an
 id that already exists (in the `previous_response_id` chain or in the target
 conversation) is a 400.
 
-Conversations API (POST /conversations/items):
-  C1   no id                    -> server mints msg_ + 48 hex chars
-  C2   unknown msg_ id          -> silently replaced by a server id
-  C2b  non-msg-shaped id        -> 400 "Expected an ID that begins with 'msg'"
-  C3   id from another conv     -> item copied with its ORIGINAL content
-  C4   id already in same conv  -> 400 "Item already in conversation"
-
-Responses API:
+Responses API (POST /responses):
   R0a  string input, no ids           -> stored user item carries a minted msg_ id
   R0b  list input, no ids             -> each stored user item carries a minted msg_ id
   R1   unknown client id in input      -> replaced (visible via input_items)
@@ -28,17 +21,19 @@ Responses API:
   R3   conversation= + unknown client id -> replaced; the mirror uses the new id
   R4   conversation= + re-send live conv item id  -> 400 "Duplicate item found"
 
-Targets (see conftest.py):
+The conversations-API half of the suite lives in
+tests/integration/conversations/test_item_id_semantics.py.
+
+Targets (see fixtures/item_id_semantics.py):
   - local OGX server (default):
-        pytest tests/integration/item_id_semantics --setup gpt
+        pytest tests/integration/responses/test_item_id_semantics.py --setup gpt
   - live OpenAI (reference target; no recordings needed):
-        pytest tests/integration/item_id_semantics --live-openai --setup gpt
-        OGX_LIVE_OPENAI=1 pytest tests/integration/item_id_semantics --text-model openai/gpt-5-nano
+        pytest tests/integration/responses/test_item_id_semantics.py --live-openai --setup gpt
+        OGX_LIVE_OPENAI=1 pytest tests/integration/responses/test_item_id_semantics.py --text-model openai/gpt-5-nano
 
 Known OGX divergences, pinned by these tests and marked
 `@pytest.mark.divergence` (converted to a non-strict xfail on the local
-target only — see conftest.py):
-  D1 = C2b  — no msg_ prefix validation, arbitrary ids accepted and re-minted
+target only — see fixtures/item_id_semantics.py):
   D2 = R1/R3 — client ids kept verbatim instead of replaced
   D3 = R2    — silent duplication in the stored input chain instead of 400
   D5 = R4    — silent skip in the conversation mirror instead of 400
@@ -53,9 +48,8 @@ with no test edits. On live OpenAI no xfail is applied — they must pass.
 import pytest
 from openai import BadRequestError, OpenAI
 
-from tests.integration.item_id_semantics.conftest import is_live_openai
+from tests.integration.fixtures.item_id_semantics import is_live_openai
 
-HEX48_A = "ab" * 24
 HEX48_B = "cd" * 24
 HEX48_C = "ef" * 24
 MINTED_ID_LEN = 4 + 48  # "msg_" + 48 hex chars
@@ -87,84 +81,6 @@ def _live_model(request, text_model_id: str) -> str:
     if is_live_openai(request.config) and text_model_id.startswith("openai/"):
         return text_model_id.split("/", 1)[1]
     return text_model_id
-
-
-def _text_item(text: str) -> dict:
-    return {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}
-
-
-# --- Conversations API --------------------------------------------------------
-
-
-def test_conversation_no_id_server_mints(id_sem_client: OpenAI, conversation_registry: list[str]):
-    conv = id_sem_client.conversations.create()
-    conversation_registry.append(conv.id)
-    items = id_sem_client.conversations.items.create(conv.id, items=[_text_item("hello")])
-    assert len(items.data) == 1
-    item = items.data[0]
-    assert item.id
-    assert item.id.startswith("msg_")
-    assert len(item.id) == MINTED_ID_LEN
-    assert item_text(item) == "hello"
-
-
-def test_conversation_unknown_id_replaced(id_sem_client: OpenAI, conversation_registry: list[str]):
-    sent = f"msg_{HEX48_A}"
-    conv = id_sem_client.conversations.create()
-    conversation_registry.append(conv.id)
-    items = id_sem_client.conversations.items.create(
-        conv.id, items=[{**_text_item("sent with unknown id"), "id": sent}]
-    )
-    assert len(items.data) == 1
-    item = items.data[0]
-    assert item.id != sent
-    assert item.id.startswith("msg_")
-    assert len(item.id) == MINTED_ID_LEN
-    assert item_text(item) == "sent with unknown id"
-
-
-@pytest.mark.divergence("D1", "OGX accepts arbitrary client ids and re-mints them instead of 400ing on shape")
-def test_conversation_non_msg_id_rejected(id_sem_client: OpenAI, conversation_registry: list[str]):
-    conv = id_sem_client.conversations.create()
-    conversation_registry.append(conv.id)
-    with pytest.raises(BadRequestError) as exc:
-        id_sem_client.conversations.items.create(
-            conv.id, items=[{**_text_item("sent with arbitrary id"), "id": "my-arbitrary-id-123"}]
-        )
-    assert "begins with 'msg'" in exc.value.message
-
-
-def test_conversation_id_copied_from_other_conversation(id_sem_client: OpenAI, conversation_registry: list[str]):
-    src = id_sem_client.conversations.create()
-    conversation_registry.append(src.id)
-    created = id_sem_client.conversations.items.create(src.id, items=[_text_item("hello")])
-    src_id = created.data[0].id
-
-    dst = id_sem_client.conversations.create()
-    conversation_registry.append(dst.id)
-    items = id_sem_client.conversations.items.create(dst.id, items=[{**_text_item("content sent for B"), "id": src_id}])
-    assert len(items.data) == 1
-    item = items.data[0]
-    assert item.id == src_id
-    # the source item's original content wins over the re-sent content
-    assert item_text(item) == "hello"
-
-
-def test_conversation_duplicate_id_same_conversation_rejected(id_sem_client: OpenAI, conversation_registry: list[str]):
-    conv = id_sem_client.conversations.create()
-    conversation_registry.append(conv.id)
-    created = id_sem_client.conversations.items.create(conv.id, items=[_text_item("hello")])
-    item_id = created.data[0].id
-
-    with pytest.raises(BadRequestError) as exc:
-        id_sem_client.conversations.items.create(
-            conv.id, items=[{**_text_item("attempted replacement"), "id": item_id}]
-        )
-    assert "Item already in conversation" in exc.value.message
-    # the stored item is unchanged
-    stored = [it for it in id_sem_client.conversations.items.list(conv.id).data if it.id == item_id]
-    assert len(stored) == 1
-    assert item_text(stored[0]) == "hello"
 
 
 # --- Responses API --------------------------------------------------------------
