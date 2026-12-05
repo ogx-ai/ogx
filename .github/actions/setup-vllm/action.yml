@@ -10,7 +10,7 @@ inputs:
     required: false
     default: '${{ runner.temp }}/vllm'
   suite:
-    description: 'Test suite to serve: systemone runs the Tev1 decision model instead of Qwen3-0.6B'
+    description: 'Test suite to serve: systemone runs the Tev1 decision model instead of Qwen3.5-0.8B'
     required: false
     default: ''
 runs:
@@ -105,24 +105,30 @@ runs:
           get_file preprocessor_config.json 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516
           get_file video_preprocessor_config.json 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13
         else
-          # 2. Qwen/Qwen3-0.6B, pinned to an immutable HuggingFace commit. Download if
+          # 2. Qwen/Qwen3.5-0.8B, pinned to an immutable HuggingFace commit. Download if
           #    missing, but always re-verify the on-disk file (catches a corrupt cached copy).
-          REV=c1899de289a04d12100db370d81485cdf75e47ca
-          MODEL_DIR="$WORKDIR/models/Qwen3-0.6B"
+          #    Qwen3.5 is a vision-language checkpoint (Qwen3_5ForConditionalGeneration);
+          #    vLLM builds its processor from the preprocessor configs at engine init and
+          #    crashes without them (same as the Tev1 lane above).
+          REV=2fc06364715b967f1860aea9cf38778875588b17
+          MODEL_DIR="$WORKDIR/models/Qwen3.5-0.8B"
           mkdir -p "$MODEL_DIR"
           get_file() {
             dest="$MODEL_DIR/$1"
             [ -f "$dest" ] || curl -fsSL --retry 3 --max-time 900 -o "$dest" \
-              "https://huggingface.co/Qwen/Qwen3-0.6B/resolve/$REV/$1"
+              "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/$REV/$1"
             verify "$dest" "$2"
           }
-          get_file config.json 660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd
-          get_file generation_config.json 2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2
-          get_file merges.txt 8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5
-          get_file model.safetensors f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b
-          get_file tokenizer.json aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4
-          get_file tokenizer_config.json d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101
-          get_file vocab.json ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910
+          get_file config.json b90b86f35c8e6925ef74ee04d0e758f0a845c83a42089ad82bbaa948de9b4204
+          get_file chat_template.jinja 273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80
+          get_file merges.txt a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d
+          get_file model.safetensors.index.json d8a08838a613b025eb7952ed9db11696213e57e76a375661ef5c12f9dd5dcf4e
+          get_file preprocessor_config.json 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516
+          get_file video_preprocessor_config.json 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13
+          get_file tokenizer_config.json 49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c
+          get_file vocab.json ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003
+          get_file tokenizer.json 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42
+          get_file model.safetensors-00001-of-00001.safetensors 04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696
         fi
 
     - name: Start vLLM decision server
@@ -226,12 +232,12 @@ runs:
         # oneDNN's failed primitive creation pushes vLLM onto the slow compiled
         # fallback, so it is not avoided on the chips where it happens). The systemone
         # lane already runs eager for the same reason (see above); the perf cost is
-        # irrelevant for a 0.6B test server.
+        # irrelevant for a sub-1B test server.
         #
-        HF_HUB_OFFLINE=1 setsid nohup "$WORKDIR/venv/bin/vllm" serve "$WORKDIR/models/Qwen3-0.6B" \
+        HF_HUB_OFFLINE=1 setsid nohup "$WORKDIR/venv/bin/vllm" serve "$WORKDIR/models/Qwen3.5-0.8B" \
           --host 127.0.0.1 \
           --port "$PORT" \
-          --served-model-name Qwen/Qwen3-0.6B \
+          --served-model-name Qwen/Qwen3.5-0.8B \
           --enable-auto-tool-choice \
           --tool-call-parser hermes \
           --reasoning-parser deepseek_r1 \
@@ -271,5 +277,5 @@ runs:
           exit 1
         fi
 
-        curl -fsS "http://localhost:$PORT/v1/models" | grep -q "Qwen/Qwen3-0.6B"
+        curl -fsS "http://localhost:$PORT/v1/models" | grep -q "Qwen/Qwen3.5-0.8B"
         echo "vLLM ready on :$PORT"
