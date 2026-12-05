@@ -246,6 +246,19 @@ runs:
         # VLLM_CPU_OMP_THREADS_BIND: auto-setup gives the single worker one
         # core, which stretches the oneDNN JIT compile and kernel warmup past
         # the startup budget. Bind all 4 runner cores (same as systemone).
+        #
+        # OMP_NUM_THREADS: vLLM's EngineCore otherwise "Reducing[s] Torch
+        # threads from N to 1 for serving", so decode would run on a single
+        # core at ~6 tok/s; the thinking model's multi-thousand-token
+        # reasoning blocks would then outlast the 900s client timeout.
+        # Setting OMP_NUM_THREADS externally overrides the reduction and
+        # keeps all 4 bound cores in the decode loop (~20+ tok/s).
+        #
+        # --max-model-len 16384: the model thinks before answering and the
+        # longest recorded reasoning blocks run past 5k tokens, so the 8192
+        # budget (prompt + thinking + answer) truncates the slow ones. 16k
+        # is the same context the llama-cpp and ollama lanes run.
+        OMP_NUM_THREADS=4 \
         VLLM_CPU_OMP_THREADS_BIND='0-3' \
         HF_HUB_OFFLINE=1 setsid nohup "$WORKDIR/venv/bin/vllm" serve "$WORKDIR/models/Qwen3.5-0.8B" \
           --host 127.0.0.1 \
@@ -254,7 +267,7 @@ runs:
           --enable-auto-tool-choice \
           --tool-call-parser hermes \
           --reasoning-parser deepseek_r1 \
-          --max-model-len 8192 \
+          --max-model-len 16384 \
           --mm-processor-kwargs '{"max_pixels": 200704}' \
           --gpu-memory-utilization 0.5 \
           --enforce-eager \

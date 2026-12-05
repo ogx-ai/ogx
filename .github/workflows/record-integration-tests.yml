@@ -258,7 +258,12 @@ jobs:
           - setup: llama-cpp-server
             suite: inference
             ogx_client_timeout: 900
-            timeout_minutes: 90
+            # The thinking profile makes every generation several minutes
+            # long (reasoning alone runs thousands of tokens on the CPU
+            # runner), so a full re-record of the inference suite outlasts
+            # the 60/90-minute job budget. This only stretches the record
+            # lane; replay runs never start this server.
+            timeout_minutes: 240
           - setup: llama-cpp-server-systemone
             suite: systemone
           - setup: vllm
