@@ -251,18 +251,30 @@ jobs:
             suite: messages
           - setup: ollama-systemone
             suite: systemone
+          # The local-engine lanes serve Qwen3.5-0.8B, a thinking model: its
+          # default reasoning can run long on the CPU runners, so each lane
+          # raises the per-request client timeout the same way the ollama base
+          # entry does (reasoning plus answer must fit under the budget).
           - setup: llama-cpp-server
             suite: inference
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: llama-cpp-server-systemone
             suite: systemone
           - setup: vllm
             suite: inference
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: vllm
             suite: reasoning
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: vllm-systemone
             suite: systemone
           - setup: sglang
             suite: inference
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: sglang-systemone
             suite: systemone
           - setup: text-embeddings-inference

@@ -76,13 +76,19 @@ runs:
           get_model gpustack/bge-reranker-v2-m3-GGUF bge-reranker-v2-m3-Q8_0.gguf "$RERANKER_SHA"
 
           # 3. Router preset. Section names are the model IDs (routed by exact match);
-          #    keys are CLI arg names with the leading dashes stripped. ctx-size is pinned
-          #    to 4096: the default (0 = load from the model file) expands n_ctx_seq to
-          #    ~160k and stalls the server on a ~9GB KV-cache allocation.
+          #    keys are CLI arg names with the leading dashes stripped. ctx-size is
+          #    pinned: the default (0 = load from the model file) expands n_ctx_seq to
+          #    ~160k and stalls the server on a ~9GB KV-cache allocation. The chat
+          #    model thinks by default (llama.cpp ignores non-"none" reasoning_effort,
+          #    so the tests' steering is a no-op here): with the old 4096 context the
+          #    reasoning alone exhausted the budget and the answer came back empty, so
+          #    it gets the same profile the ollama base lane runs (16k context, 8k
+          #    output cap, 900s client timeout in the record matrix).
         cat > "$WORKDIR/preset.ini" <<EOF
         [qwen3.5-0.8b]
         model = $WORKDIR/models/Qwen3.5-0.8B-Q8_0.gguf
-        ctx-size = 4096
+        ctx-size = 16384
+        predict = 8192
 
         [nomic-embed-text-v1.5]
         model = $WORKDIR/models/nomic-embed-text-v1.5.Q8_0.gguf
