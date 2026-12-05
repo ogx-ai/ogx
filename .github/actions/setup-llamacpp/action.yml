@@ -68,10 +68,10 @@ runs:
           get_model ggml-org/Laya-GGUF Laya-Q8_0.gguf "$LAYA_SHA"
           printf '[laya]\nmodel = %s\nctx-size = 4096\n' "$WORKDIR/models/Laya-Q8_0.gguf" > "$WORKDIR/preset.ini"
         else
-          QWEN_SHA=361cc68159042c36ebff7715dc5a2e4612153e88f3e9c9c234820849d6dc9e1d
+          QWEN_SHA=49738991d8d1441056f9048043a518bf61ff8c83bb51eed9b621358f7797da30
           NOMIC_SHA=3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7
           RERANKER_SHA=a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3
-          get_model ggml-org/Qwen3-0.6B-GGUF Qwen3-0.6B-Q8_0.gguf "$QWEN_SHA"
+          get_model ggml-org/Qwen3.5-0.8B-GGUF Qwen3.5-0.8B-Q8_0.gguf "$QWEN_SHA"
           get_model nomic-ai/nomic-embed-text-v1.5-GGUF nomic-embed-text-v1.5.Q8_0.gguf "$NOMIC_SHA"
           get_model gpustack/bge-reranker-v2-m3-GGUF bge-reranker-v2-m3-Q8_0.gguf "$RERANKER_SHA"
 
@@ -80,8 +80,8 @@ runs:
           #    to 4096: the default (0 = load from the model file) expands n_ctx_seq to
           #    ~160k and stalls the server on a ~9GB KV-cache allocation.
         cat > "$WORKDIR/preset.ini" <<EOF
-        [qwen3-0.6b]
-        model = $WORKDIR/models/Qwen3-0.6B-Q8_0.gguf
+        [qwen3.5-0.8b]
+        model = $WORKDIR/models/Qwen3.5-0.8B-Q8_0.gguf
         ctx-size = 4096
 
         [nomic-embed-text-v1.5]
@@ -143,7 +143,7 @@ runs:
 
         # Wait for the router to accept connections, then confirm all three models load.
         timeout 120 bash -c "until curl -fsS http://localhost:$PORT/health >/dev/null; do sleep 2; done"
-        curl -fsS "http://localhost:$PORT/v1/models" | grep -q "qwen3-0.6b"
+        curl -fsS "http://localhost:$PORT/v1/models" | grep -q "qwen3.5-0.8b"
         curl -fsS "http://localhost:$PORT/v1/models" | grep -q "nomic-embed-text-v1.5"
         curl -fsS "http://localhost:$PORT/v1/models" | grep -q "bge-reranker-v2-m3"
         echo "router ready on :$PORT"

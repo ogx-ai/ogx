@@ -57,12 +57,12 @@ def messages_client(messages_base_url):
 #   - Meta Muse: cannot be disabled (reasoning_effort 'none' is unsupported);
 #     enable it with an explicit budget and raise max_tokens so text follows
 #     the thinking blocks (verified against api.meta.ai).
-#   - vllm (Qwen3-0.6B): thinks by default in a typical deployment; keep the
+#   - vllm (Qwen3.5-0.8B): thinks by default in a typical deployment; keep
+#     the deployment standard and just raise max_tokens so text follows the
+#     thinking blocks.
+#   - ollama (qwen3.5:0.8b): same model as the vllm lane; keep the
 #     deployment standard and just raise max_tokens so text follows the
 #     thinking blocks.
-#   - ollama (qwen3.5:0.8b): hybrid-thinking model that thinks by default,
-#     like vllm's Qwen3-0.6B; keep the deployment standard and just raise
-#     max_tokens so text follows the thinking blocks.
 #   - gpt (gpt-5-nano): OpenAI reasoning models charge reasoning tokens
 #     against max_tokens (translated to max_completion_tokens), so a small
 #     explicit budget is exhausted before any text is emitted; raise
