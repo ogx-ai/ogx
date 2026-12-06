@@ -239,6 +239,27 @@ def test_openai_completion_non_streaming_suffix(ogx_client, client_with_models, 
     assert_text_contains(choice.text, "france")
 
 
+def skip_if_ollama_reasoning_model_streams_completions(client_with_models, model_id):
+    """Skip streaming /v1/completions tests for Ollama models that reason by default.
+
+    /v1/completions has no reasoning control (Ollama ignores reasoning_effort,
+    think, reasoning.effort and a /no_think prompt prefix there), and the
+    reasoning tokens stream back as chunks with empty text. How long the model
+    reasons varies from run to run: with qwen3.5:0.8b it often spends the whole
+    8192-token budget reasoning and the stream ends with finish_reason=length
+    and no answer text, and at ~12 tok/s on the CPU record runners that also
+    runs past the client timeout. The result depends on how long the model
+    happens to reason, not on OGX, so these tests cannot be recorded reliably
+    for these models. Chat completion streaming, which does accept a reasoning
+    effort, still covers streaming against Ollama.
+    """
+    if is_ollama_reasoning_model(client_with_models, model_id):
+        pytest.skip(
+            f"Model {model_id} reasons by default on Ollama and /v1/completions cannot bound the reasoning, "
+            "so the streamed answer is often empty."
+        )
+
+
 @pytest.mark.parametrize(
     "test_case",
     [
@@ -247,6 +268,7 @@ def test_openai_completion_non_streaming_suffix(ogx_client, client_with_models, 
 )
 def test_openai_completion_streaming(ogx_client, client_with_models, text_model_id, test_case):
     skip_if_model_doesnt_support_openai_completion(client_with_models, text_model_id)
+    skip_if_ollama_reasoning_model_streams_completions(client_with_models, text_model_id)
     tc = TestCase(test_case)
 
     # ollama needs more verbose prompting for some reason here...
@@ -256,7 +278,7 @@ def test_openai_completion_streaming(ogx_client, client_with_models, text_model_
         model=text_model_id,
         prompt=prompt,
         stream=True,
-        max_tokens=ollama_reasoning_completion_max_tokens(client_with_models, text_model_id, 50),
+        max_tokens=50,
     )
     # Without include_usage every chunk must carry a choice.
     streamed_content = []
@@ -289,6 +311,7 @@ def test_openai_completion_streaming_with_usage(ogx_client, client_with_models, 
     """
     skip_if_model_doesnt_support_openai_completion(client_with_models, text_model_id)
     skip_if_doesnt_support_completions_stream_usage(client_with_models, text_model_id)
+    skip_if_ollama_reasoning_model_streams_completions(client_with_models, text_model_id)
     tc = TestCase(test_case)
 
     # ollama needs more verbose prompting for some reason here...
@@ -298,7 +321,7 @@ def test_openai_completion_streaming_with_usage(ogx_client, client_with_models, 
         model=text_model_id,
         prompt=prompt,
         stream=True,
-        max_tokens=ollama_reasoning_completion_max_tokens(client_with_models, text_model_id, 50),
+        max_tokens=50,
         stream_options={"include_usage": True},
     )
     streamed_content = []
