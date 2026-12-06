@@ -251,18 +251,39 @@ jobs:
             suite: messages
           - setup: ollama-systemone
             suite: systemone
+          # The local-engine lanes serve Qwen3.5-0.8B, a thinking model: its
+          # default reasoning can run long on the CPU runners, so each lane
+          # raises the per-request client timeout the same way the ollama base
+          # entry does (reasoning plus answer must fit under the budget).
           - setup: llama-cpp-server
             suite: inference
+            ogx_client_timeout: 900
+            # The thinking profile makes every generation several minutes
+            # long (reasoning alone runs thousands of tokens on the CPU
+            # runner), so a full re-record of the inference suite outlasts
+            # the 60/90-minute job budget. This only stretches the record
+            # lane; replay runs never start this server.
+            timeout_minutes: 240
           - setup: llama-cpp-server-systemone
             suite: systemone
           - setup: vllm
             suite: inference
+            # 1800 (not 900): the structured-output prompt makes this model
+            # think 10-15k tokens before answering; at ~15 tok/s on the CPU
+            # runners that races the 900s client timeout (one request's
+            # worst case is the full 16k context).
+            ogx_client_timeout: 1800
+            timeout_minutes: 90
           - setup: vllm
             suite: reasoning
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: vllm-systemone
             suite: systemone
           - setup: sglang
             suite: inference
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: sglang-systemone
             suite: systemone
           - setup: text-embeddings-inference
@@ -380,7 +401,7 @@ jobs:
         if: steps.should_run.outputs.run == 'true'
         uses: ogx-ai/ogx/.github/actions/setup-test-environment@ea50dbac9bc9810d493fa28a9c3d59ae22404b77
         env:
-          SGLANG_MODEL: ${{ matrix.provider.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3-0.6B' }}
+          SGLANG_MODEL: ${{ matrix.provider.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
         with:
           python-version: "3.13"
           client-version: "latest"

@@ -10,8 +10,6 @@ These tests verify the full request/response cycle through the server,
 including translation between Anthropic and OpenAI formats.
 """
 
-import os
-
 import pytest
 
 from .conftest import (
@@ -92,12 +90,9 @@ def test_messages_non_streaming_multi_turn(messages_client, text_model_id):
 
     # The name may surface in the answer or in the thinking: a thinking model
     # truncated at max_tokens still proves the earlier turns reached it.
+    # Qwen3.5-0.8B (vllm) recalls it just like the same model on ollama.
     evidence = _all_block_text(data["content"]).lower()
-    # Qwen3-0.6B (vllm) loses track of the earlier turn while thinking and
-    # answers with a generic greeting, so only the stronger setups are
-    # required to recall the name.
-    if os.environ.get("OGX_TEST_SETUP") != "vllm":
-        assert "alice" in evidence
+    assert "alice" in evidence
 
 
 def test_messages_streaming_basic(messages_client, text_model_id):
