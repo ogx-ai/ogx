@@ -268,7 +268,11 @@ jobs:
             suite: systemone
           - setup: vllm
             suite: inference
-            ogx_client_timeout: 900
+            # 1800 (not 900): the structured-output prompt makes this model
+            # think 10-15k tokens before answering; at ~15 tok/s on the CPU
+            # runners that races the 900s client timeout (one request's
+            # worst case is the full 16k context).
+            ogx_client_timeout: 1800
             timeout_minutes: 90
           - setup: vllm
             suite: reasoning
