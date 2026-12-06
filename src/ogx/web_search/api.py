@@ -6,6 +6,7 @@
 
 from typing import Any, Protocol
 
+from ogx_api.datatypes import ProviderSpec
 from ogx_api.tools.models import ToolDef
 
 from .models import WebSearchResult
@@ -23,6 +24,10 @@ class WebSearch(Protocol):
     protocol (the Inference precedent): concrete providers ignore
     `provider_id`; the router uses it to dispatch.
     """
+
+    # Set by the provider resolver when the impl is instantiated by the distribution system
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     async def initialize(self) -> None: ...
 

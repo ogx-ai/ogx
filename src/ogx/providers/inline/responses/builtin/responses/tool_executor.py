@@ -578,7 +578,7 @@ class ToolExecutor:
                 msg_content = _wrap_untrusted_tool_output(msg_content)
             # OpenAIToolMessageParam accepts str | list[TextParam] but we may have images
             # This is runtime-safe as the API accepts it, but mypy complains
-            input_message = OpenAIToolMessageParam(content=msg_content, tool_call_id=tool_call_id)  # type: ignore[arg-type]
+            input_message = OpenAIToolMessageParam(content=msg_content, tool_call_id=tool_call_id)
         else:
             text = str(error_exc) if error_exc else "Tool execution failed"
             input_message = OpenAIToolMessageParam(content=text, tool_call_id=tool_call_id)

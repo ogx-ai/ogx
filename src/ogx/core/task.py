@@ -28,7 +28,7 @@ class RequestContext:
     """
 
     otel_ctx: otel_context.Context
-    provider_data: Any
+    provider_data: dict[str, Any] | None
 
 
 def capture_request_context() -> RequestContext:
@@ -55,7 +55,7 @@ def activate_request_context(ctx: RequestContext):
         otel_context.detach(otel_token)
 
 
-def create_detached_background_task(coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+def create_detached_background_task[T](coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     """Create an asyncio task that does not inherit request-scoped context.
 
     asyncio.create_task copies all contextvars at creation time, which causes

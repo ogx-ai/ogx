@@ -71,6 +71,7 @@ from ogx_api import (
     HealthStatus,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -368,6 +369,10 @@ class FaissIndex(EmbeddingIndex):
 
 class FaissVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """VectorIO adapter that uses FAISS for similarity search and vector storage."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     # FaissIndex.query_hybrid raises NotImplementedError: FAISS has no keyword search to fuse with.
     supports_weighted_hybrid_search = False

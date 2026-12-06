@@ -22,7 +22,7 @@ from typing import Any, cast
 
 from fastapi import APIRouter
 from fastapi.routing import APIRoute, iter_route_contexts
-from starlette.routing import compile_path
+from starlette.routing import BaseRoute, compile_path
 
 from ogx.log import get_logger
 from ogx_api.datatypes import Api, ExternalApiSpec
@@ -104,7 +104,7 @@ def _with_path(route: APIRoute, path: str) -> APIRoute:
     return served
 
 
-def collect_api_routes(routes: list[Any]) -> list[APIRoute]:
+def collect_api_routes(routes: list[BaseRoute]) -> list[APIRoute]:
     """Collect all APIRoute objects, recursing into included routers.
 
     Defers to `fastapi.routing.iter_route_contexts`, which resolves included routers and

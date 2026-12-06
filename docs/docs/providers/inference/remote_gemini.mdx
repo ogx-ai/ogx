@@ -40,6 +40,7 @@ Google Gemini inference provider for accessing Gemini models and Google's AI ser
 | `network.limits.keepalive_expiry` | `float \| None` | No | 5.0 | Time in seconds to keep idle keep-alive connections open before closing them. None means no expiry. Values must be >= 0 if set. |
 | `access_token` | `SecretStr \| None` | No |  | OAuth2 access token for Gemini, used for Bearer authentication. Mutually exclusive with api_key—set one or the other, not both. Requires project to be set. |
 | `project` | `str \| None` | No |  | Google Cloud project ID for quota attribution when using OAuth/ADC credentials. |
+| `base_url` | `HttpUrl \| None` | No | https://generativelanguage.googleapis.com/v1beta/openai/ | Base URL for the Google Gemini OpenAI-compatible API. |
 
 ## Sample Configuration
 
@@ -47,4 +48,5 @@ Google Gemini inference provider for accessing Gemini models and Google's AI ser
 api_key: ${env.GEMINI_API_KEY:=}
 access_token: ${env.GEMINI_ACCESS_TOKEN:=}
 project: ${env.GEMINI_AI_PROJECT:=}
+base_url: ${env.GEMINI_BASE_URL:=https://generativelanguage.googleapis.com/v1beta/openai/}
 ```

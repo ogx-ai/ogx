@@ -18,7 +18,7 @@ from ogx.log import get_logger
 from ogx.providers.remote.inference.oci.auth import OciInstancePrincipalAuth, OciUserPrincipalAuth
 from ogx.providers.remote.inference.oci.config import OCIConfig
 from ogx.providers.utils.inference.openai_mixin import OpenAIMixin
-from ogx_api import Model, ModelType
+from ogx_api import Model, ModelType, ProviderSpec
 
 logger = get_logger(name=__name__, category="inference::oci")
 
@@ -32,6 +32,10 @@ MODEL_CAPABILITIES = ["TEXT_GENERATION", "TEXT_SUMMARIZATION", "TEXT_EMBEDDINGS"
 
 class OCIInferenceAdapter(OpenAIMixin):
     """Inference adapter for Oracle Cloud Infrastructure Generative AI."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     config: OCIConfig
 

@@ -28,14 +28,7 @@ def available_providers() -> list[ProviderSpec]:
         InlineProviderSpec(
             api=Api.responses,
             provider_type="inline::builtin",
-            pip_packages=[
-                "matplotlib",
-                "fonttools>=4.60.2",
-                "pillow",
-                "pandas",
-                "mcp>=2.0",
-            ]
-            + KVSTORE_DEPS,  # TODO make this dynamic based on the kvstore config
+            pip_packages=KVSTORE_DEPS,  # TODO make this dynamic based on the kvstore config
             module="ogx.providers.inline.responses.builtin",
             config_class="ogx.providers.inline.responses.builtin.BuiltinResponsesImplConfig",
             api_dependencies=[

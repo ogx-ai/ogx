@@ -73,3 +73,17 @@ def is_ollama_reasoning_model(client: OgxClient, model_id: str) -> bool:
     """
     provider_type = provider_from_model(client, model_id).provider_type
     return provider_type == "remote::ollama" and supports_reasoning(model_id)
+
+
+def reasoning_effort_steering(model_id: str) -> dict:
+    """Explicit reasoning-effort steering for chat-completion tests on reasoning models.
+
+    Models that reason by default apply their own medium reasoning effort
+    when the caller sends none; on the CPU record runners that rambles past
+    the client timeout even for trivial prompts. These tests assert on answer
+    content, not reasoning, so they set the effort explicitly (tests that
+    exercise reasoning set it themselves).
+    """
+    if supports_reasoning(model_id):
+        return {"reasoning_effort": "low"}
+    return {}

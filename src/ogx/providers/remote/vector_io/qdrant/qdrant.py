@@ -14,6 +14,7 @@ from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.models import PointStruct
 
 from ogx.core.storage.kvstore import kvstore_impl
+from ogx.core.storage.sqlstore import authorized_sqlstore
 from ogx.log import get_logger
 from ogx.providers.inline.vector_io.qdrant import QdrantVectorIOConfig as InlineQdrantVectorIOConfig
 from ogx.providers.utils.inference.prompt_adapter import interleaved_content_as_str
@@ -30,6 +31,7 @@ from ogx_api import (
     Inference,
     InsertChunksRequest,
     OpenAIAttachFileRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -83,7 +85,7 @@ class QdrantIndex(EmbeddingIndex):
             collection_name=self.collection_name,
             field_name="chunk_content.content",
             field_schema=models.TextIndexParams(
-                type="text",
+                type=models.TextIndexType.TEXT,
                 tokenizer=models.TokenizerType.WORD,
                 min_token_len=2,
                 max_token_len=20,
@@ -115,7 +117,7 @@ class QdrantIndex(EmbeddingIndex):
 
     async def delete_chunks(self, chunks_for_deletion: list[ChunkForDeletion]) -> None:
         """Remove a chunk from the Qdrant collection."""
-        chunk_ids = [convert_id(c.chunk_id) for c in chunks_for_deletion]
+        chunk_ids: list[int | str | uuid.UUID] = [convert_id(c.chunk_id) for c in chunks_for_deletion]
         try:
             await self.client.delete(
                 collection_name=self.collection_name, points_selector=models.PointIdsList(points=chunk_ids)
@@ -325,6 +327,10 @@ class QdrantIndex(EmbeddingIndex):
 class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """Vector I/O adapter for remote Qdrant instances."""
 
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
     # QdrantIndex.query_hybrid ignores reranker_type and reranker_params: it runs a vector search
     # restricted to chunks matching a query word, so there are no keyword ranks to weight.
     supports_weighted_hybrid_search = False
@@ -341,11 +347,17 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
             inference_api=inference_api, files_api=files_api, kvstore=None, file_processor_api=file_processor_api
         )
         self.config = config
-        self.client: AsyncQdrantClient = None
-        self.cache = {}
+        self.client: AsyncQdrantClient | None = None
+        self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
         self._qdrant_lock = asyncio.Lock()
         self._policy = policy or []
+
+    def _client(self) -> AsyncQdrantClient:
+        client = self.client
+        if client is None:
+            raise RuntimeError("Qdrant client not initialized. Call initialize() before using vector stores.")
+        return client
 
     async def initialize(self) -> None:
         client_config = self.config.model_dump(exclude_none=True, exclude={"persistence", "metadata_store"})
@@ -353,8 +365,6 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         self.kvstore = await kvstore_impl(self.config.persistence)
 
         if self.config.metadata_store:
-            from ogx.core.storage.sqlstore import authorized_sqlstore
-
             self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
 
         start_key = VECTOR_DBS_PREFIX
@@ -370,7 +380,7 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         await self.initialize_openai_vector_stores()
 
     async def shutdown(self) -> None:
-        await self.client.close()
+        await self._client().close()
         # Clean up mixin resources (file batch tasks)
         await super().shutdown()
 
@@ -380,7 +390,7 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         key = f"{VECTOR_DBS_PREFIX}{vector_store.identifier}"
         await self.kvstore.set(key=key, value=vector_store.model_dump_json())
 
-        qdrant_index = QdrantIndex(self.client, vector_store)
+        qdrant_index = QdrantIndex(self._client(), vector_store)
         await qdrant_index.initialize()
         index = VectorStoreWithIndex(
             vector_store=vector_store,
@@ -413,7 +423,7 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
             raise VectorStoreNotFoundError(vector_store_id)
 
         vector_store = VectorStore.model_validate_json(vector_store_data)
-        qdrant_index = QdrantIndex(client=self.client, vector_store=vector_store)
+        qdrant_index = QdrantIndex(client=self._client(), vector_store=vector_store)
         await qdrant_index.initialize()
         index = VectorStoreWithIndex(
             vector_store=vector_store,
