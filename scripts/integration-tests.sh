@@ -36,7 +36,7 @@ Usage: $0 [OPTIONS]
 Options:
     --stack-config STRING    Stack configuration to use (required)
     --suite STRING           Test suite to run (default: 'base')
-    --setup STRING           Test setup (models, env) to use (e.g., 'ollama', 'ollama-vision', 'gpt', 'vllm')
+    --setup STRING           Test setup (models, env) to use (e.g., 'ollama', 'gpt', 'vllm')
     --text-model STRING      Override text model (e.g. 'ollama/qwen3.5:0.8b', 'openai/gpt-4o')
     --vision-model STRING    Override vision model (e.g. 'ollama/qwen3-vl:2b')
     --rerank-model STRING    Override rerank model (e.g. 'vllm/Qwen/Qwen3-Reranker-0.6B')
@@ -68,9 +68,6 @@ Examples:
 
     # Multiple test directories with vllm
     $0 --stack-config server:ci-tests --subdirs 'inference,agents' --setup vllm
-
-    # Vision tests with ollama
-    $0 --stack-config server:ci-tests --suite vision  # default setup for this suite is ollama-vision
 
     # Record mode for updating test recordings
     $0 --stack-config server:ci-tests --suite base --inference-mode record
@@ -482,9 +479,7 @@ check_provider_dependencies() {
 
     if [[ "$INSTALL_DEPS" == true ]]; then
         echo "Installing missing provider dependencies: ${missing[*]}"
-        # -v + tee: temporary (2026-11 index poisoning) so a poisoned resolve
-        # is captured in the job log. Remove once the index state settles.
-        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log; then
+        if ! ogx stack list-deps "$config_name" | xargs -L1 uv pip install; then
             echo "Failed to install provider dependencies for '$config_name'" >&2
             return 1
         fi

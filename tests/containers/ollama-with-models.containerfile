@@ -8,8 +8,7 @@ FROM --platform=linux/amd64 ollama/ollama:0.40.19
 RUN ollama serve & \
     sleep 5 && \
     ollama pull qwen3.5:0.8b && \
-    ollama pull nomic-embed-text:v1.5 && \
-    ollama pull llama-guard3:1b
+    ollama pull nomic-embed-text:v1.5
 
 # Set the entrypoint to start ollama serve
 ENTRYPOINT ["ollama", "serve"]
