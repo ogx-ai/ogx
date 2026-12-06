@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, cast
 from urllib.parse import urlparse
 
+import anyio
 import httpx2
 from mcp import ClientSession, MCPError
 from mcp import types as mcp_types
@@ -127,6 +128,28 @@ class MCPProtol(Enum):
     SSE = 2
 
 
+# How long MCPSessionManager waits for a session owner it cancelled to finish closing
+_OWNER_CANCEL_GRACE_SECONDS = 5.0
+
+
+async def _cancel_owners(owners: list[asyncio.Task[None]]) -> None:
+    """Cancel session owners and wait up to _OWNER_CANCEL_GRACE_SECONDS for them to finish.
+
+    The wait is shielded from the anyio cancel scope that cancels the waiting task again at
+    every await; another Task.cancel() gets through and ends it. Owners still running after
+    the wait absorbed their cancellation (in the SDK's cleanup, for example), so they are
+    cancelled again and left to finish on their own.
+    """
+    for task in owners:
+        task.cancel()
+    try:
+        with anyio.move_on_after(_OWNER_CANCEL_GRACE_SECONDS, shield=True):
+            await asyncio.wait(owners)
+    finally:
+        for task in owners:
+            task.cancel()
+
+
 class MCPSessionManager:
     """Manages MCP session lifecycle within a request scope.
 
@@ -144,9 +167,14 @@ class MCPSessionManager:
             result2 = await invoke_mcp_tool(..., session_manager=session_manager)
     """
 
-    def __init__(self):
-        # Cache of active sessions: key -> (session, client_context, session_context)
-        self._sessions: dict[str, tuple[ClientSession, Any, Any]] = {}
+    def __init__(self) -> None:
+        # Cache of open sessions: key -> (session, owner task, stop event)
+        self._sessions: dict[str, tuple[ClientSession, asyncio.Task[None], asyncio.Event]] = {}
+        # Every owner task this manager started, including ones whose session is still opening:
+        # task -> (ready event, stop event). Ready is set once the session is open or the owner ended.
+        self._owner_tasks: dict[asyncio.Task[None], tuple[asyncio.Event, asyncio.Event]] = {}
+        # Set once __aexit__ starts; no session is opened after that
+        self._closed = False
         # Locks to prevent concurrent session creation for the same key
         self._locks: dict[str, asyncio.Lock] = {}
         # Global lock for managing the locks dict
@@ -186,23 +214,104 @@ class MCPSessionManager:
         key = self._make_key(endpoint, headers)
 
         # Check if session already exists (fast path)
-        if key in self._sessions:
-            session, _, _ = self._sessions[key]
+        session = self._cached_session(key)
+        if session is not None:
             return session
 
         # Acquire lock for this specific key to prevent concurrent creation
         lock = await self._get_lock(key)
         async with lock:
             # Double-check after acquiring lock
-            if key in self._sessions:
-                session, _, _ = self._sessions[key]
+            session = self._cached_session(key)
+            if session is not None:
                 return session
 
             # Create new session
-            session, client_ctx, session_ctx = await self._create_session(endpoint, headers, endpoint_pins)
-            self._sessions[key] = (session, client_ctx, session_ctx)
+            session, task, stop = await self._start_session_owner(key, endpoint, headers, endpoint_pins)
+            self._sessions[key] = (session, task, stop)
             logger.debug("Created new MCP session", endpoint=endpoint, key=key[:32])
             return session
+
+    def _cached_session(self, key: str) -> ClientSession | None:
+        entry = self._sessions.get(key)
+        if entry is None:
+            return None
+        session, _, stop = entry
+        if stop.is_set():
+            # The owner is closing the session on its own because its transport failed.
+            # Open a new one; __aexit__ reports the owner's error.
+            del self._sessions[key]
+            return None
+        return session
+
+    async def _start_session_owner(
+        self,
+        key: str,
+        endpoint: str,
+        headers: dict[str, str],
+        endpoint_pins: dict[str, list[str]] | None,
+    ) -> tuple[ClientSession, asyncio.Task[None], asyncio.Event]:
+        """Open a session in a task of its own that holds it until it is told to stop.
+
+        The transport client and the ClientSession each enter anyio cancel scopes, and a
+        cancel scope can only be left by the task that entered it, innermost first. If the
+        request task entered them, every session's scopes would pile up in that task, so the
+        sessions would have to be closed in reverse order of creation and could not be closed
+        at all from another task. The owner task enters and leaves its session's scopes itself,
+        so the request task never holds them.
+
+        Returns:
+            Tuple of (session, owner task, stop event). Setting the event makes the owner close
+            the session and finish. The owner sets it too when it closes the session on its own.
+        """
+        if self._closed:
+            raise RuntimeError(f"Failed to create MCP session for {endpoint}: the session manager is closed")
+
+        ready = asyncio.Event()
+        stop = asyncio.Event()
+        opened: list[ClientSession] = []
+        failures: list[Exception] = []
+
+        async def hold_session() -> None:
+            try:
+                session, client_ctx, session_ctx = await self._create_session(endpoint, headers, endpoint_pins)
+            except Exception as e:
+                failures.append(e)
+                return
+            opened.append(session)
+            ready.set()
+            try:
+                await stop.wait()
+            finally:
+                stop.set()
+                try:
+                    await session_ctx.__aexit__(None, None, None)
+                finally:
+                    await client_ctx.__aexit__(None, None, None)
+
+        def on_owner_done(task: asyncio.Task[None]) -> None:
+            # Also wakes the caller when the owner ends without opening the session, including
+            # when it is cancelled before it starts running.
+            ready.set()
+            if not task.cancelled() and task.exception() is not None:
+                logger.warning("Failed to close MCP session", key=key[:32], error=str(task.exception()))
+
+        task = asyncio.create_task(hold_session(), name=f"mcp-session-owner {endpoint}")
+        task.add_done_callback(on_owner_done)
+        self._owner_tasks[task] = (ready, stop)
+        try:
+            await ready.wait()
+        except BaseException:
+            # The caller was cancelled while the session was opening. Stop opening it;
+            # __aexit__ waits for the owner to finish.
+            task.cancel()
+            raise
+        if failures:
+            self._owner_tasks.pop(task, None)
+            raise failures[0]
+        if not opened or self._closed:
+            raise RuntimeError(f"Failed to create MCP session for {endpoint}: the session manager is closed")
+        return opened[0], task, stop
 
     async def _create_session(
         self,
@@ -339,47 +448,43 @@ class MCPSessionManager:
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        """Exit the async context manager and cleanup all sessions.
+        """Exit the async context manager and close all sessions.
 
-        Sessions are closed in the reverse order of their creation. Each session
-        holds anyio cancel scopes (the task groups of the transport client and of
-        the ClientSession), and anyio only allows leaving cancel scopes in the
-        reverse order of entering them. Closing the oldest session first while a
-        newer one is still open fails with "Attempted to exit a cancel scope that
-        isn't the current task's current cancel scope", and leaves the task with
-        cancel scopes it never leaves, which breaks the task later on.
-
-        Note: We catch BaseException (not just Exception) because:
-        1. CancelledError is a BaseException and can occur during cleanup
-        2. anyio cancel scope errors can occur if cleanup runs in a different
-           task context than where the session was created
-        These are expected in streaming response scenarios and are handled gracefully.
+        Each owner task closes its own session, leaving the session's cancel scopes in
+        the task that entered them, so the sessions can be closed in any order. Owners
+        of open sessions are told to stop, which lets the transport end the session
+        cleanly (streamable HTTP sends its DELETE); owners still opening a session are
+        cancelled and get up to _OWNER_CANCEL_GRACE_SECONDS to finish. If this exit is
+        itself cancelled, every owner is cancelled the same way before the cancellation
+        propagates. Owners log their own close failures. No session is opened once the
+        exit has started, so a manager is used only once.
         """
-        errors = []
+        self._closed = True
+        owner_tasks = list(self._owner_tasks.items())
         session_count = len(self._sessions)
-        for key, (session, client_ctx, _) in reversed(list(self._sessions.items())):
-            try:
-                await session.__aexit__(None, None, None)
-            except BaseException as e:
-                # Debug level since these errors are expected in streaming scenarios
-                # where cleanup runs in a different async context than session creation
-                logger.debug("Error closing MCP session", key=key, error=str(e))
-                errors.append(e)
-            try:
-                await client_ctx.__aexit__(None, None, None)
-            except BaseException as e:
-                logger.debug("Error closing MCP client context", key=key, error=str(e))
-                errors.append(e)
-
         self._sessions.clear()
+        self._owner_tasks.clear()
         self._locks.clear()
+
+        stopping = []
+        opening = []
+        for task, (ready, stop) in owner_tasks:
+            if ready.is_set():
+                stop.set()
+                stopping.append(task)
+            else:
+                opening.append(task)
+
+        try:
+            if opening:
+                await _cancel_owners(opening)
+            if stopping:
+                await asyncio.wait(stopping)
+        except asyncio.CancelledError:
+            await _cancel_owners([task for task, _ in owner_tasks])
+            raise
+
         logger.debug("Closed MCP sessions", session_count=session_count)
-
-        if errors:
-            logger.debug(
-                "Encountered errors while closing MCP sessions (expected in streaming)", errors_count=len(errors)
-            )
-
         return False
 
 
