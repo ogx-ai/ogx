@@ -421,7 +421,7 @@ class TestBackgroundResponseParameters:
         impl.responses_store.update_response_object = AsyncMock()
         observed_requests: list[CreateResponseRequest] = []
 
-        async def fake_streaming_response(request, response_id=None):
+        async def fake_streaming_response(request, response_id=None, input_items=None):
             observed_requests.append(request)
             yield OpenAIResponseObjectStreamResponseCompleted(
                 response=OpenAIResponseObject(

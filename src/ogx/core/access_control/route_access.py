@@ -96,8 +96,7 @@ def _evaluate_conditions(rule: RouteAccessRule, user: User | None) -> bool:
         # At this point, if rule.when exists and we got past the check above,
         # user is guaranteed to be non-None
         assert user is not None
-        conditions_list = rule.when if isinstance(rule.when, list) else [rule.when]
-        conditions = parse_conditions(conditions_list)
+        conditions = parse_conditions(rule.when)
         # For 'when', all conditions must match (AND logic)
         # Note: Since we're checking route access, we don't have a resource,
         # so we create a context object to satisfy the interface
@@ -111,8 +110,7 @@ def _evaluate_conditions(rule: RouteAccessRule, user: User | None) -> bool:
         # At this point, if rule.unless exists and we got past the check above,
         # user is guaranteed to be non-None
         assert user is not None
-        conditions_list = rule.unless if isinstance(rule.unless, list) else [rule.unless]
-        conditions = parse_conditions(conditions_list)
+        conditions = parse_conditions(rule.unless)
         # For 'unless', no conditions should match (NOT logic)
         route_context = _RouteContext()
         for condition in conditions:
