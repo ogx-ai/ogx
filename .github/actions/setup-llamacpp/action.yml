@@ -89,6 +89,14 @@ runs:
         model = $WORKDIR/models/Qwen3.5-0.8B-Q8_0.gguf
         ctx-size = 16384
         predict = 8192
+        # The model's default thinking routinely overruns the output budget
+        # (reasoning alone ran past 8k tokens on trivial prompts, truncating
+        # the answer to empty content). Cap thinking at 4096 tokens: the
+        # ollama recordings of the same model show thinking of 35-4.2k
+        # tokens (median ~600), so 4k is generous for normal use and stops
+        # the pathological runs. When the budget is exhausted llama.cpp
+        # injects the end-of-thinking tag and the answer still arrives.
+        reasoning-budget = 4096
 
         [nomic-embed-text-v1.5]
         model = $WORKDIR/models/nomic-embed-text-v1.5.Q8_0.gguf
