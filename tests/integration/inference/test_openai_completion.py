@@ -121,7 +121,13 @@ def skip_if_doesnt_support_n(client_with_models, model_id):
 # API surface, not to verify answer quality. For such a model the `n=2` test still asserts the
 # service returns two results (fewer would be a broken service), but skips the per-choice
 # content check, since a weak model is not expected to produce correct answers.
-_WEAK_MODEL_MARKERS = ("nemotron",)
+_WEAK_MODEL_MARKERS = (
+    "nemotron",
+    # 0.8B class model: occasionally hallucinates trivial facts on the llama-cpp
+    # lane (e.g. "New York City" for the US capital). Matched by full ID so the
+    # ollama recording of the same model keeps its content check.
+    "llama-cpp-server/qwen3.5-0.8b",
+)
 
 
 def is_weak_model(model_id: str) -> bool:
