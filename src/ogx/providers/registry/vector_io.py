@@ -503,7 +503,7 @@ See [PGVector's documentation](https://github.com/pgvector/pgvector) for more de
             api=Api.vector_io,
             adapter_type="weaviate",
             provider_type="remote::weaviate",
-            pip_packages=["weaviate-client>=4.24.1"],
+            pip_packages=["weaviate-client>=4.25.1"],
             module="ogx.providers.remote.vector_io.weaviate",
             config_class="ogx.providers.remote.vector_io.weaviate.WeaviateVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -642,7 +642,7 @@ docker run -d --name ogx-neo4j -p 7474:7474 -p 7687:7687 \\
             api=Api.vector_io,
             adapter_type="milvus",
             provider_type="remote::milvus",
-            pip_packages=["pymilvus>=3.0.1"],
+            pip_packages=["pymilvus>=3.0.4"],
             module="ogx.providers.remote.vector_io.milvus",
             config_class="ogx.providers.remote.vector_io.milvus.MilvusVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -849,7 +849,7 @@ For more details on TLS configuration, refer to the [TLS setup guide](https://mi
             api=Api.vector_io,
             provider_type="inline::milvus",
             pip_packages=[
-                "pymilvus[milvus-lite]>=3.0.1",
+                "pymilvus[milvus-lite]>=3.0.4",
                 # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts
                 "milvus-lite>=2.5.1,<3.0",
             ],
