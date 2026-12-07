@@ -18,7 +18,7 @@ runs:
         CPU_FEATURE=amx_tile
         SERVER_ARGS=()
         if [[ "$MODEL" == "Qwen/Qwen3-0.6B" ]]; then
-          SERVER_ARGS+=(--tool-call-parser qwen25 --reasoning-parser qwen3)
+          SERVER_ARGS+=(--tool-call-parser qwen --reasoning-parser qwen3)
         fi
         # Use the AMX path of the pinned Xeon image. AVX-512-only runners can pass
         # import but SIGILL in Qwen3's Q/K norm; Tev1's CPU gated RMSNorm also
@@ -29,7 +29,7 @@ runs:
         fi
         echo "Starting SGLang server..."
         docker run -d --name sglang --ipc=host -p "$PORT:$PORT" \
-          lmsysorg/sglang:v0.5.23-xeon \
+          lmsysorg/sglang:v1.0.0-xeon \
           sglang serve --model-path "$MODEL" --device cpu \
             --host 0.0.0.0 --port "$PORT" \
             --disable-overlap-schedule --max-total-tokens 8192 "${SERVER_ARGS[@]}"
