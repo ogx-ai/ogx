@@ -87,10 +87,6 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         description="vLLM provider with a text model",
         env={
             "VLLM_URL": "http://localhost:8000/v1",
-            # The CI vLLM server is started with --reasoning-parser, which makes
-            # vLLM stop enforcing structured-output grammars (vllm-project/vllm#57726);
-            # declare it so the adapter rejects json_schema requests with 400.
-            "VLLM_SUPPORTS_STRUCTURED_OUTPUT": "false",
         },
         defaults={
             "text_model": "vllm/Qwen/Qwen3.5-0.8B",
@@ -106,9 +102,6 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         ),
         env={
             "VLLM_URL": "http://localhost:8000/v1",
-            # Same server as the vllm setup, so the same --reasoning-parser
-            # structured-output limitation applies (vllm-project/vllm#57726).
-            "VLLM_SUPPORTS_STRUCTURED_OUTPUT": "false",
         },
         defaults={
             "judge_model": "vllm/togethercomputer/Tev1-0.8B-experimental",

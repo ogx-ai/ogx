@@ -959,20 +959,17 @@ def test_openai_chat_completion_with_tool_choice_none(openai_client, text_model_
 )
 def test_openai_chat_completion_structured_output(openai_client, client_with_models, text_model_id, test_case):
     skip_if_doesnt_support_json_schema(client_with_models, text_model_id)
-    # vllm-project/vllm#57726: vLLM does not enforce a json_schema grammar while
-    # a --reasoning-parser is configured (which the CI vLLM server uses for the
-    # reasoning suite), so the request 500s (or is silently ignored). The vLLM
-    # adapter now rejects such requests with 400 for backends declared without
-    # structured-output support, so this test is an expected failure on vLLM.
-    # To re-enable: confirm the fix is in the pinned vLLM release, drop
-    # supports_structured_output: false from the CI config and the adapter
-    # rejection, and re-record with --inference-mode record.
-    if provider_from_model(client_with_models, text_model_id).provider_type == "remote::vllm":
-        pytest.xfail(
-            "vLLM does not enforce structured outputs (response_format json_schema) while a "
-            "--reasoning-parser is configured (vllm-project/vllm#57726); the adapter rejects the "
-            "request with 400. Re-enable once the pinned vLLM release includes the fix."
-        )
+    provider_type = provider_from_model(client_with_models, text_model_id).provider_type
+    # vLLM: pin thinking off explicitly. The CI vLLM server serves the model
+    # with thinking on by default, and a model that reasons to the token
+    # budget leaves no tokens for the constrained answer (vLLM applies the
+    # grammar only after the model ends its reasoning, vllm-project/vllm#57726).
+    # With thinking off the grammar applies from token 1, so the assertion is
+    # deterministic. Other engines keep the "low" effort steering to bound
+    # default thinking on the CPU record runners.
+    steering = (
+        {"reasoning_effort": "none"} if provider_type == "remote::vllm" else reasoning_effort_steering(text_model_id)
+    )
 
     class AnswerFormat(BaseModel):
         first_name: str
@@ -992,7 +989,7 @@ def test_openai_chat_completion_structured_output(openai_client, client_with_mod
             },
         },
         stream=False,
-        **reasoning_effort_steering(text_model_id),
+        **steering,
     )
     print(response.choices[0].message.content)
     answer = AnswerFormat.model_validate_json(response.choices[0].message.content)
