@@ -30,6 +30,20 @@ def assert_text_contains(text: str, expected: str, msg: str | None = None):
     assert normalized_expected in normalized, msg or f"Expected '{expected}' in text: {text}"
 
 
+# Cheap/weak models (e.g. the local-engine Qwen3-0.6B deployments) are used to
+# exercise a provider's API surface, not to verify answer quality. For such a
+# model tests still assert the shape of the response (the service did the work:
+# calls happened, results came back, the message completed), but skip the
+# exact-content check, since a weak model is not expected to produce correct
+# answers.
+_WEAK_MODEL_MARKERS = ("nemotron", "Qwen3-0.6B")
+
+
+def is_weak_model(model_id: str) -> bool:
+    """Return True for models too small to be trusted with exact answers."""
+    return any(marker in model_id for marker in _WEAK_MODEL_MARKERS)
+
+
 def provider_from_model(client_with_models: OgxClient, model_id: str) -> ProviderInfo:
     """Resolve the provider serving *model_id*.
 

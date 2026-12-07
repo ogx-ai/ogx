@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_results[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_results[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'world' and nothing else."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_e8e93b490aa2480e8b260499eb9f3fef",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user wants me to say \"world\" and nothing else. Let me think. The task is straightforward. I need to respond with exactly \"world\" without any additional text. I should make sure there's no extra words or punctuation. Maybe check if there's any hidden requirements, but the query seems simple. Just confirm the response is \"world\" and nothing else.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\nworld"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 16,
+        "output_tokens": 83
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

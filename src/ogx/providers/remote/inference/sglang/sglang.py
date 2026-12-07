@@ -30,6 +30,7 @@ from ogx_api import (
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionRequestWithExtraBody,
     OpenAIChatCompletionWithReasoning,
+    OpenAIResponseFormatJSONSchema,
     RerankData,
     RerankResponse,
     SystemOneRequest,
@@ -112,7 +113,73 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
         params = params.model_copy()
         if params.max_tokens is None and self.config.max_tokens:
             params.max_tokens = self.config.max_tokens
-        return await super().openai_chat_completion(params)
+        self._apply_strict_output_thinking_policy(params)
+        result = await super().openai_chat_completion(params)
+        if params.parallel_tool_calls is False:
+            return self._enforce_single_tool_call(params, result)
+        return result
+
+    def _enforce_single_tool_call(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+        result: OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk],
+    ) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
+        """Honor parallel_tool_calls=False even though the server ignores it.
+
+        SGLang accepts the parameter but does not apply it: the model can
+        still emit several tool calls in one turn. The API contract is at most
+        one tool call with the flag off, so truncate the response to the first
+        call. In an agent loop the dropped call resurfaces on the next turn,
+        which is exactly what the flag promises (serialized tool calls).
+        """
+        if isinstance(result, AsyncIterator):
+            return self._enforce_single_tool_call_stream(params, result)
+        tool_calls = result.choices[0].message.tool_calls
+        if tool_calls is not None and len(tool_calls) > 1:
+            result.choices[0].message.tool_calls = [tool_calls[0]]
+        return result
+
+    async def _enforce_single_tool_call_stream(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+        stream: AsyncIterator[OpenAIChatCompletionChunk],
+    ) -> AsyncIterator[OpenAIChatCompletionChunk]:
+        kept_index: int | None = None
+        async for chunk in stream:
+            for choice in chunk.choices:
+                tool_calls = choice.delta.tool_calls if choice.delta is not None else None
+                if not tool_calls:
+                    continue
+                if kept_index is None:
+                    kept_index = tool_calls[0].index
+                choice.delta.tool_calls = [tc for tc in tool_calls if tc.index == kept_index]
+            yield chunk
+
+    def _apply_strict_output_thinking_policy(self, params: OpenAIChatCompletionRequestWithExtraBody) -> None:
+        """Honor strict structured output by running the request without thinking.
+
+        SGLang applies the schema grammar to every generated token, including
+        the thinking phase of reasoning models. In that mode the model
+        degenerate-loops inside the grammar (repeated digits, padding, in-string
+        rambling) and routinely fails to close the JSON before the token budget
+        runs out, while without thinking it completes the schema reliably. So a
+        strict json_schema request runs with thinking disabled; an explicitly
+        requested thinking effort is a conflict the caller must resolve.
+        """
+        response_format = params.response_format
+        if not isinstance(response_format, OpenAIResponseFormatJSONSchema):
+            return
+        if response_format.json_schema.strict is not True:
+            return
+        if params.reasoning_effort is None:
+            params.reasoning_effort = "none"
+            log.info("Disabled thinking for strict structured output request", model=params.model)
+            return
+        if params.reasoning_effort != "none":
+            raise ValueError(
+                f"Failed to apply strict structured output: reasoning_effort '{params.reasoning_effort}' "
+                "conflicts with a strict json_schema response format; omit reasoning or set effort to 'none'"
+            )
 
     async def openai_chat_completions_with_reasoning(
         self,

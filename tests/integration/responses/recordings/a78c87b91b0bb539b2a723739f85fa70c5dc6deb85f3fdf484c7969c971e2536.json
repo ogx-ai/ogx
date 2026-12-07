@@ -1,0 +1,100 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_with_previous_response_id[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What is the capital of France?"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "\n\nThe capital of France is **Paris**. It is the largest city in France and serves as the political, cultural, and economic center of the country."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-a78c87b91b0b",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n**Handoff Summary for Next LLM:**  \n- **Current Progress:** Completed the task of identifying the capital of France (Paris).  \n- **Key Decisions:** Resumed the task of answering another question.  \n- **Important Context:** The user may need additional information, so this summary highlights the task\u2019s completion and readiness for the next query.  \n- **Next Steps:** Continue answering questions about other topics or providing context for future tasks.  \n- **Critical Data:** Ensure the next LLM has access to relevant information to proceed effectively.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user asked me to create a handoff summary for another LLM that will resume the task. Let me break down the requirements.\n\nFirst, I need to include current progress, key decisions, context, constraints, user preferences, next steps, and any critical data. The summary should be concise, structured, and focused.\n\nStarting with the current progress: The user asked about France's capital, and I provided the answer. Now, the next LLM should continue the task. So, the handoff should mention that I'm done with the current question and that the next step is to provide the answer to another question.\n\nImportant context: The user might be looking for more information, so I should note that the current question was about France's capital, and the next LLM should handle another topic.\n\nWhat remains to be done: The next LLM needs to answer another question. I need to specify that the task is to provide the answer to another question.\n\nCritical data: Since the user asked about France's capital, maybe I should mention that the current progress is complete and the next step is to answer another question.\n\nI need to make sure it's all in one sentence or two, structured clearly. Let me check for conciseness and focus. Avoid any unnecessary details. Make sure the next steps are clear and the context is properly addressed.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 388
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 388,
+          "prompt_tokens": 144,
+          "total_tokens": 532,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 276,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 276
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

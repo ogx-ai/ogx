@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'done' and nothing else."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_a8a95575188d47f581c987728fddf0d4",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user just said \"done\" and nothing else. I need to respond appropriately. Since they didn't ask a question, I should acknowledge their statement. Let me check if there's any context I'm missing. The instruction says to say 'done' and nothing else, so I should stick to that. Maybe a simple \"Done!\" or \"You're done!\" would work. But since they just said \"done,\" perhaps a friendly confirmation is best. Let me make sure there's no additional requirements. The user wants nothing else, so just the confirmation. Alright, time to reply.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\nDone."
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 16,
+        "output_tokens": 128
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

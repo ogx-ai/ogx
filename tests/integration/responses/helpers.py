@@ -9,10 +9,11 @@ import time
 import pytest
 from langchain_openai import ChatOpenAI
 
-from ..helpers import assert_text_contains, normalize_text, provider_from_model
+from ..helpers import assert_text_contains, is_weak_model, normalize_text, provider_from_model
 
 __all__ = [
     "assert_text_contains",
+    "is_weak_model",
     "normalize_text",
     "new_vector_store",
     "provider_from_model",

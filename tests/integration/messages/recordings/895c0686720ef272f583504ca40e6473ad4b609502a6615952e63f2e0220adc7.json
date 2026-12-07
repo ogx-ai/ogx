@@ -1,0 +1,53 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_multi_turn[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_multi_turn[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "My name is Alice."
+        },
+        {
+          "role": "assistant",
+          "content": "Hello Alice! Nice to meet you."
+        },
+        {
+          "role": "user",
+          "content": "What is my name?"
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_b8910c79678a4b7a86979a611402b8e5",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user is asking, \"What is my name?\" and I need to respond. Let me think. The previous message was \"My name is Alice.\" So the user is testing if I can recognize their name.\n\nI should acknowledge their question and confirm that I know their name. Since I'm an AI assistant, I need to be polite and helpful. Maybe say something like, \"Hello! My name is Alice. How can I assist you today?\" That way, it's friendly and opens up the conversation.\n\nWait, but the user might not have a name, so maybe I should ask for clarification. But the initial message was straightforward. Let me make sure the response is concise and positive. Also, check for any possible typos or errors in the previous message. Everything looks correct here. Alright, time to send the response.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\nHello! My name is Alice. How can I assist you today?"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 36,
+        "output_tokens": 189
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

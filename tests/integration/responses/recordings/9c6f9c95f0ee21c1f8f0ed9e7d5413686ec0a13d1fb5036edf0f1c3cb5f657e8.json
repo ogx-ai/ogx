@@ -1,0 +1,98 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_roundtrip[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "We're building a book tracker app with FastAPI."
+        },
+        {
+          "role": "assistant",
+          "content": "Great choice! Use SQLite for the database."
+        },
+        {
+          "role": "user",
+          "content": "What tables do we need?"
+        },
+        {
+          "role": "assistant",
+          "content": "Users, Books, and ReadingStatus tables."
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-9c6f9c95f0ee",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n**Handoff Summary for Next LLM:**  \n\n- **Current Progress**: Created `Users`, `Books`, and `ReadingStatus` tables, initialized the database schema, and started the app code.  \n- **Key Decisions**: Determined the app\u2019s structure, prioritized user authentication, and set up data persistence.  \n- **Context**: Based on user preferences, constraints (e.g., data integrity), and project requirements, the app was designed to track reading progress.  \n- **Next Steps**: Test the app, debug issues, and gather user feedback.  \n- **Critical Data**: Include a sample user or book entry to reference for validation or additional data.  \n\nThis summary ensures the next LLM can seamlessly continue without confusion.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user is asking for a handoff summary for another LLM to help them continue their task. Let me break down the requirements. They want it concise, structured, and focused.\n\nFirst, I need to cover current progress, key decisions, context, constraints, next steps, and any needed data. Let me start by listing each section clearly. \n\nCurrent progress and key decisions: I should mention what's been done so far. Maybe the user has created the user and book tables, set up the schema, and started the initial code. That shows progress.\n\nImportant context: The user's specific context, like their project's requirements, the constraints they've followed, and any user preferences. Including these helps the next LLM understand the context.\n\nNext steps: Clear next actions. For example, testing the app, debugging issues, or gathering data. It's important to outline what needs to happen next.\n\nCritical data: Any references, examples, or data needed. Maybe a sample user or book to reference. That ensures the next LLM has the necessary information.\n\nI need to make sure each section is brief but covers all necessary points. Avoid jargon, keep it focused, and ensure it's easy for the next LLM to follow. Let me check if I missed anything. Yes, that's all. Now, structure it into a concise summary.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 429
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 429,
+          "prompt_tokens": 151,
+          "total_tokens": 580,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 278,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 278
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

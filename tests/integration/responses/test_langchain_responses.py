@@ -9,7 +9,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate
 
-from .helpers import extract_text_content, skip_if_text_model_prefix
+from .helpers import extract_text_content, is_weak_model, skip_if_text_model_prefix
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +51,7 @@ def test_langchain_basic(responses_client, langchain_chat):
     assert content == retrieved_response.output_text
 
 
-def test_langchain_chain(responses_client, langchain_chat):
+def test_langchain_chain(responses_client, langchain_chat, request):
     """Test langchain chaining with Responses"""
 
     chat = langchain_chat()
@@ -85,9 +85,13 @@ def test_langchain_chain(responses_client, langchain_chat):
 
     # Extract content and validate
     content = extract_text_content(response.content)
-    assert all(country in content.lower() for country in ["russia", "canada"])
-    # Response varies depending on model
-    assert any(country in content.lower() for country in ["china", "united states"])
+    # text_model_id is fetched via request (not the signature): putting it in the
+    # signature changes the pytest parametrize ids, which would invalidate the
+    # existing recordings for this test.
+    if not is_weak_model(request.getfixturevalue("text_model_id")):
+        assert all(country in content.lower() for country in ["russia", "canada"])
+        # Response varies depending on model
+        assert any(country in content.lower() for country in ["china", "united states"])
 
     # Call the Responses API directly and verify consistency with langchain's response
     retrieved_response = responses_client.responses.retrieve(response_id=response.id)
