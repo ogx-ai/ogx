@@ -17,8 +17,8 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `reasoning` | `gpt` | 4 roots; Responses coverage: 120/134 (90%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 5/134 (4%) |
-| `reasoning` | `ollama` | 4 roots; Responses coverage: 12/134 (9%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/134 (1%) |
+| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/134 (4%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -92,7 +92,7 @@ This section is derived from the same replay recordings used to generate `docs/d
 |----------|--------|---------|----------|
 | OpenAI | 120 | 120 | 90% |
 | Azure | 115 | 115 | 86% |
-| Ollama | 12 | 12 | 9% |
-| vLLM | 5 | 5 | 4% |
+| Ollama | 6 | 6 | 4% |
+| vLLM | 2 | 2 | 1% |
 
 Total Responses features counted: 134.
