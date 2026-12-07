@@ -37,6 +37,7 @@ from ogx_api import (
     OpenAIEmbeddingsResponse,
     OpenAIEmbeddingUsage,
 )
+from ogx_api.common.errors import RecordingNotFoundError
 
 logger = get_logger(__name__, category="testing")
 
@@ -618,7 +619,7 @@ class TestInferenceRecording:
             with api_recording(mode=APIRecordingMode.REPLAY, storage_dir=str(temp_storage_dir)):
                 client = AsyncOpenAI(base_url="http://localhost:11434/v1", api_key="test")
 
-                with pytest.raises(RuntimeError, match="Recording not found"):
+                with pytest.raises(RecordingNotFoundError, match="Recording not found"):
                     await client.chat.completions.create(
                         model="llama3.2:3b", messages=[{"role": "user", "content": "This was never recorded"}]
                     )
@@ -910,7 +911,7 @@ class TestHttpxInterception:
 
         with api_recording(mode=APIRecordingMode.REPLAY, storage_dir=str(storage)):
             async with httpx2.AsyncClient(transport=self._no_backend()) as client:
-                with pytest.raises(RuntimeError, match="Recording not found for httpx2 stream POST"):
+                with pytest.raises(RecordingNotFoundError, match="Recording not found for httpx2 stream POST"):
                     async with client.stream("POST", self.RERANK_URL, json=self.RERANK_PAYLOAD):
                         pass
 
@@ -961,7 +962,7 @@ class TestHttpxInterception:
 
         with api_recording(mode=APIRecordingMode.REPLAY, storage_dir=str(storage)):
             async with httpx2.AsyncClient(transport=self._no_backend()) as client:
-                with pytest.raises(RuntimeError, match="Recording not found for httpx2 POST"):
+                with pytest.raises(RecordingNotFoundError, match="Recording not found for httpx2 POST"):
                     await client.post(self.RERANK_URL, json=self.RERANK_PAYLOAD)
 
     async def test_messages_passthrough_is_still_intercepted(self, temp_storage_dir):

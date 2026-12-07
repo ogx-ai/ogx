@@ -108,6 +108,7 @@ from ogx_api import (
     ToolDef,
     WebSearchToolTypes,
 )
+from ogx_api.common.errors import OGXError
 from ogx_api.inference import ServiceTier
 
 from .truncation import build_turn_groups as _build_turn_groups
@@ -915,6 +916,13 @@ class StreamingResponseOrchestrator:
             if isinstance(exc, APIStatusError) or (hasattr(exc, "status_code") and hasattr(exc, "body")):
                 logger.warning("Provider SDK error during response generation", exc=exc)
                 error_code, error_message = extract_openai_error(exc)
+            elif isinstance(exc, OGXError) and exc.code:
+                # A typed OGX error (e.g. the test recorder's RecordingNotFoundError)
+                # already carries a machine-readable code and an operator-facing message.
+                logger.warning(
+                    "OGX error during response generation", error_code=exc.code, error_type=type(exc).__name__
+                )
+                error_code, error_message = exc.code, str(exc)
             else:
                 logger.exception(
                     "Unexpected error during response generation", error_type=type(exc).__name__, exc_info=exc

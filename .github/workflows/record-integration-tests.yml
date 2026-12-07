@@ -399,7 +399,7 @@ jobs:
 
       - name: Setup test environment
         if: steps.should_run.outputs.run == 'true'
-        uses: ogx-ai/ogx/.github/actions/setup-test-environment@ea50dbac9bc9810d493fa28a9c3d59ae22404b77
+        uses: ogx-ai/ogx/.github/actions/setup-test-environment@87bd3b5886e02fd7b5736d8795374adfee66fb80
         env:
           SGLANG_MODEL: ${{ matrix.provider.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
         with:
@@ -438,7 +438,7 @@ jobs:
 
       - name: Run and record tests
         if: steps.should_run.outputs.run == 'true'
-        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@d4ffee2179c7035d3e1377fc0468e83936feb11a
+        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@87bd3b5886e02fd7b5736d8795374adfee66fb80
         env:
           OPENAI_API_KEY: ${{ matrix.provider.setup == 'gpt' && secrets.OPENAI_API_KEY || '' }}
           AZURE_API_KEY: ${{ matrix.provider.setup == 'azure' && secrets.AZURE_API_KEY || '' }}
