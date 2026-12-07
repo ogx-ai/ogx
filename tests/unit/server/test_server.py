@@ -4,8 +4,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-from unittest.mock import Mock
-
+import httpx2
 from fastapi import HTTPException
 from openai import BadRequestError
 from pydantic import ValidationError
@@ -74,10 +73,11 @@ class TestTranslateException:
 
     def test_translate_bad_request_error(self):
         """Test that BadRequestError is translated to 400 HTTP status."""
-        # Create a mock response for BadRequestError
-        mock_response = Mock()
-        mock_response.status_code = 400
-        mock_response.headers = {}
+        # Create a real response for BadRequestError: the SDK copies/redacts
+        # response.request and response.history, which a bare Mock does not
+        # support.
+        request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+        mock_response = httpx2.Response(400, request=request)
 
         exc = BadRequestError("Bad request", response=mock_response, body="Bad request")
         result = translate_exception(exc)
