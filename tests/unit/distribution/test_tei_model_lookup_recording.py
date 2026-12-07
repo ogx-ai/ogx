@@ -16,6 +16,7 @@ from ogx.testing.api_recorder import (
     _is_tei_model_lookup_url,
     api_recording,
 )
+from ogx_api.common.errors import RecordingNotFoundError
 
 
 @pytest.fixture
@@ -183,7 +184,7 @@ class TestTeiModelLookupInterception:
 
         with api_recording(mode=APIRecordingMode.REPLAY, storage_dir=str(storage)):
             async with httpx2.AsyncClient(transport=self._no_backend()) as client:
-                with pytest.raises(RuntimeError, match="Recording not found for TEI model lookup"):
+                with pytest.raises(RecordingNotFoundError, match="Recording not found for TEI model lookup"):
                     await client.get(self.TEI_INFO_URL)
 
     async def test_unrelated_httpx_get_is_not_intercepted(self, temp_storage_dir):
