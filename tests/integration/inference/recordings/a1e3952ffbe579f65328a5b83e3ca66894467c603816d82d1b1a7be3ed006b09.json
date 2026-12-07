@@ -1,0 +1,120 @@
+{
+  "test_id": "tests/integration/inference/test_tools_with_schemas.py::TestOpenAICompatibility::test_openai_format_preserves_complex_schemas[openai_client-txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Process this data"
+        }
+      ],
+      "max_tokens": 4096,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "process_data",
+            "description": "Process structured data",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "$ref": "#/$defs/DataObject"
+                }
+              },
+              "$defs": {
+                "DataObject": {
+                  "type": "object",
+                  "properties": {
+                    "values": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3.5-0.8B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2",
+      "vllm_server_version": "0.34.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-a1e3952ffbe5",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": null,
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": [
+                {
+                  "id": "chatcmpl-tool-a60264d5916c08f9",
+                  "function": {
+                    "arguments": "{\"data\": \"{\\\"data\\\": {\\\"values\\\": [-1.5, 2.3, 0.0, -0.7, 1.2, 3.4, 5.6, 0.0, 2.3, -0.7, 1.2, 3.4, 5.6, 0.0, 2.3, -0.7, 1.2, 3.4, 5.6, 0.0, 2.3, -0.7]}}\"}",
+                    "name": "process_data"
+                  },
+                  "type": "function"
+                }
+              ],
+              "reasoning": "The user is asking me to \"Process this data\". I can see they want the processor to take some input data, but there's no actual data provided. The $ref means they can refer to a DataObject which was defined. Let me think about what could be reasonable here.\n\nLooking at the available functions, I see there's a \"process_data\" function that takes a \"data\" parameter which is an object with \"$ref: #/$defs/DataObject\" where the DataObject has a values property.\n\nSince there's no actual data provided by the user, I should:\n1. Ask them to provide the data they want me to process\n2. Since I can't actually process data at this step without seeing the data\n\nI'll ask them to provide the data they want processed.\n"
+            },
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null,
+            "weight_versions": null
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3.5-0.8B",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.34.0-e0a034b8",
+        "usage": {
+          "completion_tokens": 308,
+          "prompt_tokens": 302,
+          "total_tokens": 610,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 0,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
