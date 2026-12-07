@@ -252,6 +252,73 @@ async def test_openai_chat_completion_is_async(vllm_inference_adapter):
         assert total_time < (sleep_time * 3), f"Total time taken: {total_time}s exceeded expected max"
 
 
+async def test_openai_chat_completion_rejects_json_schema_when_unsupported():
+    """
+    vLLM does not enforce a json_schema grammar while a --reasoning-parser is
+    configured (vllm-project/vllm#57726), so a backend declared without
+    structured-output support must reject such requests up front instead of
+    forwarding them to a backend that would 500 or ignore the constraint.
+    """
+    config = VLLMInferenceAdapterConfig(
+        base_url="http://mocked.localhost:12345",
+        supports_structured_output=False,
+    )
+    adapter = VLLMInferenceAdapter(config=config)
+    adapter.model_store = AsyncMock()
+    await adapter.initialize()
+
+    params = OpenAIChatCompletionRequestWithExtraBody(
+        model="mock-model",
+        messages=[{"role": "user", "content": "Who is Michael Jordan?"}],
+        stream=False,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"name": "answer_format", "schema": {"type": "object"}},
+        },
+    )
+
+    with pytest.raises(ValueError, match="does not support structured outputs"):
+        await adapter.openai_chat_completion(params)
+
+
+async def test_openai_chat_completion_forwards_json_schema_when_supported(vllm_inference_adapter):
+    """
+    A backend that supports structured outputs (the default) must not reject
+    json_schema requests; they are forwarded to the upstream client.
+    """
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = AsyncMock(
+        return_value=OpenAIChatCompletion(
+            id="chatcmpl-test",
+            created=1,
+            model="mock-model",
+            choices=[
+                OpenAIChoice(
+                    message=OpenAIChatCompletionResponseMessage(content="ok"),
+                    finish_reason="stop",
+                    index=0,
+                )
+            ],
+        )
+    )
+
+    params = OpenAIChatCompletionRequestWithExtraBody(
+        model="mock-model",
+        messages=[{"role": "user", "content": "Who is Michael Jordan?"}],
+        stream=False,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"name": "answer_format", "schema": {"type": "object"}},
+        },
+    )
+
+    with patch.object(VLLMInferenceAdapter, "client", new_callable=PropertyMock) as mock_client_property:
+        mock_client_property.return_value = mock_client
+        await vllm_inference_adapter.openai_chat_completion(params)
+
+    mock_client.chat.completions.create.assert_called_once()
+
+
 async def test_vllm_completion_extra_body():
     """
     Test that vLLM-specific guided_choice and prompt_logprobs parameters are correctly forwarded

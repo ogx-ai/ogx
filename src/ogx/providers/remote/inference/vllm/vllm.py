@@ -155,6 +155,21 @@ class VLLMInferenceAdapter(AnthropicMixin, OpenAIMixin):
     ) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
         params = params.model_copy()
 
+        # vLLM does not enforce a json_schema grammar while a --reasoning-parser
+        # is configured (vllm-project/vllm#57726): the request either 500s or,
+        # worse, returns unconstrained text with a 200. A backend declared
+        # without structured-output support rejects the request up front
+        # (ValueError -> 400) instead of forwarding it to that broken path.
+        if (
+            not self.config.supports_structured_output
+            and getattr(params.response_format, "type", None) == "json_schema"
+        ):
+            raise ValueError(
+                "This vLLM backend does not support structured outputs (response_format json_schema): "
+                "vLLM does not enforce the grammar while a --reasoning-parser is configured "
+                "(vllm-project/vllm#57726)."
+            )
+
         # Apply vLLM-specific defaults
         if params.max_tokens is None and self.config.max_tokens:
             params.max_tokens = self.config.max_tokens

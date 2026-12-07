@@ -37,6 +37,17 @@ class VLLMInferenceAdapterConfig(RemoteInferenceProviderConfig):
             "Used by llm-d EPP Flow Control for per-tenant fair scheduling."
         ),
     )
+    supports_structured_output: bool = Field(
+        default=True,
+        description=(
+            "Whether this vLLM backend enforces structured outputs "
+            "(response_format json_schema). Set false for backends started with "
+            "--reasoning-parser: vLLM does not enforce the grammar while a "
+            "reasoning parser is configured (vllm-project/vllm#57726), so such "
+            "requests are rejected with 400 instead of reaching a backend that "
+            "would ignore the constraint or 500."
+        ),
+    )
 
     @classmethod
     def sample_run_config(
@@ -48,6 +59,10 @@ class VLLMInferenceAdapterConfig(RemoteInferenceProviderConfig):
             "base_url": base_url,
             "max_tokens": "${env.VLLM_MAX_TOKENS:=4096}",
             "api_token": "${env.VLLM_API_TOKEN:=fake}",
+            # vLLM does not enforce structured outputs while a --reasoning-parser
+            # is configured (vllm-project/vllm#57726); CI sets this to false for
+            # its vLLM server, which is started with one.
+            "supports_structured_output": "${env.VLLM_SUPPORTS_STRUCTURED_OUTPUT:=true}",
             "network": {
                 "tls": {
                     "verify": "${env.VLLM_TLS_VERIFY:=true}",
