@@ -1,0 +1,84 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_reasoning_passthrough[txt=llama-cpp-server/qwen3.5-0.8b]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant."
+        },
+        {
+          "role": "user",
+          "content": "What is 2+2? Think step by step."
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-586849b4eaf8",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "Here is the step-by-step thinking to solve the problem:\n\n1.  **Analyze the Numbers:** The numbers given in the question are 2 and 2.\n2.  **Identify the Operation:** The symbols used are 2 and 2, and the operation is addition ($+$).\n3.  **Perform the Calculation:** Add the two numbers together.\n    $$2 + 2 = 4$$\n4.  **State the Final Result:** The total is 4.\n\n**Answer: 4**",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "Thinking Process:\n\n1.  **Analyze the Request:** The user is asking a simple arithmetic question (\"What is 2+2?\") and explicitly asks to \"Think step by step.\"\n\n2.  **Determine the Core Mathematical Operation:** The question is $2 + 2$.\n    *   Two numbers: 2 and 2.\n    *   Operation: Addition ($+$).\n    *   Value: $2 + 2 = 4$.\n\n3.  **Draft the Step-by-Step Thinking:**\n    *   Step 1: Identify the numbers involved ($2$ and $2$).\n    *   Step 2: Understand that addition means combining these numbers.\n    *   Step 3: Perform the calculation. $2 + 2 = 4$.\n    *   Step 4: Conclude the final answer.\n\n4.  **Review and Refine:**\n    *   The user asked for \"Think step by step.\" I should format this clearly.\n    *   I should ensure the final answer is clear.\n    *   I need to make sure I don't hallucinate extra content or unnecessary fluff, just answering the question directly.\n    *   Keep the tone helpful and direct.\n\n5.  **Final Output Construction:**\n    *   State the answer immediately.\n    *   Provide the reasoning in the \"step-by-step\" format.\n\n    *Draft:*\n    1.  First, look at the two numbers: 2 and 2.\n    2.  Next, understand that adding numbers means taking the first number and adding it to the second number.\n    3.  So, $2 + 2 = 4$.\n    4.  The answer is 4.\n\n    *Wait, looking at the instruction \"You are a helpful assistant.\"*\n    *Self-Correction:* Keep it simple. Just the steps and the answer.\n\n    *Step 1:* Identify the numbers.\n    *Step 2:* Perform the addition.\n    *Step 3:* State the result.\n\n    *Final Polish:*\n    1.  **Identify the numbers:** You have 2 and 2.\n    2.  **Perform the calculation:** Add these numbers together. $2 + 2 = 4$.\n    3.  **Final Answer:** The result is 4.\n\n    Let's make it look more like a helpful response.\n    1.  **Analyze the question:** The question asks for the result of $2 + 2$.\n    2.  **Step 1:** Look at the numbers. The numbers are 2 and 2.\n    3.  **Step 2:** Understand the operation. Adding two numbers means combining them.\n    4.  **Step 3:** Calculate the sum. $2 + 2 = 4$.\n    5.  **Final Answer:** The answer is 4.\n\n    Actually, let's stick to a slightly more structured version for clarity.\n    1.  **Identify the numbers:** We are looking at 2 and 2.\n    2.  **Perform the addition:** Add the two numbers together.\n    3.  **Calculate:** $2 + 2 = 4$.\n    4.  **State the result:** The sum is 4.\n\n    Okay, that's good. Simple and accurate.\n\n    Wait, I should check if there are any trick questions or context I'm missing. No, it's a standard arithmetic question. Just simple addition.\n\n    Let's write the response.\n    1.  Identify the numbers: 2 and 2.\n    2.  Add them: $2 + 2 = 4$.\n    3.  Final answer: 4.\n\n    Let's make it a bit more conversational.\n    \"Here is the step-by-step solution:\"\n\n    Step 1: Look at the problem. It asks for $2 + 2$.\n    Step 2: Add the two numbers.\n    Step 3: Calculate the result.\n    Step 4: Answer is 4.\n\n    Okay, ready to generate."
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 1025,
+          "prompt_tokens": 33,
+          "total_tokens": 1058,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 33,
+          "prompt_ms": 95.606,
+          "prompt_per_token_ms": 2.897151515151515,
+          "prompt_per_second": 345.1666213417568,
+          "predicted_n": 1025,
+          "predicted_ms": 20219.986,
+          "predicted_per_token_ms": 19.746080078125,
+          "predicted_per_second": 50.642962858629076
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

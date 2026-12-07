@@ -1,0 +1,83 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_inference_store[client_with_models-txt=sglang/Qwen/Qwen3.5-0.8B-False]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello, world!"
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false,
+      "reasoning_effort": "low"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3.5-0.8B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-7dad97619ef1",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\nHello! How can I assist you today? \ud83d\ude0a",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "Okay, the user said \"Hello, world!\". Since I'm an AI assistant, I should acknowledge their greeting, maybe respond with a friendly message or prompt help. I need to make sure I don't overthink the response. Keep it concise and useful. Maybe start with \"Hello!\" and then ask what they need help with. In the meantime, ensure I'm using the system prompt to stay in line. Then, I can respond. But wait, I should be careful not to make it too meta. Since the user is asking to \"Hello, world!\", they probably want to confirm I'm understanding. So, maybe just say \"Hello! How can I assist you today?\" That's good. No, wait, I need to make sure to stay clean and not include any Python code or fake responses. I think I should just be friendly and ready to help. Then, keep the response brief. Then, after a thought, maybe ask them to clarify if they need something specific.\n"
+            },
+            "matched_stop": 248046
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3.5-0.8B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 215
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 215,
+          "prompt_tokens": 14,
+          "total_tokens": 229,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 202,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 202
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

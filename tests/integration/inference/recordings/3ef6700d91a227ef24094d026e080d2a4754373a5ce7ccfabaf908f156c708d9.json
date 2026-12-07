@@ -1,0 +1,81 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=sglang/Qwen/Qwen3.5-0.8B-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false,
+      "reasoning_effort": "none"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3.5-0.8B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-3ef6700d91a2",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "Here is the forecast for San Francisco, California:\n\n\ud83c\udf26\ufe0f **Cloud Cover:** Creamy scattered clouds with no major fair weather system active today. Temperatures should feel slightly crisp in the late morning or early afternoon, settling into a warm \"day\" by midday.\n\n\ud83c\udf31 **Temp:**\n*   **Dawn:** ~38\u00b0F (3\u00b0C)\n*   **Evening:** ~48\u201352\u00b0F (9\u201310\u00b0C)\n*   **Peak Day:** ~55\u201358\u00b0F (13\u201314\u00b0C)\n\n\u2601\ufe0f **Precipitation:** None recorded today.\n\n\ud83d\udca8 **Wind:** Launched at ~11 mph (Layer 3 wind). Damages to reflectors inside the building regularly, so keep doorframes window clear.\n\n\ud83c\udfd9\ufe0f **What to Expect:**\n*   **San Francisco Shopping:** Great franchises like Target and Walmart will still be opening, though traffic may get busy closer to sunrise. Don't let this fool you\u2014many Lobsters out will ship a couple hours before they open.\n*   **NYC Airport:** Currentlybusy and will likely turn quite crowded. Do not delay flights, as it's a night turnaround.\n*   **Seattle Airplanes:** Probably crashing with a worried tone. UAW planes are too late to send out. Flying through unconfirmed mountains at this hour of the day is unwise.\n\n\ud83c\udfdb\ufe0f **Blast Off:** No electrical power is allowed outside your property. Stop and call for help before leaving.\n\n**Perfect for:** Watching TV, reading, or hoping for rain.\n\n*(Note: Data is an estimate; for the most accurate update, use a dedicated weather app.)*\n\nWhich vibe are you looking for? \u2601\ufe0f\u2615\u2615\ud83c\udfd6\ufe0f?",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": null
+            },
+            "matched_stop": 248046
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3.5-0.8B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 383
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 383,
+          "prompt_tokens": 37,
+          "total_tokens": 420,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 0
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

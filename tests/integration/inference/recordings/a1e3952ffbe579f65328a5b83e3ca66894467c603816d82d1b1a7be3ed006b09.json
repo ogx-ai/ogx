@@ -58,27 +58,18 @@
         "id": "rec-a1e3952ffbe5",
         "choices": [
           {
-            "finish_reason": "tool_calls",
+            "finish_reason": "stop",
             "index": 0,
             "logprobs": null,
             "message": {
-              "content": null,
+              "content": "\n\nI'd be happy to help you process this data! However, I don't see any actual data in your message. Could you please provide the data you'd like me to process? \n\nThe data could depend on its format - it's structured or unstructured. Please share the data, and I'll be able to process it for you based on the specifications.",
               "refusal": null,
               "role": "assistant",
               "annotations": null,
               "audio": null,
               "function_call": null,
-              "tool_calls": [
-                {
-                  "id": "chatcmpl-tool-a60264d5916c08f9",
-                  "function": {
-                    "arguments": "{\"data\": \"{\\\"data\\\": {\\\"values\\\": [-1.5, 2.3, 0.0, -0.7, 1.2, 3.4, 5.6, 0.0, 2.3, -0.7, 1.2, 3.4, 5.6, 0.0, 2.3, -0.7, 1.2, 3.4, 5.6, 0.0, 2.3, -0.7]}}\"}",
-                    "name": "process_data"
-                  },
-                  "type": "function"
-                }
-              ],
-              "reasoning": "The user is asking me to \"Process this data\". I can see they want the processor to take some input data, but there's no actual data provided. The $ref means they can refer to a DataObject which was defined. Let me think about what could be reasonable here.\n\nLooking at the available functions, I see there's a \"process_data\" function that takes a \"data\" parameter which is an object with \"$ref: #/$defs/DataObject\" where the DataObject has a values property.\n\nSince there's no actual data provided by the user, I should:\n1. Ask them to provide the data they want me to process\n2. Since I can't actually process data at this step without seeing the data\n\nI'll ask them to provide the data they want processed.\n"
+              "tool_calls": null,
+              "reasoning": "The user is asking me to \"Process this data\". However, there's no actual data provided in this message. I need to ask the user to provide the data they want me to process before I can use the available tools.\n\nThe available tools for process_data support processing structured data depending on the data format, but since no actual data was provided, I should ask the user to share the data they want processed.\n"
             },
             "stop_reason": null,
             "token_ids": null,
@@ -92,11 +83,11 @@
         "metadata": null,
         "moderation": null,
         "service_tier": null,
-        "system_fingerprint": "vllm-0.34.0-e0a034b8",
+        "system_fingerprint": "vllm-0.34.0-677bd0b3",
         "usage": {
-          "completion_tokens": 308,
+          "completion_tokens": 161,
           "prompt_tokens": 302,
-          "total_tokens": 610,
+          "total_tokens": 463,
           "completion_tokens_details": {
             "accepted_prediction_tokens": null,
             "audio_tokens": null,
