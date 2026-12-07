@@ -225,6 +225,32 @@ runs:
         # test_openai_completion_guided_choice skips on vllm because of this; drop the
         # flag (and the skip) once the fix is in the pinned release.
         #
+        # --tool-call-parser qwen3_coder: the Qwen-native engine parser (xgrammar
+        # structural tags). In xgrammar 0.2.8 (a hard dependency of this vLLM pin) its
+        # qwen_3_coder tag uses the same builder as the qwen_3_5 tag — this model's own
+        # tag variant — so tool calls are grammar-constrained to the exact
+        # <tool_call> format instead of
+        # being text-parsed. The hermes parser (the old value) mis-parses the model's
+        # tool JSON on the template's newline framing and 500s on the tool tests.
+        # qwen3_json is not an alternative: it is an alias of hermes in vLLM, with an
+        # upstream TODO for a dedicated Qwen JSON parser unresolved as of 0.34.0.
+        # The tool tag is built with the reasoning prefix off, so the free-text span
+        # leading a call (the model's thinking block) is unconstrained — no conflict
+        # with the enable_thinking prompt suffix below.
+        #
+        # --default-chat-template-kwargs '{"enable_thinking": true}': the model's
+        # chat template only enters thinking mode when the enable_thinking variable
+        # is set, and no vLLM component sets it (the /v1/messages passthrough leaves
+        # it unset when the request carries no thinking config). Ollama's Qwen3.5
+        # renderer thinks by default, so an identical multi-turn prompt reaches this
+        # model with a different final line on the two lanes: with thinking off, the
+        # 0.8B model answers "What is my name?" with its own identity instead of
+        # recalling the earlier turns (test_messages_non_streaming_multi_turn; the
+        # same failure predates this model — the Qwen3-0.6B recording shows it). The
+        # flag makes vLLM render the thinking suffix like ollama does; it is merged
+        # into every request's chat_template_kwargs, request values taking
+        # precedence.
+        #
         # --enforce-eager: the compiled (torch.compile/inductor) path AOT-compiles
         # kernels with g++ at engine init, which a 4-vCPU runner allocation cannot
         # finish inside the 15-minute startup budget (the engine stalls with "No
@@ -265,7 +291,8 @@ runs:
           --port "$PORT" \
           --served-model-name Qwen/Qwen3.5-0.8B \
           --enable-auto-tool-choice \
-          --tool-call-parser hermes \
+          --tool-call-parser qwen3_coder \
+          --default-chat-template-kwargs '{"enable_thinking": true}' \
           --reasoning-parser deepseek_r1 \
           --max-model-len 16384 \
           --mm-processor-kwargs '{"max_pixels": 200704}' \

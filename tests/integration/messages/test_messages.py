@@ -90,7 +90,9 @@ def test_messages_non_streaming_multi_turn(messages_client, text_model_id):
 
     # The name may surface in the answer or in the thinking: a thinking model
     # truncated at max_tokens still proves the earlier turns reached it.
-    # Qwen3.5-0.8B (vllm) recalls it just like the same model on ollama.
+    # Qwen3.5-0.8B (vllm) recalls it just like the same model on ollama: the
+    # vllm lane enables the template's thinking mode (see setup-vllm), matching
+    # ollama's default-thinking renderer.
     evidence = _all_block_text(data["content"]).lower()
     assert "alice" in evidence
 
