@@ -33,7 +33,7 @@ constraint-dependencies = [
     "langgraph-checkpoint>=4.1.1",
     "langgraph-sdk>=0.4.4",
     "langsmith>=0.8.18",
-    "locust>=2.47.0",
+    "locust>=2.48.0",
     "lxml>=6.1.1",                     # Multiple CVEs
     "mistune>=3.3.0",
     "msgpack>=1.2.3",
@@ -53,7 +53,7 @@ constraint-dependencies = [
     "tornado>=6.6",
     "urllib3>=2.8.0",                  # CVE-2026-44432: DoS via excessive decompression; CVE-2026-44431: cross-origin redirect header leak
     "virtualenv>=21.14.13",
-    "transformers>=5.23.0",              # CVE-2026-1839 fix in 5.x; ogx doesn't use Trainer
+    "transformers>=5.25.1",              # CVE-2026-1839 fix in 5.x; ogx doesn't use Trainer
     "werkzeug>=3.1.9",                 # CVE-2025-66221 + 2 more: safe_join() device name bypass
 ]
 
@@ -76,30 +76,30 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
-    "anthropic>=2.10.0",                       # anthropic provider
+    "anthropic>=2.16.0",                       # anthropic provider
     "chardet>=7.7.0",                          # vector store utils (imported at server startup)
-    "PyYAML>=6.0",
+    "PyYAML>=6.0.4",
     "fastapi>=0.165.0,<1.0",                  # server; cap mirrored in .github/dependabot.yml
     "httpx",                                  # still needed for the google-genai and generated client-SDK boundaries
-    "httpx2>=2.16.2",
+    "httpx2>=2.17.0",
     "jinja2>=3.1.6",
     "ogx-api",                                # API and provider specifications (local dev via tool.uv.sources)
-    "openai>=3.55.1",                          # 3.x is the first series built on httpx2; we pass httpx2 clients to it
+    "openai>=3.62.2",                          # 3.x is the first series built on httpx2; we pass httpx2 clients to it
     "pyjwt[crypto]>=2.15.1",                          # Pull crypto to support RS256 for jwt. CVE-2026-48526: auth bypass via forged JWTs.
     "pydantic>=2.11.9",
-    "pypdf>=7.1.1",                             # vector store utils (imported at server startup)
+    "pypdf>=7.2.0",                             # vector store utils (imported at server startup)
     "rich>=15.0.0",
     "structlog>=26.1.0",
     "termcolor",
     "tiktoken>=0.14.0",
-    "typesafe-sdk>=0.7.5",                          # local engine adapters (llama.cpp, vLLM, SGLang, ollama)
-    "uvicorn>=0.53.0",                                # server
+    "typesafe-sdk>=0.7.6",                          # local engine adapters (llama.cpp, vLLM, SGLang, ollama)
+    "uvicorn>=0.55.0",                                # server
     "websockets>=17.4",                               # server - WebSocket transport for the Responses API
-    "opentelemetry-sdk>=1.42.1",                      # server
-    "opentelemetry-exporter-otlp-proto-http>=1.30.0", # server
-    "opentelemetry-exporter-otlp-proto-grpc>=1.30.0", # server (auto-instrumentation default)
-    "opentelemetry-exporter-prometheus>=0.66b2",      # server - Prometheus /metrics scrape endpoint; only pre-releases on PyPI
-    "opentelemetry-distro>=0.60b1",                  # optional CLI instrumentation; only pre-releases on PyPI (latest 0.60b1)
+    "opentelemetry-sdk>=1.45.3",                      # server
+    "opentelemetry-exporter-otlp-proto-http>=1.45.3", # server
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45.3", # server (auto-instrumentation default)
+    "opentelemetry-exporter-prometheus>=0.66b3",      # server - Prometheus /metrics scrape endpoint; only pre-releases on PyPI
+    "opentelemetry-distro>=0.66b3",                  # optional CLI instrumentation; only pre-releases on PyPI (latest 0.60b1)
     "aiosqlite>=0.21.0",                              # server - for metadata store
     "asyncpg",                                        # for metadata store
     "sqlalchemy[asyncio]>=2.0.41",                    # server - for conversations
@@ -114,9 +114,9 @@ client = [
 ]
 starter = [
     "aiohttp",
-    "anthropic>=2.10.0",
-    "autoevals>=0.4.1",
-    "boto3>=1.44.6",
+    "anthropic>=2.16.0",
+    "autoevals>=0.6.0",
+    "boto3>=1.44.18",
     "chardet>=7.7.0",
     "chromadb-client",
     "datasets>=5.2.0",
@@ -133,15 +133,15 @@ starter = [
     "milvus-lite>=2.5.1,<3.0; platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'arm64'",  # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts; cap mirrored in .github/dependabot.yml
     "neo4j>=6.4.1",
     "numpy>=2.5.5",
-    "pandas>=3.1.1",
+    "pandas>=3.1.2",
     "pillow",
     "pgvector>=0.5.0",
-    "pymilvus[milvus-lite]>=3.0.3",
-    "pymongo>=4.20.0",
-    "pypdf>=7.1.1",
+    "pymilvus[milvus-lite]>=3.0.4",
+    "pymongo>=4.20.2",
+    "pypdf>=7.2.0",
     "pythainlp>=5.3.7",
     "qdrant-client>=1.20.0",
-    "redis>=8.1.0",
+    "redis>=8.2.0",
     "requests",
     "safetensors>=0.8.0",
     "scipy>=1.18.1",
@@ -154,7 +154,7 @@ starter = [
     "tqdm>=4.70.1",
     "tree_sitter>=0.26.1",
     "unstructured-client>=0.47.0",
-    "weaviate-client>=4.24.1",
+    "weaviate-client>=4.25.1",
 ]
 
 [dependency-groups]
@@ -165,21 +165,21 @@ dev = [
     # Test dependencies (unit + integration)
     "aiohttp",
     "aiosqlite",
-    "anthropic>=2.10.0",
+    "anthropic>=2.16.0",
     "asyncpg>=0.29.0",
-    "autoevals>=0.4.1",
+    "autoevals>=0.6.0",
     "blobfile>=3.3.0",
     "chardet>=7.7.0",
     "chromadb>=1.0.15",
-    "coverage>=7.17.3",
-    "databricks-sdk>=0.168.0",
+    "coverage>=7.18.0",
+    "databricks-sdk>=0.171.0",
     "datasets>=5.2.0",
     "docling-slim[service-client]>=2.131.0",  # Chunk output through the convert endpoint added in 2.117.0
     "elasticsearch>=9.5.1,<10.0.0",          # cap mirrored in .github/dependabot.yml
     "faiss-cpu>=1.16.0",
     "fairscale",
     "google-genai>=2.34.0,<3",               # cap mirrored in .github/dependabot.yml
-    "langchain-core>=1.8.3",                            # CVE-2026-44843: insecure deserialization
+    "langchain-core>=1.8.5",                            # CVE-2026-44843: insecure deserialization
     "langchain-openai>=1.8.2",
     "langgraph",
     "lm-format-enforcer",
@@ -192,10 +192,10 @@ dev = [
     "peft>=0.21.3",
     "pgvector>=0.5.0",
     "psycopg2-binary>=2.9.13",
-    "pymilvus>=3.0.3",
-    "pymongo>=4.20.0",
+    "pymilvus>=3.0.4",
+    "pymongo>=4.20.2",
     "python-dotenv>=1.2.3",              # integration test conftest and benchmarking (load_dotenv); floor avoids CVE-2026-28684
-    "pypdf>=7.1.1",
+    "pypdf>=7.2.0",
     "qdrant-client>=1.20.0",
     "requests",
     "sqlalchemy[asyncio]>=2.0.41",
@@ -205,23 +205,23 @@ dev = [
     "torchtune",
     "torchvision>=0.29.2",
     "transformers",
-    "trl>=1.18.1",
-    "typesafe-sdk>=0.7.5",
+    "trl>=1.19.0",
+    "typesafe-sdk>=0.7.6",
     "unstructured-client>=0.47.0",
-    "weaviate-client>=4.24.1",
+    "weaviate-client>=4.25.1",
     # Type stubs and optional runtime dependencies for complete mypy coverage
     "boto3-stubs[s3]",
-    "pandas>=3.1.1",
+    "pandas>=3.1.2",
     "pandas-stubs>=3.1.0.261029",
-    "streamlit>=1.67.0",
+    "streamlit>=1.68.0",
     "streamlit-option-menu",
     "types-psutil>=7.2.2.20261111",
     "types-requests>=2.33.0.20261030",
     "types-setuptools>=84.2.0.20261104",
-    "types-tqdm>=4.70.0.20261106",
+    "types-tqdm>=4.70.0.20261201",
     # Developer tooling
     "black>=26.5.1",
-    "boto3>=1.44.6",
+    "boto3>=1.44.18",
     "mypy==2.4.1",  # keep in sync with the mirrors-mypy rev in .pre-commit-config.yaml
     "nbval",                         # For notebook testing
     "ogx-client>=2.0.0",
