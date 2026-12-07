@@ -53,7 +53,7 @@ constraint-dependencies = [
     "tornado>=6.6",
     "urllib3>=2.8.0",                  # CVE-2026-44432: DoS via excessive decompression; CVE-2026-44431: cross-origin redirect header leak
     "virtualenv>=21.14.13",
-    "transformers>=5.25.1",              # CVE-2026-1839 fix in 5.x; ogx doesn't use Trainer
+    "transformers>=5.26.0",              # CVE-2026-1839 fix in 5.x; ogx doesn't use Trainer
     "werkzeug>=3.1.9",                 # CVE-2025-66221 + 2 more: safe_join() device name bypass
 ]
 
@@ -76,15 +76,15 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
-    "anthropic>=2.16.0",                       # anthropic provider
+    "anthropic>=2.17.0",                       # anthropic provider
     "chardet>=7.7.0",                          # vector store utils (imported at server startup)
     "PyYAML>=6.0.4",
-    "fastapi>=0.165.0,<1.0",                  # server; cap mirrored in .github/dependabot.yml
+    "fastapi>=0.165.1,<1.0",                  # server; cap mirrored in .github/dependabot.yml
     "httpx",                                  # still needed for the google-genai and generated client-SDK boundaries
-    "httpx2>=2.17.0",
+    "httpx2>=2.18.0",
     "jinja2>=3.1.6",
     "ogx-api",                                # API and provider specifications (local dev via tool.uv.sources)
-    "openai>=3.62.2",                          # 3.x is the first series built on httpx2; we pass httpx2 clients to it
+    "openai>=3.63.0",                          # 3.x is the first series built on httpx2; we pass httpx2 clients to it
     "pyjwt[crypto]>=2.15.1",                          # Pull crypto to support RS256 for jwt. CVE-2026-48526: auth bypass via forged JWTs.
     "pydantic>=2.11.9",
     "pypdf>=7.2.0",                             # vector store utils (imported at server startup)
@@ -114,7 +114,7 @@ client = [
 ]
 starter = [
     "aiohttp",
-    "anthropic>=2.16.0",
+    "anthropic>=2.17.0",
     "autoevals>=0.6.0",
     "boto3>=1.44.18",
     "chardet>=7.7.0",
@@ -165,22 +165,22 @@ dev = [
     # Test dependencies (unit + integration)
     "aiohttp",
     "aiosqlite",
-    "anthropic>=2.16.0",
+    "anthropic>=2.17.0",
     "asyncpg>=0.29.0",
     "autoevals>=0.6.0",
     "blobfile>=3.3.0",
     "chardet>=7.7.0",
     "chromadb>=1.0.15",
     "coverage>=7.18.0",
-    "databricks-sdk>=0.171.0",
+    "databricks-sdk>=0.172.0",
     "datasets>=5.2.0",
     "docling-slim[service-client]>=2.131.0",  # Chunk output through the convert endpoint added in 2.117.0
     "elasticsearch>=9.5.1,<10.0.0",          # cap mirrored in .github/dependabot.yml
     "faiss-cpu>=1.16.0",
     "fairscale",
     "google-genai>=2.34.0,<3",               # cap mirrored in .github/dependabot.yml
-    "langchain-core>=1.8.5",                            # CVE-2026-44843: insecure deserialization
-    "langchain-openai>=1.8.2",
+    "langchain-core>=1.9.0",                            # CVE-2026-44843: insecure deserialization
+    "langchain-openai>=1.8.6",
     "langgraph",
     "lm-format-enforcer",
     "markitdown[all]",
@@ -212,13 +212,13 @@ dev = [
     # Type stubs and optional runtime dependencies for complete mypy coverage
     "boto3-stubs[s3]",
     "pandas>=3.1.2",
-    "pandas-stubs>=3.1.0.261029",
+    "pandas-stubs>=3.1.2.261202",
     "streamlit>=1.68.0",
     "streamlit-option-menu",
     "types-psutil>=7.2.2.20261111",
     "types-requests>=2.33.0.20261030",
-    "types-setuptools>=84.2.0.20261104",
-    "types-tqdm>=4.70.0.20261201",
+    "types-setuptools>=84.2.0.20261204",
+    "types-tqdm>=4.70.0.20261204",
     # Developer tooling
     "black>=26.5.1",
     "boto3>=1.44.18",
