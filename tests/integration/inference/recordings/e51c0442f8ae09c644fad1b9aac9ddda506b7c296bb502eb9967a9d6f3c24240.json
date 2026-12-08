@@ -1,0 +1,81 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_non_streaming[client_with_models-txt=llama-cpp-server/qwen3.5-0.8b-inference:chat_completion:non_streaming_02]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Which planet has rings around it with a name starting with letter S?"
+        }
+      ],
+      "stream": false,
+      "reasoning_effort": "none"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-e51c0442f8ae",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "The planet with rings around it named starting with the letter **S** is **Saturn**.\n\nIt is often referred to as the **Great Red Planet** due to the red dust on its surface, and its iconic feature is the system of **rings** discovered in 1849 by John Couch Adams and independently by Gottfried Leibniz.\n\n**Answer:** Saturn",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 79,
+          "prompt_tokens": 26,
+          "total_tokens": 105,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 22,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 22,
+          "prompt_n": 4,
+          "prompt_ms": 35.358,
+          "prompt_per_token_ms": 8.8395,
+          "prompt_per_second": 113.12857062051022,
+          "predicted_n": 79,
+          "predicted_ms": 1551.277,
+          "predicted_per_token_ms": 19.888166666666667,
+          "predicted_per_second": 50.28115546095249
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

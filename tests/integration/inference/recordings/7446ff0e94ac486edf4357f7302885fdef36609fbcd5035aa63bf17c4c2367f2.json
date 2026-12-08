@@ -1,0 +1,94 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_reasoning_passthrough[txt=sglang/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant."
+        },
+        {
+          "role": "user",
+          "content": "What is 2+2? Think step by step."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "reasoning_content": "Being asked for an answer involving human emotions or physical body parts relies on a specific **context to the user**.\n\nAs an AI:\n1.  I do not have feelings.\n2.  I do not have a physical body.\n3.  My outputs are strictly machine-generated information.\n\nUnless you are referring to **Math**, here is the answer to **2+2**.\n\n*   **Step 1:** Remove the operants from the original expression (2 and 2).\n*   **Step 2:** Replace each operand with the value of that word or variable (the values are 2 and 2, since there are no operators).\n*   **Step 3:** Replace each operator (to be +) with the correct value of the word (if we are just adding numbers, the sign is omitted).\n*   **Step 4:** Join the values.\n\n**Answer: 4**"
+        },
+        {
+          "role": "user",
+          "content": "Now multiply that result by 3."
+        }
+      ],
+      "max_tokens": 4096
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3.5-0.8B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-7446ff0e94ac",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "First, perform the addition:\n$2 + 2 = 4$\n\nNext, multiply the result by 3:\n$4 \\times 3 = 12$\n\nThe final answer is **12**."
+            },
+            "matched_stop": 248046
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3.5-0.8B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 48
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 48,
+          "prompt_tokens": 53,
+          "total_tokens": 101,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 48,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 48
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

@@ -24,6 +24,7 @@ from openai import NOT_GIVEN
 from ogx.core.id_generation import reset_id_override, set_id_override
 from ogx.log import get_logger
 from ogx.testing.exception_utils import deserialize_exception, serialize_exception
+from ogx_api.common.errors import RecordingNotFoundError
 
 logger = get_logger(__name__, category="testing")
 
@@ -772,6 +773,34 @@ async def _patched_file_processor_method(original_method, self, request, file=No
     return await original_method(self, request, file)
 
 
+def _recording_not_found_error(
+    message: str,
+    *,
+    recording_id: str | None = None,
+    method: str | None = None,
+    url: str | None = None,
+    endpoint: str | None = None,
+    model: str | None = None,
+) -> RecordingNotFoundError:
+    """Emit the machine-readable miss log line and build the typed miss error.
+
+    The "Recording not found" log line (carrying the request hash) is the
+    signal CI triage uses to decide whether a red replay lane needs a targeted
+    record-if-missing dispatch. The message keeps the per-site prefix that
+    existing tests and operators match on.
+    """
+    logger.error(
+        "Recording not found",
+        recording_id=recording_id,
+        method=method,
+        url=url,
+        endpoint=endpoint,
+        model=model,
+        test_context=get_test_context(),
+    )
+    return RecordingNotFoundError(message)
+
+
 def _patched_aiohttp_post(original_post, session_self, url: str, **kwargs):
     """Patched version of aiohttp ClientSession.post for recording/replay of rerank requests.
 
@@ -815,10 +844,15 @@ def _patched_aiohttp_post(original_post, session_self, url: str, **kwargs):
 
             return MockResponse(recording["response"]["status"], recording["response"]["body"])
         elif _current_mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for rerank request | URL: {url}\n"
                 f"\n"
-                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate."
+                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate.",
+                recording_id=request_hash,
+                method="POST",
+                url=url,
+                endpoint="/rerank",
+                model=json_payload.get("model") if isinstance(json_payload, dict) else None,
             )
 
     if _current_mode in (APIRecordingMode.RECORD, APIRecordingMode.RECORD_IF_MISSING):
@@ -970,11 +1004,14 @@ async def _record_replay_web_search(
                 request=mock_request,
             )
         elif _current_mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for web search {method} {url_str}\n"
                 f"\n"
                 f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with the "
-                f"search provider's API key to generate."
+                f"search provider's API key to generate.",
+                recording_id=request_hash,
+                method=method,
+                url=url_str,
             )
 
     if _current_mode in (APIRecordingMode.RECORD, APIRecordingMode.RECORD_IF_MISSING):
@@ -1054,11 +1091,15 @@ async def _record_replay_tei_model_lookup(original_get, self, url_str: str, **kw
                 request=mock_request,
             )
         elif _current_mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for TEI model lookup GET {url_str}\n"
                 f"\n"
                 f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with a running "
-                f"Text-Embeddings-Inference server to generate."
+                f"Text-Embeddings-Inference server to generate.",
+                recording_id=request_hash,
+                method="GET",
+                url=url_str,
+                endpoint="/info",
             )
 
     if _current_mode in (APIRecordingMode.RECORD, APIRecordingMode.RECORD_IF_MISSING):
@@ -1137,10 +1178,13 @@ async def _patched_httpx_async_post(original_post, self, url, **kwargs):
             )
             return mock_response
         elif _current_mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for httpx2 POST {url_str}\n"
                 f"\n"
-                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate."
+                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate.",
+                recording_id=request_hash,
+                method="POST",
+                url=url_str,
             )
 
     if _current_mode in (APIRecordingMode.RECORD, APIRecordingMode.RECORD_IF_MISSING):
@@ -1251,10 +1295,13 @@ def _patched_httpx_async_stream(original_stream, self, method, url, **kwargs):
         if recording:
             return _ReplayStreamContext(recording["response"]["body"])
         elif _current_mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for httpx2 stream POST {url_str}\n"
                 f"\n"
-                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate."
+                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate.",
+                recording_id=request_hash,
+                method="POST",
+                url=url_str,
             )
 
     if _current_mode in (APIRecordingMode.RECORD, APIRecordingMode.RECORD_IF_MISSING):
@@ -1371,11 +1418,14 @@ async def _patched_httpx_async_request(original_request, self, method, url, **kw
             )
             return mock_response
         elif _current_mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for TypeSafe request | Method: {method} URL: {url_str}\n"
                 f"\n"
                 f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with a "
-                f"TYPESAFE_API_KEY to generate."
+                f"TYPESAFE_API_KEY to generate.",
+                recording_id=request_hash,
+                method=method,
+                url=url_str,
             )
 
     if _current_mode in (APIRecordingMode.RECORD, APIRecordingMode.RECORD_IF_MISSING):
@@ -1529,20 +1579,16 @@ async def _patched_inference_method(original_method, self, client_type, endpoint
                 return response_body
         elif mode == APIRecordingMode.REPLAY:
             # REPLAY mode requires recording to exist
-            if is_debug_mode():
-                logger.error("[RECORDING DEBUG] Recording not found!")
-                logger.error(f"  Mode: {mode}")
-                logger.error(f"  Request hash: {request_hash}")
-                logger.error(f"  Method: {method}")
-                logger.error(f"  URL: {url}")
-                logger.error(f"  Endpoint: {endpoint}")
-                logger.error(f"  Model: {body.get('model', 'unknown')}")
-                logger.error(f"  Test context: {get_test_context()}")
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for request hash: {request_hash}\n"
                 f"Model: {body.get('model', 'unknown')} | Request: {method} {url}\n"
                 f"\n"
-                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate."
+                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys to generate.",
+                recording_id=request_hash,
+                method=method,
+                url=url,
+                endpoint=endpoint,
+                model=body.get("model"),
             )
 
     if mode == APIRecordingMode.RECORD or (mode == APIRecordingMode.RECORD_IF_MISSING and not recording):
@@ -1744,11 +1790,16 @@ async def _genai_record_replay(original_method, self, endpoint, mode, storage, *
                     return genai_types.EmbedContentResponse.model_validate(response_body)
                 return genai_types.GenerateContentResponse.model_validate(response_body)
         elif mode == APIRecordingMode.REPLAY:
-            raise RuntimeError(
+            raise _recording_not_found_error(
                 f"Recording not found for genai request hash: {request_hash}\n"
                 f"Model: {model} | Endpoint: {endpoint}\n"
                 f"\n"
-                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys."
+                f"Run './scripts/integration-tests.sh --inference-mode record-if-missing' with required API keys.",
+                recording_id=request_hash,
+                method=method,
+                url=url,
+                endpoint=endpoint,
+                model=model,
             )
 
     # Record

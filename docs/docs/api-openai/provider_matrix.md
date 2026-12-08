@@ -20,9 +20,9 @@ inference provider, based on integration test results.
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
 | azure | 115 | 115 | 0 | 86% |
-| ollama | 12 | 12 | 0 | 9% |
+| ollama | 6 | 6 | 0 | 4% |
 | openai | 120 | 120 | 0 | 90% |
-| vllm | 5 | 5 | 0 | 4% |
+| vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
 
@@ -31,9 +31,9 @@ Models, endpoints, and versions used during test recordings.
 | Provider | Model(s) | Endpoint | Version Info |
 |----------|----------|----------|--------------|
 | azure | gpt-4o | llama-stack-test.openai.azure.com, lls-test.openai.azure.com, ogx-test.openai.azure.com | openai sdk: 2.43.0 |
-| ollama | qwen3.5:0.8b | — | openai sdk: 3.55.1 |
+| ollama | qwen3.5:0.8b | — | openai sdk: 3.57.0 |
 | openai | gpt-5-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.31.0 |
-| vllm | Qwen/Qwen3-0.6B | — | openai sdk: 2.5.0, vllm server: 0.17.2rc1.dev79+g5ce2d10e4 |
+| vllm | Qwen/Qwen3-0.6B, Qwen/Qwen3.5-0.8B | — | openai sdk: 3.57.0, vllm server: 0.34.0 |
 
 ## Basic Responses
 
@@ -92,12 +92,12 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| responses conversation resend existing item id rejected | ✅ | ✅ | ✅ | — |
-| responses conversation unknown input id replaced | ✅ | ✅ | ✅ | — |
-| responses input without id list mints | ✅ | ✅ | ✅ | — |
-| responses input without id string mints | ✅ | ✅ | ✅ | — |
-| responses resend id from previous response rejected | ✅ | ✅ | ✅ | — |
-| responses unknown input id replaced | ✅ | ✅ | ✅ | — |
+| responses conversation resend existing item id rejected | ✅ | — | ✅ | — |
+| responses conversation unknown input id replaced | ✅ | — | ✅ | — |
+| responses input without id list mints | ✅ | — | ✅ | — |
+| responses input without id string mints | ✅ | — | ✅ | — |
+| responses resend id from previous response rejected | ✅ | — | ✅ | — |
+| responses unknown input id replaced | ✅ | — | ✅ | — |
 
 ## Mcp Authentication
 
@@ -169,10 +169,10 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| reasoning basic streaming | ✅ | ✅ | — | ✅ |
-| reasoning multi turn passthrough | ⏭️ | ✅ | — | ✅ |
-| reasoning no summary without request | ⏭️ | ✅ | — | ⏭️ |
-| reasoning non streaming | ⏭️ | ✅ | — | ✅ |
+| reasoning basic streaming | ✅ | ✅ | — | — |
+| reasoning multi turn passthrough | ⏭️ | ✅ | — | — |
+| reasoning no summary without request | ⏭️ | ✅ | — | — |
+| reasoning non streaming | ⏭️ | ✅ | — | — |
 
 ## Responses Access Control
 

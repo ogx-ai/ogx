@@ -77,6 +77,14 @@ from ogx_api import (
     BatchNotFoundError,
     BatchObject,
     ConflictError,
+    OpenAIChatCompletion,
+    OpenAIChatCompletionResponseMessage,
+    OpenAIChoice,
+    OpenAICompletion,
+    OpenAICompletionChoice,
+    OpenAIEmbeddingData,
+    OpenAIEmbeddingsResponse,
+    OpenAIEmbeddingUsage,
     ResourceNotFoundError,
     RouteAccessDeniedError,
 )
@@ -940,7 +948,7 @@ class TestReferenceBatchesImpl:
         provider.files_api.openai_retrieve_file_content = AsyncMock(return_value=mock_file_content)
         provider.files_api.openai_upload_file = AsyncMock(return_value=MagicMock(id="file_output_123"))
         provider.inference_api.openai_embeddings = AsyncMock(
-            return_value=MagicMock(model_dump_json=MagicMock(return_value="{}"))
+            return_value=MagicMock(model_dump=MagicMock(return_value={}))
         )
 
         alice = User(principal="alice", attributes={"roles": ["alice-role"]})
@@ -970,3 +978,86 @@ class TestReferenceBatchesImpl:
             )
         )
         assert batch.endpoint == "/v1/embeddings"
+
+
+_CHAT_COMPLETION = OpenAIChatCompletion(
+    id="chatcmpl-1",
+    created=0,
+    model="test-model",
+    choices=[
+        OpenAIChoice(
+            index=0,
+            finish_reason="stop",
+            message=OpenAIChatCompletionResponseMessage(content="Hello there"),
+        )
+    ],
+)
+_COMPLETION = OpenAICompletion(
+    id="cmpl-1",
+    created=0,
+    model="test-model",
+    choices=[OpenAICompletionChoice(index=0, finish_reason="stop", text="Hello there")],
+)
+_EMBEDDINGS = OpenAIEmbeddingsResponse(
+    data=[OpenAIEmbeddingData(embedding=[0.5, 0.25], index=0)],
+    model="test-model",
+    usage=OpenAIEmbeddingUsage(prompt_tokens=2, total_tokens=2),
+)
+
+
+@pytest.mark.parametrize(
+    "endpoint, body, inference_method, inference_result, read_value",
+    [
+        (
+            "/v1/chat/completions",
+            {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]},
+            "openai_chat_completion",
+            _CHAT_COMPLETION,
+            lambda b: b["choices"][0]["message"]["content"],
+        ),
+        (
+            "/v1/completions",
+            {"model": "test-model", "prompt": "Hi"},
+            "openai_completion",
+            _COMPLETION,
+            lambda b: b["choices"][0]["text"],
+        ),
+        (
+            "/v1/embeddings",
+            {"model": "test-model", "input": "Hi"},
+            "openai_embeddings",
+            _EMBEDDINGS,
+            lambda b: b["data"][0]["embedding"],
+        ),
+    ],
+)
+async def test_output_file_response_body_is_a_json_object(
+    provider, endpoint, body, inference_method, inference_result, read_value
+):
+    """OpenAI batch output lines carry response.body as an object, not a JSON-encoded string."""
+    provider.files_api.openai_retrieve_file = AsyncMock()
+    input_line = {"custom_id": "req-1", "method": "POST", "url": endpoint, "body": body}
+    provider.files_api.openai_retrieve_file_content = AsyncMock(
+        return_value=MagicMock(body=json.dumps(input_line).encode())
+    )
+    uploaded: dict[str, bytes] = {}
+
+    async def upload(request, file):
+        uploaded[file.filename] = await file.read()
+        return MagicMock(id=f"file-{len(uploaded)}")
+
+    provider.files_api.openai_upload_file = AsyncMock(side_effect=upload)
+    setattr(provider.inference_api, inference_method, AsyncMock(return_value=inference_result))
+
+    batch = await provider.create_batch(
+        CreateBatchRequest(input_file_id="file-in", endpoint=endpoint, completion_window="24h")
+    )
+    await provider._process_batch_impl(batch.id)
+
+    retrieved = await provider.retrieve_batch(RetrieveBatchRequest(batch_id=batch.id))
+    assert retrieved.status == "completed"
+    output = json.loads(uploaded[f"{batch.id}_success.jsonl"])
+    assert output["custom_id"] == "req-1"
+    response_body = output["response"]["body"]
+    assert isinstance(response_body, dict)
+    assert read_value(response_body) == read_value(inference_result.model_dump(mode="json"))
