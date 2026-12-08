@@ -648,9 +648,10 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         )
 
         include_thinking = is_thinking_requested(params.thinking)
-        openai_params = anthropic_request_to_openai(
-            params, reasoning_capable=include_thinking and supports_reasoning(params.model)
-        )
+        # reasoning_capable must reflect the model, not whether thinking was
+        # requested: an explicit thinking-disable (type "disabled") still needs
+        # the model's reasoning capability to map to a wire-level off.
+        openai_params = anthropic_request_to_openai(params, reasoning_capable=supports_reasoning(params.model))
         self._validate_model_allowed(openai_params.model)
 
         result = await self.openai_chat_completion(openai_params)
