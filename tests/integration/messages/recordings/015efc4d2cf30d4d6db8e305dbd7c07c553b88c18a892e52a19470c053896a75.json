@@ -1,0 +1,69 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_with_tool_definitions[txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_with_tool_definitions[txt=vllm/Qwen/Qwen3.5-0.8B]",
+    "url": "http://localhost:8000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What's the weather in San Francisco?"
+        }
+      ],
+      "max_tokens": 2048,
+      "tools": [
+        {
+          "type": "custom",
+          "name": "get_weather",
+          "description": "Get the current weather in a given location",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "type": "string",
+                "description": "The city and state, e.g. San Francisco, CA"
+              }
+            },
+            "required": [
+              "location"
+            ]
+          }
+        }
+      ],
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-873bd11462dde87d",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The user is asking about the weather in San Francisco, CA. I should use the get_weather function with the location parameter set to \"San Francisco, CA\". This is the same city state I was asking about.\n",
+          "signature": "e1bc791959874ec3bc1f66e477e0af37"
+        },
+        {
+          "type": "tool_use",
+          "id": "chatcmpl-tool-a3b146e7cea4b176",
+          "name": "get_weather",
+          "input": {
+            "location": "San Francisco, CA"
+          }
+        }
+      ],
+      "model": "Qwen/Qwen3.5-0.8B",
+      "stop_reason": "tool_use",
+      "usage": {
+        "input_tokens": 295,
+        "output_tokens": 75
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
