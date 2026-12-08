@@ -3,7 +3,7 @@ name: Check semantic PR titles
 run-name: Ensure that PR titles follow the conventional commit spec
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -16,6 +16,8 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
+  statuses: write
 
 jobs:
   title-check:
