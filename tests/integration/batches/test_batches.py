@@ -386,7 +386,7 @@ class TestBatchesIntegration:
         assert result1["response"]["status_code"] == 200
 
         # Verify the response body contains embeddings data
-        response_body1 = json.loads(result1["response"]["body"])
+        response_body1 = result1["response"]["body"]
         assert response_body1["object"] == "list"
         assert "data" in response_body1
         assert len(response_body1["data"]) == 1
@@ -401,7 +401,7 @@ class TestBatchesIntegration:
         assert result2["response"]["status_code"] == 200
 
         # Verify the response body contains embeddings data for list input
-        response_body2 = json.loads(result2["response"]["body"])
+        response_body2 = result2["response"]["body"]
         assert response_body2["object"] == "list"
         assert "data" in response_body2
         assert len(response_body2["data"]) == 3  # Three strings in the list
