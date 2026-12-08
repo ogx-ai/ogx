@@ -965,11 +965,18 @@ def test_openai_chat_completion_structured_output(openai_client, client_with_mod
     # budget leaves no tokens for the constrained answer (vLLM applies the
     # grammar only after the model ends its reasoning, vllm-project/vllm#57726).
     # With thinking off the grammar applies from token 1, so the assertion is
-    # deterministic. Other engines keep the "low" effort steering to bound
-    # default thinking on the CPU record runners.
+    # deterministic. The pinned vLLM (v0.34.0) does not disable thinking from
+    # reasoning_effort "none" alone — the Qwen3.5 template keeps its
+    # server-side enable_thinking default, the model reasons to the budget,
+    # and the answer comes back empty — so thinking is also disabled at the
+    # chat-template-kwarg level, the lever the Qwen3 templates honor on that
+    # release (request-level kwargs override the server default). Other
+    # engines keep the "low" effort steering to bound default thinking on the
+    # CPU record runners.
     steering = (
         {"reasoning_effort": "none"} if provider_type == "remote::vllm" else reasoning_effort_steering(text_model_id)
     )
+    extra_body = {"chat_template_kwargs": {"enable_thinking": False}} if provider_type == "remote::vllm" else None
 
     class AnswerFormat(BaseModel):
         first_name: str
@@ -990,6 +997,7 @@ def test_openai_chat_completion_structured_output(openai_client, client_with_mod
         },
         stream=False,
         **steering,
+        **({"extra_body": extra_body} if extra_body else {}),
     )
     print(response.choices[0].message.content)
     answer = AnswerFormat.model_validate_json(response.choices[0].message.content)
