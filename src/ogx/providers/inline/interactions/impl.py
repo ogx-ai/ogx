@@ -174,7 +174,13 @@ class BuiltinInteractionsImpl(Interactions):
                     "Cannot chain from a non-existent interaction."
                 )
             messages: list[dict[str, Any]] = list(stored["messages"])
-            messages.append({"role": "assistant", "content": stored["output_text"]})
+            # Interactions stored before output_message existed only kept the text,
+            # so fall back to it for them.
+            output_message = stored.get("output_message")
+            if isinstance(output_message, dict):
+                messages.append(output_message)
+            else:
+                messages.append({"role": "assistant", "content": stored["output_text"]})
             messages.extend(self._convert_input_to_openai(None, request.input))
             return messages
 
@@ -504,6 +510,30 @@ class BuiltinInteractionsImpl(Interactions):
 
     # -- Response translation --
 
+    @staticmethod
+    def _assistant_message_for_history(text: str, tool_calls: list[dict[str, Any]]) -> dict[str, Any]:
+        """Build the assistant message that a chained interaction replays as history.
+
+        The tool calls must be kept: a follow-up interaction that sends the
+        function results refers to them by call id, and OpenAI-compatible backends
+        reject a tool message that does not follow an assistant message with that
+        tool call.
+        """
+        message: dict[str, Any] = {"role": "assistant"}
+        if text or not tool_calls:
+            message["content"] = text
+        if tool_calls:
+            message["tool_calls"] = tool_calls
+        return message
+
+    @staticmethod
+    def _history_tool_call(call_id: str, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        }
+
     async def _openai_to_google(
         self,
         response: OpenAIChatCompletion,
@@ -511,6 +541,7 @@ class BuiltinInteractionsImpl(Interactions):
         messages: list[dict[str, Any]],
     ) -> GoogleInteractionResponse:
         outputs: list[GoogleOutputItem] = []
+        history_tool_calls: list[dict[str, Any]] = []
 
         if response.choices:
             choice = response.choices[0]
@@ -524,13 +555,10 @@ class BuiltinInteractionsImpl(Interactions):
                     if not hasattr(tc, "function") or tc.function is None:
                         continue
                     args = normalize_tool_call_arguments(tc.function.arguments, tool_name=tc.function.name or "")
-                    outputs.append(
-                        GoogleFunctionCallOutput(
-                            id=tc.id or f"call_{uuid.uuid4().hex[:24]}",
-                            name=tc.function.name or "",
-                            args=args,
-                        )
-                    )
+                    call_id = tc.id or f"call_{uuid.uuid4().hex[:24]}"
+                    name = tc.function.name or ""
+                    outputs.append(GoogleFunctionCallOutput(id=call_id, name=name, args=args))
+                    history_tool_calls.append(self._history_tool_call(call_id, name, args))
 
         usage = GoogleUsage()
         if response.usage:
@@ -556,6 +584,7 @@ class BuiltinInteractionsImpl(Interactions):
             model=request_model,
             messages=messages,
             output_text=output_text,
+            output_message=self._assistant_message_for_history(output_text, history_tool_calls),
         )
 
         return GoogleInteractionResponse(
@@ -593,6 +622,9 @@ class BuiltinInteractionsImpl(Interactions):
         tool_call_blocks: dict[int, bool] = {}  # tc_index -> started
         tool_call_index_to_block_index: dict[int, int] = {}
         tool_call_arg_filters: dict[int, ToolCallArgumentsStreamFilter] = {}
+        tool_call_ids: dict[int, str] = {}
+        tool_call_names: dict[int, str] = {}
+        tool_call_arguments: dict[int, list[str]] = {}
         output_tokens = 0
         input_tokens = 0
 
@@ -634,17 +666,21 @@ class BuiltinInteractionsImpl(Interactions):
                         tool_call_index_to_block_index[tc_idx] = content_block_index
                         tool_name = tc_delta.function.name if tc_delta.function and tc_delta.function.name else None
                         tool_call_arg_filters[tc_idx] = ToolCallArgumentsStreamFilter(tool_name or "")
+                        tool_call_ids[tc_idx] = tc_delta.id or f"call_{uuid.uuid4().hex[:24]}"
+                        tool_call_names[tc_idx] = tool_name or ""
+                        tool_call_arguments[tc_idx] = []
 
                         yield ContentStartEvent(
                             index=content_block_index,
                             content=_FunctionCallContentRef(
-                                id=tc_delta.id or f"call_{uuid.uuid4().hex[:24]}",
+                                id=tool_call_ids[tc_idx],
                                 name=tool_name,
                             ),
                         )
                         content_block_index += 1
 
                     if tc_delta.function and tc_delta.function.arguments:
+                        tool_call_arguments[tc_idx].append(tc_delta.function.arguments)
                         block_idx = tool_call_index_to_block_index[tc_idx]
                         # Keeps args an object, as on Google's real API, without
                         # buffering the whole argument string -- see ToolCallArgumentsStreamFilter.
@@ -672,13 +708,24 @@ class BuiltinInteractionsImpl(Interactions):
                 yield ContentDeltaEvent(index=block_idx, delta=_FunctionCallDelta(args=trailing))
             yield ContentStopEvent(index=block_idx)
 
+        history_tool_calls = [
+            self._history_tool_call(
+                tool_call_ids[tc_idx],
+                tool_call_names[tc_idx],
+                normalize_tool_call_arguments("".join(tool_call_arguments[tc_idx]), tool_name=tool_call_names[tc_idx]),
+            )
+            for tc_idx in tool_call_index_to_block_index
+        ]
+        output_text = "".join(collected_text)
+
         # Store the interaction for conversation chaining
         await self.store.store_interaction(
             interaction_id=interaction_id,
             created_at=_now_epoch(),
             model=request_model,
             messages=messages,
-            output_text="".join(collected_text),
+            output_text=output_text,
+            output_message=self._assistant_message_for_history(output_text, history_tool_calls),
         )
 
         # Final event

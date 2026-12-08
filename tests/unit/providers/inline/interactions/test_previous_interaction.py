@@ -6,14 +6,34 @@
 
 """Unit tests for previous_interaction_id conversation chaining."""
 
+import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from ogx.core.access_control.access_control import default_policy
+from ogx.core.storage.datatypes import SqliteSqlStoreConfig, SqlStoreReference
+from ogx.core.storage.sqlstore.sqlstore import register_sqlstore_backends
 from ogx.providers.inline.interactions.config import InteractionsConfig
 from ogx.providers.inline.interactions.impl import BuiltinInteractionsImpl
+from ogx.providers.utils.interactions.interactions_store import InteractionsStore
+from ogx_api import (
+    OpenAIChatCompletion,
+    OpenAIChatCompletionChunk,
+    OpenAIChatCompletionResponseMessage,
+    OpenAIChatCompletionToolCall,
+    OpenAIChatCompletionToolCallFunction,
+    OpenAIChoice,
+    OpenAIChoiceDelta,
+    OpenAIChunkChoice,
+)
 from ogx_api.interactions.models import (
     GoogleCreateInteractionRequest,
+    GoogleFunctionDeclaration,
+    GoogleFunctionResponseContent,
+    GoogleInputTurn,
+    GoogleTool,
 )
 
 
@@ -155,3 +175,180 @@ class TestPreviousInteractionId:
         assert messages3[2] == {"role": "user", "content": "How are you?"}
         assert messages3[3] == {"role": "assistant", "content": "I'm doing well!"}
         assert messages3[4] == {"role": "user", "content": "Great to hear."}
+
+
+def _chat_completion_with_tool_call(content: str | None) -> OpenAIChatCompletion:
+    return OpenAIChatCompletion(
+        id="chatcmpl-1",
+        created=0,
+        model="m",
+        choices=[
+            OpenAIChoice(
+                index=0,
+                finish_reason="tool_calls",
+                message=OpenAIChatCompletionResponseMessage(
+                    content=content,
+                    tool_calls=[
+                        OpenAIChatCompletionToolCall(
+                            id="call_weather_1",
+                            function=OpenAIChatCompletionToolCallFunction(
+                                name="get_weather", arguments='{"location": "Paris"}'
+                            ),
+                        )
+                    ],
+                ),
+            )
+        ],
+    )
+
+
+def _streamed_tool_call_chunks() -> list[OpenAIChatCompletionChunk]:
+    def chunk(tool_call: OpenAIChatCompletionToolCall, finish_reason: str | None = None) -> OpenAIChatCompletionChunk:
+        return OpenAIChatCompletionChunk(
+            id="chatcmpl-1",
+            created=0,
+            model="m",
+            choices=[
+                OpenAIChunkChoice(
+                    index=0,
+                    finish_reason=finish_reason,
+                    delta=OpenAIChoiceDelta(tool_calls=[tool_call]),
+                )
+            ],
+        )
+
+    return [
+        chunk(
+            OpenAIChatCompletionToolCall(
+                index=0,
+                id="call_weather_1",
+                function=OpenAIChatCompletionToolCallFunction(name="get_weather", arguments=""),
+            )
+        ),
+        chunk(
+            OpenAIChatCompletionToolCall(
+                index=0, function=OpenAIChatCompletionToolCallFunction(name="", arguments='{"location":')
+            )
+        ),
+        chunk(
+            OpenAIChatCompletionToolCall(
+                index=0, function=OpenAIChatCompletionToolCallFunction(name="", arguments=' "Paris"}')
+            ),
+            finish_reason="tool_calls",
+        ),
+    ]
+
+
+@pytest.fixture
+async def impl_with_real_store():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        backend_name = "sql_interactions_chaining_test"
+        register_sqlstore_backends({backend_name: SqliteSqlStoreConfig(db_path=str(Path(tmpdir) / "interactions.db"))})
+        inference = AsyncMock()
+        inference.routing_table = None
+        instance = BuiltinInteractionsImpl(config=InteractionsConfig(), inference_api=inference, policy=[])
+        instance.store = InteractionsStore(
+            SqlStoreReference(backend=backend_name, table_name="interactions"), default_policy()
+        )
+        await instance.store.initialize()
+        yield instance
+
+
+def _function_result_turn() -> list[GoogleInputTurn]:
+    return [
+        GoogleInputTurn(
+            role="user",
+            content=[
+                GoogleFunctionResponseContent(
+                    type="function_result",
+                    call_id="call_weather_1",
+                    name="get_weather",
+                    result={"temperature_c": 18},
+                )
+            ],
+        )
+    ]
+
+
+def _assert_tool_result_follows_its_tool_call(messages: list) -> None:
+    assistant, tool = messages[-2], messages[-1]
+    assert tool["role"] == "tool"
+    assert tool["tool_call_id"] == "call_weather_1"
+    assert assistant["role"] == "assistant"
+    assert assistant.get("tool_calls") == [
+        {
+            "id": "call_weather_1",
+            "type": "function",
+            "function": {"name": "get_weather", "arguments": '{"location": "Paris"}'},
+        }
+    ]
+
+
+class TestChainingAfterFunctionCall:
+    """A function result sent with previous_interaction_id must follow the call it answers."""
+
+    @pytest.mark.parametrize("content", [None, "Let me check."])
+    async def test_non_streaming_function_call_is_replayed(self, impl_with_real_store, content):
+        impl = impl_with_real_store
+        impl.inference_api.openai_chat_completion = AsyncMock(return_value=_chat_completion_with_tool_call(content))
+        first = await impl.create_interaction(
+            GoogleCreateInteractionRequest(model="m", input="Weather in Paris?", tools=[_WEATHER_TOOL])
+        )
+
+        messages = await impl._build_messages(
+            GoogleCreateInteractionRequest(
+                model="m", input=_function_result_turn(), previous_interaction_id=first.id, tools=[_WEATHER_TOOL]
+            )
+        )
+
+        assert messages[0] == {"role": "user", "content": "Weather in Paris?"}
+        _assert_tool_result_follows_its_tool_call(messages)
+        assert messages[-2].get("content") == content
+
+    async def test_streaming_function_call_is_replayed(self, impl_with_real_store):
+        impl = impl_with_real_store
+
+        async def stream():
+            for c in _streamed_tool_call_chunks():
+                yield c
+
+        impl.inference_api.openai_chat_completion = AsyncMock(return_value=stream())
+        events = await impl.create_interaction(
+            GoogleCreateInteractionRequest(model="m", input="Weather in Paris?", tools=[_WEATHER_TOOL], stream=True)
+        )
+        interaction_id = [e async for e in events][-1].interaction.id
+
+        messages = await impl._build_messages(
+            GoogleCreateInteractionRequest(
+                model="m", input=_function_result_turn(), previous_interaction_id=interaction_id, tools=[_WEATHER_TOOL]
+            )
+        )
+
+        _assert_tool_result_follows_its_tool_call(messages)
+
+    async def test_text_only_interaction_still_replays_text(self, impl_with_real_store):
+        impl = impl_with_real_store
+        completion = _chat_completion_with_tool_call("Hello!")
+        completion.choices[0].message.tool_calls = None
+        impl.inference_api.openai_chat_completion = AsyncMock(return_value=completion)
+        first = await impl.create_interaction(GoogleCreateInteractionRequest(model="m", input="Hi"))
+
+        messages = await impl._build_messages(
+            GoogleCreateInteractionRequest(model="m", input="How are you?", previous_interaction_id=first.id)
+        )
+
+        assert messages == [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello!"},
+            {"role": "user", "content": "How are you?"},
+        ]
+
+
+_WEATHER_TOOL = GoogleTool(
+    function_declarations=[
+        GoogleFunctionDeclaration(
+            name="get_weather",
+            parameters={"type": "object", "properties": {"location": {"type": "string"}}},
+        )
+    ]
+)
