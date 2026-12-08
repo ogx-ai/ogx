@@ -1,0 +1,68 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_completion_stop_sequence[txt=llama-cpp-server/qwen3.5-0.8b-inference:completion:stop_sequence]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "prompt": "Return the exact same sentence and don't add additional words): Michael Jordan was born in the year of 1963",
+      "stop": [
+        "blathering",
+        "1963"
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.completion.Completion",
+      "__data__": {
+        "id": "rec-1e9e6649c011",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "text": ".\n\n<think>\n\n</think>\n\nMichael Jordan was born in the year of "
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "text_completion",
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 19,
+          "prompt_tokens": 25,
+          "total_tokens": 44,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 21,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 21,
+          "prompt_n": 4,
+          "prompt_ms": 25.202,
+          "prompt_per_token_ms": 6.3005,
+          "prompt_per_second": 158.71756209824616,
+          "predicted_n": 19,
+          "predicted_ms": 339.517,
+          "predicted_per_token_ms": 18.862055555555557,
+          "predicted_per_second": 53.016491074084655
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

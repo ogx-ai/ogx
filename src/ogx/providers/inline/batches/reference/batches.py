@@ -709,14 +709,14 @@ class ReferenceBatchesImpl(Batches):
                 chat_response = await self.inference_api.openai_chat_completion(chat_params)
 
                 # this is for mypy, we don't allow streaming so we'll get the right type
-                assert hasattr(chat_response, "model_dump_json"), "Chat response must have model_dump_json method"
+                assert hasattr(chat_response, "model_dump"), "Chat response must have model_dump method"
                 return {
                     "id": request_id,
                     "custom_id": request.custom_id,
                     "response": {
                         "status_code": 200,
                         "request_id": request_id,  # TODO: should this be different?
-                        "body": chat_response.model_dump_json(),
+                        "body": chat_response.model_dump(mode="json"),
                     },
                 }
             elif request.url == "/v1/completions":
@@ -724,32 +724,28 @@ class ReferenceBatchesImpl(Batches):
                 completion_response = await self.inference_api.openai_completion(completion_params)
 
                 # this is for mypy, we don't allow streaming so we'll get the right type
-                assert hasattr(completion_response, "model_dump_json"), (
-                    "Completion response must have model_dump_json method"
-                )
+                assert hasattr(completion_response, "model_dump"), "Completion response must have model_dump method"
                 return {
                     "id": request_id,
                     "custom_id": request.custom_id,
                     "response": {
                         "status_code": 200,
                         "request_id": request_id,
-                        "body": completion_response.model_dump_json(),
+                        "body": completion_response.model_dump(mode="json"),
                     },
                 }
             else:  # /v1/embeddings
                 embeddings_response = await self.inference_api.openai_embeddings(
                     OpenAIEmbeddingsRequestWithExtraBody(**request.body)
                 )
-                assert hasattr(embeddings_response, "model_dump_json"), (
-                    "Embeddings response must have model_dump_json method"
-                )
+                assert hasattr(embeddings_response, "model_dump"), "Embeddings response must have model_dump method"
                 return {
                     "id": request_id,
                     "custom_id": request.custom_id,
                     "response": {
                         "status_code": 200,
                         "request_id": request_id,  # TODO: should this be different?
-                        "body": embeddings_response.model_dump_json(),
+                        "body": embeddings_response.model_dump(mode="json"),
                     },
                 }
         except Exception as e:
