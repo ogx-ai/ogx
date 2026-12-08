@@ -251,6 +251,18 @@ runs:
         # into every request's chat_template_kwargs, request values taking
         # precedence.
         #
+        # --reasoning-parser qwen3: the model's own parser, not deepseek_r1. The
+        # legacy deepseek_r1 parser is request-blind and its non-streaming path
+        # assumes that an output with no think-end tag is entirely reasoning: a
+        # thinking-off request (the structured-output test sends
+        # chat_template_kwargs enable_thinking:false) came back with its entire
+        # grammar-constrained answer in the reasoning field and content null —
+        # and the same response in content when streamed, so the two paths
+        # disagreed. The qwen3 parser is built per request with the request's
+        # effective chat_template_kwargs: thinking off puts the whole response in
+        # content (both modes); thinking on splits at the think-end tag exactly as
+        # deepseek_r1 does, so the existing vllm recordings are unaffected.
+        #
         # --enforce-eager: the compiled (torch.compile/inductor) path AOT-compiles
         # kernels with g++ at engine init, which a 4-vCPU runner allocation cannot
         # finish inside the 15-minute startup budget (the engine stalls with "No
@@ -293,7 +305,7 @@ runs:
           --enable-auto-tool-choice \
           --tool-call-parser qwen3_coder \
           --default-chat-template-kwargs '{"enable_thinking": true}' \
-          --reasoning-parser deepseek_r1 \
+          --reasoning-parser qwen3 \
           --max-model-len 16384 \
           --mm-processor-kwargs '{"max_pixels": 200704}' \
           --gpu-memory-utilization 0.5 \

@@ -970,7 +970,11 @@ def test_openai_chat_completion_structured_output(openai_client, client_with_mod
     # server-side enable_thinking default, the model reasons to the budget,
     # and the answer comes back empty — so thinking is also disabled at the
     # chat-template-kwarg level, the lever the Qwen3 templates honor on that
-    # release (request-level kwargs override the server default). Other
+    # release (request-level kwargs override the server default). The vllm
+    # lane's --reasoning-parser qwen3 is request-aware: built per request with
+    # these kwargs, with thinking off it puts the constrained answer in content
+    # (the legacy deepseek_r1 parser instead classifies the whole response as
+    # reasoning — see the setup-vllm action for the full account). Other
     # engines keep the "low" effort steering to bound default thinking on the
     # CPU record runners.
     steering = (
