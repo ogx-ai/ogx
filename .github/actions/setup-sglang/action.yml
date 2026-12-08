@@ -1,5 +1,5 @@
 name: Setup SGLang
-description: Start an SGLang CPU server with SGLANG_MODEL, defaulting to Qwen3-0.6B
+description: Start an SGLang CPU server with SGLANG_MODEL, defaulting to Qwen3.5-0.8B
 inputs:
   port:
     description: 'Port for the SGLang server'
@@ -14,10 +14,10 @@ runs:
         PORT: ${{ inputs.port }}
       run: |
         set -euo pipefail
-        MODEL="${SGLANG_MODEL:-Qwen/Qwen3-0.6B}"
+        MODEL="${SGLANG_MODEL:-Qwen/Qwen3.5-0.8B}"
         CPU_FEATURE=amx_tile
         SERVER_ARGS=()
-        if [[ "$MODEL" == "Qwen/Qwen3-0.6B" ]]; then
+        if [[ "$MODEL" == "Qwen/Qwen3.5-0.8B" ]]; then
           SERVER_ARGS+=(--tool-call-parser qwen --reasoning-parser qwen3)
         fi
         # Use the AMX path of the pinned Xeon image. AVX-512-only runners can pass

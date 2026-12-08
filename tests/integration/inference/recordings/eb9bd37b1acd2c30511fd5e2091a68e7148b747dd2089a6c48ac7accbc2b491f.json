@@ -1,0 +1,116 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tools[txt=llama-cpp-server/qwen3.5-0.8b-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "stream": false,
+      "tool_choice": "required",
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get the current weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "location": {
+                  "type": "string",
+                  "description": "The city and state (both required), e.g. San Francisco, CA."
+                }
+              },
+              "required": [
+                "location"
+              ]
+            }
+          }
+        }
+      ],
+      "reasoning_effort": "none"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-eb9bd37b1acd",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "I am a weather assistant!\n\nTo give you the most current details, please specify the **current date**.\n\nOnce you provide your date, I will check the current weather forecast for **San Francisco, CA** to give you an accurate update. If you prefer to use a local time zone, please let me know what time zone you are in (e.g., Pacific Time, Central Time, etc.) so I can help you translate it.\n\nWhat date is this?\n*(Optional: Specify local time zone if needed)*",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": [
+                {
+                  "id": "OQKf77287NPBy8biGxtghJsR7VN4DvSX",
+                  "function": {
+                    "arguments": "{\"location\":\"San Francisco, CA\"}",
+                    "name": "get_weather"
+                  },
+                  "type": "function"
+                }
+              ]
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 137,
+          "prompt_tokens": 309,
+          "total_tokens": 446,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 309,
+          "prompt_ms": 429.447,
+          "prompt_per_token_ms": 1.3897961165048545,
+          "prompt_per_second": 719.5300002095719,
+          "predicted_n": 137,
+          "predicted_ms": 2826.1,
+          "predicted_per_token_ms": 20.78014705882353,
+          "predicted_per_second": 48.12285481759315
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

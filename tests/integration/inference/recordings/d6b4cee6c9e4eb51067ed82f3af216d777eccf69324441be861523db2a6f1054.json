@@ -1,0 +1,55 @@
+{
+  "test_id": "tests/integration/inference/test_provider_error_recording.py::TestProviderErrorRecording::test_provider_rejects_invalid_base64_image[txt=sglang/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What is in this image?"
+            },
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,not_valid_base64_data!!!"
+              }
+            }
+          ]
+        }
+      ],
+      "max_tokens": 4096
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3.5-0.8B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": null,
+    "is_streaming": false,
+    "is_exception": true,
+    "exception_data": {
+      "category": "provider_sdk",
+      "provider": "openai",
+      "type": "BadRequestError",
+      "message": "Error code: 400 - An exception occurred while loading IMAGE data at index 0: Error while loading data ImageData(url='data:image/png;base64,not_valid_base64_data!!!', detail='auto', max_dynamic_patch=Non...: Non-base64 digit found",
+      "status_code": 400,
+      "body": {
+        "object": "error",
+        "message": "An exception occurred while loading IMAGE data at index 0: Error while loading data ImageData(url='data:image/png;base64,not_valid_base64_data!!!', detail='auto', max_dynamic_patch=Non...: Non-base64 digit found",
+        "type": "BadRequestError",
+        "param": null,
+        "code": 400
+      }
+    },
+    "exception_message": "Error code: 400 - An exception occurred while loading IMAGE data at index 0: Error while loading data ImageData(url='data:image/png;base64,not_valid_base64_data!!!', detail='auto', max_dynamic_patch=Non...: Non-base64 digit found"
+  },
+  "id_normalization_mapping": {}
+}

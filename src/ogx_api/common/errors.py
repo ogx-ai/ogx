@@ -355,6 +355,19 @@ class ContextLengthExceededError(OGXError):
     code = "context_length_exceeded"
 
 
+class RecordingNotFoundError(OGXError):
+    """Raised by the API recording layer when a replay-mode lookup misses.
+
+    Maps to HTTP 500 with the ``recording_not_found`` code so that CI triage
+    (and a human reading a red lane) can distinguish a missing recording —
+    which needs a re-record, not a fix — from a genuine failure of a recorded
+    response. Only ever raised in test/recording mode.
+    """
+
+    status_code: httpx2.codes = httpx2.codes.INTERNAL_SERVER_ERROR
+    code = "recording_not_found"
+
+
 class InternalServerError(OGXError):
     """
     A generic server side error that is not caused by the user's request. Sensitive data
