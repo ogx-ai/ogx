@@ -1061,3 +1061,52 @@ async def test_output_file_response_body_is_a_json_object(
     response_body = output["response"]["body"]
     assert isinstance(response_body, dict)
     assert read_value(response_body) == read_value(inference_result.model_dump(mode="json"))
+
+
+async def test_error_file_line_has_openai_shape(provider):
+    """Error file lines mirror the output-line shape (live-verified).
+
+    The per-request error path is reached by a request that passes creation
+    validation but fails during inference (the validation layer fails the
+    whole batch for invalid request bodies before processing starts).
+    """
+    provider.files_api.openai_retrieve_file = AsyncMock()
+    input_line = {
+        "custom_id": "req-err",
+        "method": "POST",
+        "url": "/v1/chat/completions",
+        "body": {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]},
+    }
+    provider.files_api.openai_retrieve_file_content = AsyncMock(
+        return_value=MagicMock(body=json.dumps(input_line).encode())
+    )
+    uploaded: dict[str, bytes] = {}
+
+    async def upload(request, file):
+        uploaded[file.filename] = await file.read()
+        return MagicMock(id=f"file-{len(uploaded)}")
+
+    provider.files_api.openai_upload_file = AsyncMock(side_effect=upload)
+    provider.inference_api.openai_chat_completion = AsyncMock(side_effect=RuntimeError("inference down"))
+
+    batch = await provider.create_batch(
+        CreateBatchRequest(input_file_id="file-in", endpoint="/v1/chat/completions", completion_window="24h")
+    )
+    await provider._process_batch_impl(batch.id)
+
+    retrieved = await provider.retrieve_batch(RetrieveBatchRequest(batch_id=batch.id))
+    assert retrieved.status == "completed"
+    assert f"{batch.id}_error.jsonl" in uploaded
+    error = json.loads(uploaded[f"{batch.id}_error.jsonl"])
+    # Error file lines mirror the output-line shape (live-verified against the
+    # real OpenAI batch API): {id, custom_id, response: {status_code, request_id,
+    # body: {error: {message, type, param, code}}}, error: null}
+    assert error["custom_id"] == "req-err"
+    resp = error["response"]
+    assert resp["status_code"] == 500
+    assert "request_id" in resp
+    body_error = resp["body"]["error"]
+    assert "message" in body_error
+    assert body_error["type"] == "api_error"
+    assert "code" in body_error
+    assert error["error"] is None
