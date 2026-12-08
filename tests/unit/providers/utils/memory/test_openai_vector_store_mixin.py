@@ -294,6 +294,24 @@ class TestOpenAIVectorStoreMixin:
             ),
         )
 
+    async def test_attached_chunks_use_the_file_id_as_document_id(
+        self, mock_inference_api, mock_files_api, mock_kvstore
+    ):
+        """Search results report metadata["document_id"] as their file_id, so a document id
+        chosen by the file processor must not survive into the stored chunks."""
+        mixin = self._make_attach_mixin(mock_inference_api, mock_files_api, mock_kvstore, num_chunks=2)
+        for chunk in mixin.file_processor_api.process_file.return_value.chunks:
+            chunk.metadata["document_id"] = "processor-generated-uuid"
+
+        result = await self._attach(mixin)
+
+        assert result.status == "completed"
+        inserted = [c for call in mixin.insert_chunks.await_args_list for c in call.args[0].chunks]
+        assert len(inserted) == 2
+        for chunk in inserted:
+            assert chunk.metadata["document_id"] == "test_file_id"
+            assert chunk.chunk_metadata.document_id == "test_file_id"
+
     async def test_attach_embeds_large_file_in_batches(self, mock_inference_api, mock_files_api, mock_kvstore):
         """A file with more chunks than one embeddings request accepts (2048) is embedded in
         batches, in order, and every chunk is inserted with its own embedding."""
