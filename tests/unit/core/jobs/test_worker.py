@@ -7,6 +7,10 @@
 """Unit tests for worker job execution (the in-process pieces of the worker loop)."""
 
 import asyncio
+import multiprocessing as mp
+import os
+import signal
+import time
 
 import pytest
 
@@ -15,6 +19,7 @@ from ogx.core.jobs import worker
 from ogx.core.jobs.queue import JobQueue
 from ogx.core.jobs.worker import WorkerConfig, WorkerPool, _execute_job, _worker_main
 from ogx.core.request_headers import get_authenticated_user
+from ogx.core.storage.datatypes import SqliteSqlStoreConfig
 from ogx_api import ResourceNotFoundError
 from ogx_api.common.job_types import JobStatus
 from ogx_api.file_processors import ProcessFileResponse
@@ -395,3 +400,75 @@ def test_worker_pool_cleans_up_partial_start_failure(monkeypatch) -> None:
     assert not first.alive
     assert pool._processes == []
     assert not pool._started
+
+
+def _orphan_test_server(handoff: mp.Queue, config: WorkerConfig) -> None:
+    """Stands in for the server: spawns a production worker process, then idles.
+
+    Mirrors WorkerPool._spawn_process (same entrypoint, same arguments, daemon
+    worker) minus the pool machinery this test does not need.
+    """
+    ctx = mp.get_context("spawn")
+    stop_event = ctx.Event()
+    proc = ctx.Process(target=_worker_main, args=(config, stop_event), daemon=True)
+    proc.start()
+    handoff.put(proc.pid)
+    time.sleep(600)
+
+
+def _proc_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
+    """A worker whose server dies exits on its own instead of running forever.
+
+    A stand-in "server" process spawns a real production worker (_worker_main,
+    the same entrypoint WorkerPool spawns) against a file-based SQL queue with
+    no providers. SIGKILLs the server (no shutdown path runs, as with a
+    harness port-kill) and asserts the worker — which only its dead parent
+    could have signalled — detects the re-parenting and exits on its own.
+    Waits for the queue file first, because the spawn child only becomes a
+    production worker (queue initialized, parent PID captured) once it has
+    connected to the store, well after the process exists.
+    """
+    config = WorkerConfig(
+        backends={"sql_default": SqliteSqlStoreConfig(db_path=str(tmp_path / "jobs.db"))},
+        jobs_backend="sql_default",
+    )
+    ctx = mp.get_context("spawn")
+    handoff = ctx.Queue()
+    server = ctx.Process(target=_orphan_test_server, args=(handoff, config))
+    server.start()
+
+    worker_pid: int | None = None
+    try:
+        worker_pid = handoff.get(timeout=120)
+        queue_db = tmp_path / "jobs.db"
+
+        deadline = time.monotonic() + 120
+        while not queue_db.exists() and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert queue_db.exists(), "worker never connected to the queue"
+
+        assert _proc_alive(worker_pid), "worker died before the parent was killed"
+
+        os.kill(server.pid, signal.SIGKILL)
+
+        deadline = time.monotonic() + 60
+        while _proc_alive(worker_pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not _proc_alive(worker_pid), "worker outlived its server"
+    finally:
+        if worker_pid is not None and _proc_alive(worker_pid):
+            os.kill(worker_pid, signal.SIGKILL)
+        server.join(timeout=10)
+        if server.is_alive():
+            server.kill()
+            server.join(timeout=5)

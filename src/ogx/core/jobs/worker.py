@@ -176,6 +176,16 @@ async def _run_maintenance(
         await queue.purge_expired()
 
 
+def _server_still_present(parent_pid: int) -> bool:
+    """Whether this worker's parent (the server process) is still alive.
+
+    When the parent dies, the kernel re-parents the worker to init (POSIX), so
+    a changed PID is a reliable liveness signal even when the server is killed
+    without running its shutdown path.
+    """
+    return os.getppid() == parent_pid
+
+
 async def _run_worker(config: WorkerConfig, stop_event: EventType) -> None:
     register_sqlstore_backends(config.backends)
     store = await get_system_sqlstore(SqlStoreReference(backend=config.jobs_backend, table_name=config.jobs_table))
@@ -193,9 +203,21 @@ async def _run_worker(config: WorkerConfig, stop_event: EventType) -> None:
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     logger.info("Worker started", worker_id=worker_id, providers=[provider_id for _, provider_id in impls])
 
+    # The pool's supervisor and stop event live in the server process, so a
+    # worker cannot be signalled by it after the server dies. Detect parent
+    # death directly: an orphaned pool would otherwise keep leasing jobs
+    # forever, while any queued work is already safe in the SQL queue for the
+    # (re)started server's pool to drain.
+    parent_pid = os.getppid()
+
     loop = asyncio.get_running_loop()
     last_maintenance = 0.0
     while not stop_event.is_set():
+        if not _server_still_present(parent_pid):
+            # Checked at the top of the loop so an in-flight job always
+            # finishes first (its lease prevents a duplicate run).
+            logger.info("Parent server process is gone; exiting worker", worker_id=worker_id)
+            break
         now = loop.time()
         purge_expired = now - last_maintenance >= config.maintenance_interval_seconds
         await _run_maintenance(queue, impls, purge_expired=purge_expired, worker_id=worker_id)

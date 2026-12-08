@@ -28,7 +28,10 @@ FileProcessorJobProxy  --enqueue-->  ┌─────────────�
   Descriptors preserve secret config values and access policies, sibling providers are wired
   after reconstruction, and the enqueue-time authenticated identity is restored for each
   invocation and terminal cleanup. The parent supervises crashed workers, restarts them with
-  bounded backoff, and exposes pool failure through the stack health endpoints.
+  bounded backoff, and exposes pool failure through the stack health endpoints. The reverse
+  case — the server dying — is handled inside the worker: since all pool supervision lives in
+  the parent, an orphaned worker detects its re-parenting, lets its in-flight job finish, and
+  exits (queued work is already safe in the SQL queue for a restarted server's pool to drain).
 - **`proxy.py` — `JobBackedProxy`**: the API-agnostic proxy the server mounts in place of a
   worker-mode provider. It only enqueues and reads job state (`_enqueue`, `_run_blocking`,
   `_get`, `_cancel`, `_list`). APIs register a proxy factory via `register_worker_proxy`;
