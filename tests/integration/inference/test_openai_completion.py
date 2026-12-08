@@ -959,28 +959,6 @@ def test_openai_chat_completion_with_tool_choice_none(openai_client, text_model_
 )
 def test_openai_chat_completion_structured_output(openai_client, client_with_models, text_model_id, test_case):
     skip_if_doesnt_support_json_schema(client_with_models, text_model_id)
-    provider_type = provider_from_model(client_with_models, text_model_id).provider_type
-    # vLLM: pin thinking off explicitly. The CI vLLM server serves the model
-    # with thinking on by default, and a model that reasons to the token
-    # budget leaves no tokens for the constrained answer (vLLM applies the
-    # grammar only after the model ends its reasoning, vllm-project/vllm#57726).
-    # With thinking off the grammar applies from token 1, so the assertion is
-    # deterministic. The pinned vLLM (v0.34.0) does not disable thinking from
-    # reasoning_effort "none" alone — the Qwen3.5 template keeps its
-    # server-side enable_thinking default, the model reasons to the budget,
-    # and the answer comes back empty — so thinking is also disabled at the
-    # chat-template-kwarg level, the lever the Qwen3 templates honor on that
-    # release (request-level kwargs override the server default). The vllm
-    # lane's --reasoning-parser qwen3 is request-aware: built per request with
-    # these kwargs, with thinking off it puts the constrained answer in content
-    # (the legacy deepseek_r1 parser instead classifies the whole response as
-    # reasoning — see the setup-vllm action for the full account). Other
-    # engines keep the "low" effort steering to bound default thinking on the
-    # CPU record runners.
-    steering = (
-        {"reasoning_effort": "none"} if provider_type == "remote::vllm" else reasoning_effort_steering(text_model_id)
-    )
-    extra_body = {"chat_template_kwargs": {"enable_thinking": False}} if provider_type == "remote::vllm" else None
 
     class AnswerFormat(BaseModel):
         first_name: str
@@ -1000,8 +978,7 @@ def test_openai_chat_completion_structured_output(openai_client, client_with_mod
             },
         },
         stream=False,
-        **steering,
-        **({"extra_body": extra_body} if extra_body else {}),
+        **reasoning_effort_steering(text_model_id),
     )
     print(response.choices[0].message.content)
     answer = AnswerFormat.model_validate_json(response.choices[0].message.content)

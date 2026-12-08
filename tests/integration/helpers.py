@@ -86,15 +86,20 @@ def reasoning_effort_steering(model_id: str) -> dict:
     """
     if not supports_reasoning(model_id):
         return {}
-    if "llama-cpp" in model_id or "sglang" in model_id:
+    if "llama-cpp" in model_id or "sglang" in model_id or "vllm" in model_id:
         # llama.cpp maps reasoning_effort "none" to enable_thinking=false;
         # any other value is a no-op template kwarg for the Qwen models and
         # leaves thinking on. SGLang (with a --reasoning-parser configured)
         # behaves the same way: "none" turns thinking off, while any other
         # value the model ignores and thinks through the whole output budget,
-        # leaving the visible content empty. With thinking off these content
-        # tests can't overrun the output budget and finish much faster on the
-        # CPU runners. Tests that need reasoning (e.g. the passthrough test)
-        # send no effort and keep the server default.
+        # leaving the visible content empty. vLLM's request-aware qwen3
+        # reasoning parser does the same: "none" keeps the model out of
+        # thinking mode, while any other value leaves the server's default
+        # thinking on (the legacy deepseek_r1 parser the lane used until
+        # recently ignored the kwarg; see the setup-vllm action). With
+        # thinking off these content tests can't overrun the output budget
+        # and finish much faster on the CPU runners. Tests that need
+        # reasoning (e.g. the passthrough test) send no effort and keep the
+        # server default.
         return {"reasoning_effort": "none"}
     return {"reasoning_effort": "low"}
