@@ -241,8 +241,9 @@ class TestBatchesIntegration:
             assert "response" in result
 
             assert result["response"]["status_code"] == 200
-            assert "body" in result["response"]
-            assert "choices" in result["response"]["body"]
+            body = result["response"]["body"]
+            assert isinstance(body, dict), f"response.body should be a JSON object, got {type(body).__name__}"
+            assert "choices" in body
 
         assert final_batch.error_file_id is not None, "Error file should exist for failed requests"
 
