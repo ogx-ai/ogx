@@ -683,7 +683,12 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         if not isinstance(result, AnthropicMessageResponse):
             raise RuntimeError("Received streaming response from non-streaming request")
 
-        return AnthropicCountTokensResponse(input_tokens=result.usage.input_tokens)
+        # The round-trip usage follows Anthropic semantics, where input_tokens
+        # excludes the backend's prompt-prefix-cache portion
+        # (cache_read_input_tokens, e.g. llama.cpp's unified KV template cache);
+        # the count covers the whole prompt, so the cached portion is added back.
+        usage = result.usage
+        return AnthropicCountTokensResponse(input_tokens=usage.input_tokens + (usage.cache_read_input_tokens or 0))
 
     #
     # The model_dump implementations are to avoid serializing the extra fields,
