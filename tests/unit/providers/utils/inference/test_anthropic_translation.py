@@ -1326,8 +1326,8 @@ class TestThinkingToReasoningEffort:
     def test_adaptive_leaves_the_effort_to_the_backend(self):
         assert thinking_to_reasoning_effort(AnthropicThinkingConfig(type="adaptive")) is None
 
-    def test_disabled_sends_no_effort(self):
-        assert thinking_to_reasoning_effort(AnthropicThinkingConfig(type="disabled")) is None
+    def test_disabled_maps_to_the_none_effort(self):
+        assert thinking_to_reasoning_effort(AnthropicThinkingConfig(type="disabled")) == "none"
 
     @pytest.mark.parametrize(
         "thinking,requested",
@@ -1363,10 +1363,23 @@ class TestThinkingRequestTranslation:
             anthropic_request_to_openai(_thinking_request(config), reasoning_capable=False)
 
     @pytest.mark.parametrize("capable", [True, False])
-    def test_no_thinking_and_disabled_thinking_send_no_effort(self, capable):
-        for thinking in (None, AnthropicThinkingConfig(type="disabled")):
-            result = anthropic_request_to_openai(_thinking_request(thinking), reasoning_capable=capable)
-            assert result.reasoning_effort is None
+    def test_no_thinking_sends_no_effort(self, capable):
+        result = anthropic_request_to_openai(_thinking_request(None), reasoning_capable=capable)
+        assert result.reasoning_effort is None
+
+    def test_disabled_on_a_reasoning_model_sends_an_explicit_off(self):
+        """The off must reach the wire, or a backend that thinks by default ignores it."""
+        result = anthropic_request_to_openai(
+            _thinking_request(AnthropicThinkingConfig(type="disabled")), reasoning_capable=True
+        )
+        assert result.reasoning_effort == "none"
+
+    def test_disabled_on_a_non_reasoning_model_is_dropped(self):
+        """Non-reasoning models do not think anyway and would reject the parameter."""
+        result = anthropic_request_to_openai(
+            _thinking_request(AnthropicThinkingConfig(type="disabled")), reasoning_capable=False
+        )
+        assert result.reasoning_effort is None
 
 
 def _completion(message: SimpleNamespace, finish_reason: str = "stop") -> SimpleNamespace:
