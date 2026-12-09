@@ -47,6 +47,7 @@ from ogx_api import (
     OpenAIMessageParam,
     validate_embeddings_input_is_text,
 )
+from ogx_api.common.errors import ImageFetchError
 from ogx_api.messages.models import (
     AnthropicCountTokensRequest,
     AnthropicCountTokensResponse,
@@ -440,8 +441,9 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                         if c.type == "image_url" and c.image_url and c.image_url.url and "http" in c.image_url.url:
                             localize_result = await localize_image_content(c.image_url.url)
                             if localize_result is None:
-                                raise ValueError(
-                                    f"Failed to localize image content from {c.image_url.url[:42]}{'...' if len(c.image_url.url) > 42 else ''}"
+                                raise ImageFetchError(
+                                    f"Failed to localize image content from {c.image_url.url[:42]}{'...' if len(c.image_url.url) > 42 else ''}",
+                                    code="invalid_image_url",
                                 )
                             content, format = localize_result
                             c.image_url.url = f"data:image/{format};base64,{base64.b64encode(content).decode('utf-8')}"
