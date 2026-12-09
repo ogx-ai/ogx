@@ -570,6 +570,30 @@ class TestOpenAIMixinAnthropicCountTokens:
         assert call_args.tools is not None
         mixin.anthropic_messages = original_anthropic_messages
 
+    async def test_count_tokens_includes_cached_input_tokens(self, mixin, mock_client_context):
+        """Backends with prompt-prefix caching (e.g. llama.cpp's unified KV) report the
+        cached portion as cache_read_input_tokens, excluded from input_tokens; the count
+        covers the whole prompt, so it is added back."""
+        mock_response = AnthropicMessageResponse(
+            id="msg_test",
+            content=[AnthropicTextBlock(text="Hi")],
+            model="gpt-4",
+            stop_reason="max_tokens",
+            usage=AnthropicUsage(input_tokens=4, output_tokens=1, cache_read_input_tokens=8),
+        )
+
+        original_anthropic_messages = mixin.anthropic_messages
+        mixin.anthropic_messages = AsyncMock(return_value=mock_response)
+
+        request = AnthropicCountTokensRequest(
+            model="gpt-4",
+            messages=[AnthropicMessage(role="user", content="Hello")],
+        )
+        result = await mixin.anthropic_count_tokens(request)
+
+        assert result.input_tokens == 12
+        mixin.anthropic_messages = original_anthropic_messages
+
 
 class TestOpenAIMixinAnthropicThinking:
     """anthropic_messages() maps thinking onto reasoning_effort for reasoning models only."""
