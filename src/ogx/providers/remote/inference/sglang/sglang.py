@@ -112,7 +112,46 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
         params = params.model_copy()
         if params.max_tokens is None and self.config.max_tokens:
             params.max_tokens = self.config.max_tokens
-        return await super().openai_chat_completion(params)
+        result = await super().openai_chat_completion(params)
+        if params.parallel_tool_calls is False:
+            return self._enforce_single_tool_call(params, result)
+        return result
+
+    def _enforce_single_tool_call(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+        result: OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk],
+    ) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
+        """Honor parallel_tool_calls=False even though the server ignores it.
+
+        SGLang accepts the parameter but does not apply it: the model can
+        still emit several tool calls in one turn. The API contract is at most
+        one tool call with the flag off, so truncate the response to the first
+        call. In an agent loop the dropped call resurfaces on the next turn,
+        which is exactly what the flag promises (serialized tool calls).
+        """
+        if isinstance(result, AsyncIterator):
+            return self._enforce_single_tool_call_stream(params, result)
+        tool_calls = result.choices[0].message.tool_calls
+        if tool_calls is not None and len(tool_calls) > 1:
+            result.choices[0].message.tool_calls = [tool_calls[0]]
+        return result
+
+    async def _enforce_single_tool_call_stream(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+        stream: AsyncIterator[OpenAIChatCompletionChunk],
+    ) -> AsyncIterator[OpenAIChatCompletionChunk]:
+        kept_index: int | None = None
+        async for chunk in stream:
+            for choice in chunk.choices:
+                tool_calls = choice.delta.tool_calls if choice.delta is not None else None
+                if not tool_calls:
+                    continue
+                if kept_index is None:
+                    kept_index = tool_calls[0].index
+                choice.delta.tool_calls = [tc for tc in tool_calls if tc.index == kept_index]
+            yield chunk
 
     async def openai_chat_completions_with_reasoning(
         self,
