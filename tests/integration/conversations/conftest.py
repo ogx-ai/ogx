@@ -10,7 +10,6 @@
 from tests.integration.fixtures.common import (  # noqa: F401
     ogx_client,
     openai_client,
-    require_server,
 )
 
 # Item-id semantics fixtures and divergence-marker hook (see the fixtures module)

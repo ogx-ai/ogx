@@ -76,30 +76,40 @@ def is_ollama_reasoning_model(client: OgxClient, model_id: str) -> bool:
 
 
 def reasoning_effort_steering(model_id: str) -> dict:
-    """Explicit reasoning-effort steering for chat-completion tests on reasoning models.
+    """Explicit reasoning-effort steering for chat-completion tests.
 
-    Models that reason by default apply their own medium reasoning effort
-    when the caller sends none; on the CPU record runners that rambles past
-    the client timeout even for trivial prompts. These tests assert on answer
-    content, not reasoning, so they set the effort explicitly (tests that
-    exercise reasoning set it themselves).
+    The suite's default for non-reasoning tests is thinking off: models that
+    reason by default apply their own medium reasoning effort when the
+    caller sends none, which on the CPU record runners rambles past the
+    client timeout even for trivial prompts. Tests that exercise reasoning
+    set the effort themselves (or send none, for the passthrough test, to
+    keep the server default).
     """
     if not supports_reasoning(model_id):
         return {}
-    if "llama-cpp" in model_id or "sglang" in model_id or "vllm" in model_id:
-        # llama.cpp maps reasoning_effort "none" to enable_thinking=false;
-        # any other value is a no-op template kwarg for the Qwen models and
-        # leaves thinking on. SGLang (with a --reasoning-parser configured)
-        # behaves the same way: "none" turns thinking off, while any other
-        # value the model ignores and thinks through the whole output budget,
-        # leaving the visible content empty. vLLM's request-aware qwen3
-        # reasoning parser does the same: "none" keeps the model out of
-        # thinking mode, while any other value leaves the server's default
-        # thinking on (the legacy deepseek_r1 parser the lane used until
-        # recently ignored the kwarg; see the setup-vllm action). With
-        # thinking off these content tests can't overrun the output budget
-        # and finish much faster on the CPU runners. Tests that need
-        # reasoning (e.g. the passthrough test) send no effort and keep the
-        # server default.
-        return {"reasoning_effort": "none"}
-    return {"reasoning_effort": "low"}
+    if model_id.startswith("ollama/"):
+        # Workaround: Ollama does not implement tool_choice (listed as
+        # unsupported in https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx;
+        # see ollama/ollama#17921 and ollama/ollama#11171), so whether a tool
+        # gets called is the model's own choice. With thinking off,
+        # Qwen3.5-0.8B answers from memory instead of calling in ~9/10 runs
+        # (the persona system prompt in the tool tests makes it worse); with
+        # low effort it calls in 10/10 runs (measured on the record runner).
+        # To remove: once Ollama enforces tool_choice, drop this branch so
+        # ollama joins the blanket "none" below, then re-record the ollama
+        # tool-test recordings (test_openai_chat_completion_with_tools,
+        # streamed and unstreamed) via the record workflow.
+        return {"reasoning_effort": "low"}
+    # llama.cpp maps reasoning_effort "none" to enable_thinking=false;
+    # any other value is a no-op template kwarg for the Qwen models and
+    # leaves thinking on. SGLang (with a --reasoning-parser configured)
+    # behaves the same way: "none" turns thinking off, while any other
+    # value the model ignores and thinks through the whole output budget,
+    # leaving the visible content empty. vLLM's request-aware qwen3
+    # reasoning parser does the same: "none" keeps the model out of
+    # thinking mode, while any other value leaves the server's default
+    # thinking on (the legacy deepseek_r1 parser the lane used until
+    # recently ignored the kwarg; see the setup-vllm action). With
+    # thinking off these content tests can't overrun the output budget
+    # and finish much faster on the CPU runners.
+    return {"reasoning_effort": "none"}

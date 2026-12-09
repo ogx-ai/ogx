@@ -31,6 +31,7 @@ from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.stack import run_config_from_dynamic_config_spec
 from ogx.core.utils.config_resolution import resolve_config_or_distro
 from ogx.env import get_env_or_fail
+from tests.integration.fixtures.thinking_off import is_library_client, with_thinking_off
 
 DEFAULT_PORT = 8321
 
@@ -243,8 +244,18 @@ def ogx_client(request):
     patch_httpx_for_test_id()
 
     client = instantiate_ogx_client(request.session)
+    if not is_library_client(client):
+        client = with_thinking_off(client)
     print(f"ogx_client instantiated in {time.time() - start_time:.3f}s")
     return client
+
+
+@pytest.fixture(scope="session")
+def server_client(ogx_client):
+    """The server-mode OGX client; skips when the suite runs the library client."""
+    if is_library_client(ogx_client):
+        pytest.skip("Server-only client; not available in library-client mode")
+    return ogx_client
 
 
 @pytest.fixture(scope="session")
@@ -398,23 +409,10 @@ def instantiate_ogx_client(session):
 
 
 @pytest.fixture(scope="session")
-def require_server(ogx_client):
-    """
-    Skip test if no server is running.
-
-    We use the ogx_client to tell if a server was started or not.
-
-    We use this with openai_client because it relies on a running server.
-    """
-    if isinstance(ogx_client, OGXAsLibraryClient):
-        pytest.skip("No server running")
-
-
-@pytest.fixture(scope="session")
-def openai_client(ogx_client, require_server):
+def openai_client(server_client):
     from ogx.testing.api_recorder import build_test_id_http_client
 
-    base_url = f"{ogx_client.base_url}/v1"
+    base_url = f"{server_client.base_url}/v1"
     client = OpenAI(
         base_url=base_url,
         api_key="fake",
@@ -422,7 +420,7 @@ def openai_client(ogx_client, require_server):
         timeout=_client_timeout(),
         http_client=build_test_id_http_client(),
     )
-    yield client
+    yield with_thinking_off(client)
     # Cleanup: close HTTP connections
     try:
         client.close()
@@ -432,7 +430,7 @@ def openai_client(ogx_client, require_server):
 
 @pytest.fixture(params=["openai_client", "client_with_models"])
 def compat_client(request, client_with_models):
-    if request.param == "openai_client" and isinstance(client_with_models, OGXAsLibraryClient):
+    if request.param == "openai_client" and is_library_client(client_with_models):
         # OpenAI client expects a server, so unless we also rewrite OpenAI client's requests
         # to go via the Stack library client (which itself rewrites requests to be served inline),
         # we cannot do this.

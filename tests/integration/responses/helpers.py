@@ -143,6 +143,8 @@ def langchain_chat(responses_client, text_model_id, use_previous_response_id: bo
         model=text_model_id,
         use_responses_api=True,
         use_previous_response_id=use_previous_response_id,
+        # Suite blanket: thinking off for non-reasoning tests (fixtures/thinking_off.py).
+        extra_body={"reasoning": {"effort": "none"}},
         # ChatOpenAI constructs its own OpenAI/AsyncOpenAI clients internally (.invoke() uses
         # the sync one; LangGraph and .ainvoke()/.astream() callers use the async one), so
         # __test_id needs to reach both. This was previously the one gap the old

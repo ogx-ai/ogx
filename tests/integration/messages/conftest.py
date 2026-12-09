@@ -11,15 +11,14 @@ from typing import Any
 import httpx2
 import pytest
 
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.testing_context import get_test_context
 
 # Import fixtures from common module to make them available in this test directory
 from tests.integration.fixtures.common import (  # noqa: F401
     mock_sentinel,
     openai_client,
-    require_server,
 )
+from tests.integration.fixtures.thinking_off import is_library_client
 
 
 def pytest_configure(config):
@@ -30,7 +29,7 @@ def pytest_configure(config):
 @pytest.fixture(scope="session")
 def messages_base_url(ogx_client):
     """Provide the base URL for the Messages API, skipping library client mode."""
-    if isinstance(ogx_client, OGXAsLibraryClient):
+    if is_library_client(ogx_client):
         pytest.skip("Messages API tests are not supported in library client mode")
     return ogx_client.base_url
 
