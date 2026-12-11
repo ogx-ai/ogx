@@ -88,15 +88,15 @@ def blanket_reasoning_effort(model_id: str | None) -> str | None:
     0 reasoning tokens, so the parameter bought nothing). Sending
     nothing is the pre-blanket wire, which the existing gpt-5-nano
     recordings were made on and which records cleanly.
-    Ollama gets "low" like the chat-completions steering's ollama branch
-    (reasoning_effort_steering): Ollama does not enforce tool_choice, and
-    with "none" the small Qwen models answer from memory instead of
-    calling tools in ~9/10 runs, while "low" calls in 10/10 (measured on
-    the record runner). Every other local engine maps only "none" to
-    thinking off, so they keep "none".
+    Every other model (ollama included) keeps "none", the only value
+    the local engines map to thinking off. Ollama's small Qwen models
+    skip tool calls at "none" (they answer from memory in ~9/10 runs),
+    so the one suite that depends on them calling -- web search -- opts
+    into "low" explicitly (WEB_SEARCH_REASONING in
+    tests/integration/web_search/test_web_search.py); the blanket keeps
+    thinking off everywhere else, where the low effort's reasoning
+    output items would break strict output-shape assertions.
     """
-    if model_id and model_id.startswith("ollama/"):
-        return "low"
     if model_id and model_id.rsplit("/", 1)[-1].startswith("gpt-5"):
         return None
     return "none"
