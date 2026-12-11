@@ -60,9 +60,14 @@ def test_response_non_streaming_web_search(request, responses_client, text_model
         stream=False,
     )
     assert len(response.output) > 1
-    for output in response.output[:-1]:
-        assert output.type == "web_search_call"
-        assert output.status == "completed"
+    # Thinking models may emit reasoning items alongside the tool calls
+    # (the ollama web-search lane runs at low effort to induce the search
+    # call), so assert on the web_search calls and the final message rather
+    # than every pre-message item.
+    web_search_calls = [item for item in response.output if item.type == "web_search_call"]
+    assert len(web_search_calls) > 0
+    for call in web_search_calls:
+        assert call.status == "completed"
     assert response.output[-1].type == "message"
     assert response.output[-1].status == "completed"
     assert response.output[-1].role == "assistant"
