@@ -8,8 +8,10 @@
 
 Reasoning models spend their output budget on reasoning when the caller
 sends no effort, so the suite defaults every responses create request to
-``reasoning={"effort": "none"}`` unless the test sets ``reasoning``
-itself (the reasoning tests do) -- an explicit value always wins.
+``reasoning={"effort": "none"}`` (or ``"minimal"`` for the gpt-5 family,
+whose chat-completions wire rejects ``"none"``; see
+``blanket_reasoning_effort``) unless the test sets ``reasoning`` itself
+(the reasoning tests do) -- an explicit value always wins.
 
 The blanket is applied at the two client origins in ``fixtures/common.py``
 (``ogx_client`` in server mode, ``openai_client``) via a transparent
@@ -36,6 +38,7 @@ from ogx_client import OgxClient
 from openai import OpenAI
 
 from ogx.core.library_client import OGXAsLibraryClient
+from tests.integration.helpers import blanket_reasoning_effort
 
 _THINKING_OFF_WRAPPED = "_thinking_off_wrapped"
 
@@ -51,7 +54,10 @@ class _ThinkingOffResponses:
         self._inner = inner
 
     def create(self, *args: Any, **kwargs: Any) -> Any:
-        kwargs.setdefault("reasoning", {"effort": "none"})
+        model = kwargs.get("model")
+        if model is None and args:
+            model = args[0]
+        kwargs.setdefault("reasoning", {"effort": blanket_reasoning_effort(model)})
         return self._inner.create(*args, **kwargs)
 
     def __getattr__(self, name: str) -> Any:

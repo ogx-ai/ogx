@@ -9,7 +9,12 @@ import time
 import pytest
 from langchain_openai import ChatOpenAI
 
-from ..helpers import assert_text_contains, normalize_text, provider_from_model
+from ..helpers import (
+    assert_text_contains,
+    blanket_reasoning_effort,
+    normalize_text,
+    provider_from_model,
+)
 
 __all__ = [
     "assert_text_contains",
@@ -144,7 +149,7 @@ def langchain_chat(responses_client, text_model_id, use_previous_response_id: bo
         use_responses_api=True,
         use_previous_response_id=use_previous_response_id,
         # Suite blanket: thinking off for non-reasoning tests (fixtures/thinking_off.py).
-        extra_body={"reasoning": {"effort": "none"}},
+        extra_body={"reasoning": {"effort": blanket_reasoning_effort(text_model_id)}},
         # ChatOpenAI constructs its own OpenAI/AsyncOpenAI clients internally (.invoke() uses
         # the sync one; LangGraph and .ainvoke()/.astream() callers use the async one), so
         # __test_id needs to reach both. This was previously the one gap the old

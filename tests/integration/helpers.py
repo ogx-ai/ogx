@@ -75,6 +75,20 @@ def is_ollama_reasoning_model(client: OgxClient, model_id: str) -> bool:
     return provider_type == "remote::ollama" and supports_reasoning(model_id)
 
 
+def blanket_reasoning_effort(model_id: str | None) -> str:
+    """The suite blanket's default reasoning effort for a model.
+
+    The gpt-5 family's chat-completions wire accepts only
+    minimal/low/medium/high ("none" is a 500), so the blanket uses
+    "minimal" -- its closest thing to thinking off -- for those models,
+    and "none" (which the local engines and other blanket-eligible
+    models accept) for everything else.
+    """
+    if model_id and model_id.rsplit("/", 1)[-1].startswith("gpt-5"):
+        return "minimal"
+    return "none"
+
+
 def reasoning_effort_steering(model_id: str) -> dict:
     """Explicit reasoning-effort steering for chat-completion tests.
 
@@ -112,4 +126,4 @@ def reasoning_effort_steering(model_id: str) -> dict:
     # recently ignored the kwarg; see the setup-vllm action). With
     # thinking off these content tests can't overrun the output budget
     # and finish much faster on the CPU runners.
-    return {"reasoning_effort": "none"}
+    return {"reasoning_effort": blanket_reasoning_effort(model_id)}
