@@ -1,0 +1,106 @@
+{
+  "test_id": "tests/integration/web_search/test_web_search.py::test_response_streaming_web_search[client_with_models-txt=ollama/qwen3.5:0.8b-web_search_2025_08_26_type]::tavily-search",
+  "request": {
+    "test_id": "tests/integration/web_search/test_web_search.py::test_response_streaming_web_search[client_with_models-txt=ollama/qwen3.5:0.8b-web_search_2025_08_26_type]::tavily-search",
+    "url": "https://api.tavily.com/search",
+    "method": "POST",
+    "payload": {
+      "query": "Llama 4 Scout model experts count knowledge base"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "query": "Llama 4 Scout model experts count knowledge base",
+      "follow_up_questions": null,
+      "answer": null,
+      "images": [],
+      "results": [
+        {
+          "url": "https://arxiv.org/html/2510.12178v1",
+          "title": "Evolution of Meta\u2019s LLaMA Models and Parameter-Efficient Fine-Tuning of Large Language Models: A Survey",
+          "content": "# Evolution of Meta\u2019s LLaMA Models and Parameter-Efficient Fine-Tuning of Large Language Models: A Survey\n## 1 Introduction\nIn April 2025, Meta released the first members of LLaMA 4 Scout and Maverick, which use a sparse Mixture-of-Experts (MoE) architecture to achieve effectively trillions of parameters (17B active with many experts, distilled from a 288B flagship model) while supporting unprecedented 10-million token context windows. This explosive growth in size and context has greatly expanded the capabilities of LLaMA models \\. [...] \n## 2 Background\n### 2.1 LLaMA Model Series\nThe most recent expansion is LLaMA 4 \\. In April 2025, Meta unveiled LLaMA 4 Scout and Maverick. Both have 17B active parameters organized in a sparse Mixture-of-Experts (MoE) framework, meaning they each route tokens through subsets of many \u201cexperts\" sub-networks. LLaMA 4 Scout has 16 experts, while LLaMA 4 Maverick has 128 experts. Despite only 17B active parameters, the models effectively incorporate the capacity of much larger networks (Maverick is distilled from a 288 B-parameter base). [...] \n|  |  |  |  |  |\n|---|---|---|---|---|\n| LLaMA 3.2 (Nov 2023) | 1B, 3B (text-only); 11B, 90B (vision) | 128K | Text + Image (Vision) | Multi-modal vision-language models; early fusion of image tokens. |\n| LLaMA 3.3 (Dec 2024) | 70B (instruct) | 128K | Text only (dialogue) | Instruction-tuned for dialogue (8 languages). |\n| LLaMA 4 Scout (Apr 2025) | 17B active (16 experts) | 10M (10 million) | Text + Image | Mixture-of-Experts (MoE) sparse model; distilled from LLaMA-4 Behemoth. |",
+          "score": 0.69750595,
+          "raw_content": null,
+          "id": "ad5880-00"
+        },
+        {
+          "url": "https://www.thundercompute.com/blog/llama-4-ai-model-ollama",
+          "title": "What is Llama 4 and How to Run it With Ollama (October 2026)",
+          "score": 0.6920179,
+          "content": "# What is Llama 4 and How to Run it With Ollama (October 2026)\n## The Llama 4 Model Lineup\n| Feature | Llama 4 Scout | Llama 4 Maverick | Llama 4 Behemoth |\n| --- | --- | --- | --- |\n| Total Parameters | 109B | 400B | ~2T |\n| Active Parameters | 17B | 17B | 288B |\n| Expert Count | 16 Experts | 128 Experts | 16 Experts |\n| Max Context Window | 10M tokens | 1M tokens | Not Publicly Specified | [...] \n### Llama 4 Maverick: Parameter Size, Benchmarks, and Release Date\nLlama 4 Maverick launched on April 5, 2025 alongside Scout. It shares Scout's 17B active parameters per token but routes through 128 experts instead of 16, for 400B total parameters pretrained on approximately 22T tokens. That larger knowledge base explains why Maverick outperforms Scout on reasoning, coding, and multimodal tasks at the same inference cost. [...] \n## FAQ\n### What is the Difference Between Llama 4 Scout and Maverick?\nScout has 109B total parameters across 16 experts and a 10M token context window. Maverick has 400B total across 128 experts and a 1M token context window. Maverick delivers higher quality on reasoning, coding, and multimodal tasks; Scout is the practical self-hosting choice due to lower VRAM requirements.",
+          "raw_content": null,
+          "id": "f5bef7-01"
+        },
+        {
+          "url": "https://www.developersdigest.tech/blog/llama-4-developers-guide",
+          "title": "Llama 4: The Complete Developer's Guide to Meta's Open Source Models",
+          "score": 0.6914973,
+          "content": "# Llama 4: The Complete Developer's Guide to Meta's Open Source Models\n## Why Llama 4 Matters\nFor developers, this means frontier-adjacent intelligence that runs on your own hardware, integrates with your own infrastructure, and costs nothing per token once deployed.\n\n## The Llama 4 Family#\n\n### Scout (17B Active / 109B Total)#\n\nScout is the workhorse. It uses 16 expert networks with 17 billion active parameters per forward pass out of 109 billion total. This gives it the knowledge capacity of a 109B model with the inference cost closer to a 17B dense model. [...] \n## FAQ\n### What is the difference between Llama 4 Scout and Maverick?\nScout uses 16 expert networks with 109 billion total parameters and a 10 million token context window - it is optimized for efficiency and long-context work like codebase analysis. Maverick uses 128 expert networks with 400 billion total parameters and a 1 million token context window - it stores more specialized knowledge and handles nuanced tasks with greater precision. Choose Scout for high-volume inference and cost-sensitive workloads. Choose Maverick when quality matters more than speed. [...] \n### What is mixture-of-experts (MoE) and why does it matter?\nMixture-of-experts is an architecture where each token is processed by a subset of specialized expert layers rather than the full network. Llama 4 routes tokens to a small number of experts per forward pass (17B active parameters) while storing far more knowledge in the full expert pool (109B for Scout, 400B for Maverick). This gives you the knowledge capacity of a much larger model at the inference cost of a smaller one - more intelligence per dollar of compute.",
+          "raw_content": null,
+          "id": "ab8758-02"
+        },
+        {
+          "url": "https://awesomeagents.ai/models/llama-4-scout",
+          "title": "Llama 4 Scout | Awesome Agents",
+          "score": 0.6905591,
+          "content": "# Llama 4 Scout\nMeta's Llama 4 Scout is a 109B-total, 17B-active MoE model with 16 experts and a 10M-token context window - the longest of any open-weight model - with native multimodal support for text and images.\n\nJames Kowalski By James Kowalski \u2022 \u2022 Updated  \u2022 6 min read Share\n\nFacebookTwitterE-MailLinkedInRedditHacker NewsTelegram [...] \n* 109B total / 17B active MoE with 16 experts (2 active per token) - natively multimodal (text + image)\n* 10M token context window - longest of any open-weight model at launch\n* MMLU-Pro 74.3%, GPQA Diamond 57.2%, LiveCodeBench 32.8%\n* Fits on a single H100 with INT4 quantization (~27GB + overhead)\n* Llama 4 Community License - free for up to 700M monthly active users [...] \n## Key Specifications\n| Specification | Details |\n| --- | --- |\n| Provider | Meta |\n| Model Family | Llama 4 |\n| Architecture | Mixture-of-Experts with Early Fusion |\n| Total Parameters | 109B |\n| Active Parameters | 17B |\n| Experts | 16 (2 active per token) |\n| Context Window | 10M tokens |\n| Training Data | ~40T tokens (text, image, video) |",
+          "raw_content": null,
+          "id": "3c479d-03"
+        },
+        {
+          "url": "https://ai.meta.com/blog/llama-4-multimodal-intelligence",
+          "title": "The Llama 4 herd: The beginning of a new era of natively multimodal AI innovation",
+          "content": "We designed two efficient models in the Llama 4 series, Llama 4 Scout, a 17 billion active parameter model with 16 experts, and Llama 4 Maverick, a 17 billion active parameter model with 128 experts. The former fits on a single H100 GPU (with Int4 quantization) while the latter fits on a single H100 host. We also trained a teacher model, Llama 4 Behemoth, that outperforms GPT-4.5, Claude Sonnet 3.7, and Gemini 2.0 Pro on STEM-focused benchmarks such as MATH-500 and GPQA Diamond. [...] Our smaller model, Llama 4 Scout, is a general purpose model with 17 billion active parameters, 16 experts, and 109 billion total parameters that delivers state-of-the-art performance for its class. Llama 4 Scout dramatically increases the supported context length from 128K in Llama 3 to an industry leading 10 million tokens. This opens up a world of possibilities, including multi-document summarization, parsing extensive user activity for personalized tasks, and reasoning over vast codebases.",
+          "score": 0.6872103,
+          "raw_content": null,
+          "id": "3961a8-04"
+        },
+        {
+          "url": "https://localaimaster.com/models/llama-4-scout",
+          "title": "Llama 4 Scout: 10M Context, 109B MoE \u2014 Local Setup Guide",
+          "score": 0.6837363,
+          "content": "# Llama 4 Scout: 10M Context, Native Multimodal\n## Llama 4 Scout model card: 109B total, 17B active, 10M context\n| Spec | Llama 4 Scout |\n|---|---|\n| Developer | Meta |\n| Release date | 5 April 2025 (the Hugging Face repository was created 2 April 2025) |\n| Parameters | 17B activated, 109B total (108,641,793,536) |\n| Experts | 16 (Maverick: 128, 400B total) |\n| Context length | 10M tokens (Maverick: 1M) |\n| Input | Multilingual text and image |\n| Output | Multilingual text and code | [...] \n## Frequently asked questions\n### How many parameters does Llama 4 Scout have?\n109B in total and 17B active per token, per Meta\u2019s model card; the Hugging Face API counts 108,641,793,536 in the BF16 weights. The 16 experts are each 8,192 wide and one is used per token, alongside a shared 16,384-wide block. [...] \n### What is the difference between Scout and Maverick?\nBoth have 17B active parameters. Scout has 16 experts and 109B total parameters with a 10M context; Maverick has 128 experts and 400B total with a 1M context. On Ollama, Maverick is a 245 GB download at Q4\\_K\\_M against Scout\u2019s 67 GB. On Meta\u2019s card Maverick scores higher on every row.",
+          "raw_content": null,
+          "id": "99bb10-05"
+        },
+        {
+          "url": "https://vstorm.co/glossary/llama-4-scout",
+          "title": "What is Llama 4 Scout? | Vstorm Glossary",
+          "score": 0.682891,
+          "content": "# Llama 4 Scout\nLlama 4 Scout is a language model Meta released on 5 April 2025 as the smaller of the two published Llama 4 models. It uses a mixture-of-experts architecture with 16 experts, roughly 109 billion parameters in total and 17 billion active per token, takes text and image input natively, and is documented with a context window of up to 10 million tokens. [...] Its efficiency comes from sparse mixture-of-experts routing and from codistillation with Llama 4 Behemoth: only a fraction of the weights is active per token, so compute per token tracks the 17 billion active parameters rather than the full 109 billion. Meta states that Scout fits on a single NVIDIA H100 GPU with on-the-fly Int4 quantization, which sets its deployment profile: one high-end accelerator, not edge hardware.",
+          "raw_content": null,
+          "id": "6d3e0e-06"
+        },
+        {
+          "url": "https://cameronrwolfe.substack.com/p/llama-4",
+          "title": "Llama 4: The Challenges of Creating a Frontier-Level LLM",
+          "content": "# Llama 4: The Challenges of Creating a Frontier-Level LLM\n## Llama 4 Model Architecture\n* Understanding MoE-based LLMs\n* nanoMoE: Implementing an MoE-based LLM in PyTorch\nLlama 4 architecture. Three flavors of Llama 4 models are presented in :\n* Scout: 109B total parameters, 17B active parameters, 16 experts per layer.\n* Maverick: 400B total parameters, 17B active parameters, 128 experts per layer.\n* Behemoth: 2T total parameters, 288B active parameters, 128 experts per layer. [...] \nUsually, we also select a larger number of active experts in each layer to keep the number of active parameters (relatively) fixed in a fine-grained MoE model. We see both fine and coarse-grained experts used in the Llama 4 suite\u2014the Scout model has 16 total experts, while Maverick has 128 total experts. Given that Maverick has 16\u00d7 the number of experts but only 4\u00d7 the number of total parameters compared to the smaller Scout model, it must be using fine-grained experts.",
+          "score": 0.67555064,
+          "raw_content": null,
+          "id": "8aa7e1-07"
+        },
+        {
+          "url": "https://github.com/meta-llama/llama-models/blob/main/models/llama4/MODEL_CARD.md",
+          "title": "llama-models/models/llama4/MODEL_CARD.md at main \u00b7 meta-llama/llama-models \u00b7 GitHub",
+          "content": "These Llama 4 models mark the beginning of a new era for the Llama ecosystem. We are launching two efficient models in the Llama 4 series, Llama 4 Scout, a 17 billion parameter model with 16 experts, and Llama 4 Maverick, a 17 billion parameter model with 128 experts.\n\nModel developer: Meta\n\nModel Architecture: The Llama 4 models are auto-regressive language models that use a mixture-of-experts (MoE) architecture and incorporate early fusion for native multimodality. [...] \n| Model Name | Training Data | Params | Input modalities | Output modalities | Context length | Token count | Knowledge cutoff |\n|---|---|---|---|---|---|---|---|\n| Llama 4 Scout (17Bx16E) | A mix of publicly available, licensed data and information from Meta\u2019s products and services. This includes publicly shared posts from Instagram and Facebook and people\u2019s interactions with Meta AI. Learn more in our Privacy Center. | 17B (Activated) 109B (Total) | Multilingual text and image | Multilingual",
+          "score": 0.67458665,
+          "raw_content": null,
+          "id": "14e4cd-08"
+        },
+        {
+          "url": "https://longterm-wiki.vercel.app/ai-models/llama-4-scout",
+          "title": "Llama 4 Scout | AI Models | Longterm Wiki",
+          "score": 0.67168593,
+          "content": "# Llama 4 Scout\nData\n\nLlama 4 Scout was released April 5, 2025 as a 17B active parameter mixture-of-experts model (109B total, 16 experts). Featured a 10M token context window \u2014 the longest of any production model at launch. Natively multimodal (text + image). Scored 89.3% on MMLU. Beat Gemini 2.0 Flash and GPT-4o on multiple benchmarks while being deployable on a single H100 GPU.\n\nDeveloper  \n\\\nMeta AI (FAIR)\n\nReleased\n\n2025-04-05\n\nContext Window\n\n10M tokens\n\nOverviewBenchmarks6Family5",
+          "raw_content": null,
+          "id": "81ac33-09"
+        }
+      ],
+      "response_time": 5.24,
+      "request_id": "c36db2ed-18b2-40d8-a1dc-de7bbf46f021"
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
