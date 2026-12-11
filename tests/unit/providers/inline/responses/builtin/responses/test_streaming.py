@@ -694,6 +694,39 @@ class TestContextLengthRetryExhaustion:
         assert events[-1].type == "response.failed"
         assert events[-1].response.status == "failed"
 
+    async def test_newest_user_turn_is_never_dropped(self):
+        # Dropping the only remaining turn would retry with just the system prompt and
+        # answer a request whose input was discarded; truncation is exhausted instead.
+        ctx = _make_ctx(
+            [
+                OpenAISystemMessageParam(content="you are a helpful assistant"),
+                OpenAIUserMessageParam(content="first turn"),
+                OpenAIUserMessageParam(content="current turn"),
+            ]
+        )
+        orch = _make_response_orchestrator(ctx, max_infer_iters=5)
+
+        calls: list[list] = []
+
+        async def fake_loop(messages, output_messages, chat_tool_choice, allowed_tool_names, ic):
+            calls.append([m.content for m in messages])
+            if any(m.role == "user" for m in messages):
+                raise _ContextLengthRetryError()
+            ic.final_status = "completed"
+            if False:  # pragma: no cover - makes this an async generator
+                yield
+
+        orch._run_inference_loop = fake_loop
+
+        events = [event async for event in orch.create_response()]
+
+        assert calls == [
+            ["you are a helpful assistant", "first turn", "current turn"],
+            ["you are a helpful assistant", "current turn"],
+        ]
+        assert events[-1].type == "response.failed"
+        assert events[-1].response.error.code == "context_length_exceeded"
+
     async def test_retry_truncates_from_grown_messages_not_stale_outer_copy(self):
         # _run_inference_loop can grow the conversation internally (e.g. across a
         # tool-calling round) via a local reassignment that never propagates back to

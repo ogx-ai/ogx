@@ -554,11 +554,10 @@ class StreamingResponseOrchestrator:
                 # context-length error surfaces here.
                 current_messages = ic.messages if ic.messages is not None else messages
                 groups = _build_turn_groups(current_messages)
-                if groups.turns_turns:
-                    new_messages = drop_oldest_turn(current_messages, groups)
-                    if new_messages:
-                        messages = new_messages
-                        continue
+                # Never drop the newest turn: it holds the input this response answers.
+                if len(groups.turns_turns) > 1:
+                    messages = drop_oldest_turn(current_messages, groups)
+                    continue
                 # No more turns to drop - truncation is exhausted.
                 messages = current_messages
                 context_length_exhausted = True
