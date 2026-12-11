@@ -80,10 +80,16 @@ def blanket_reasoning_effort(model_id: str | None) -> str:
 
     The gpt-5 family's chat-completions wire accepts only
     minimal/low/medium/high ("none" is a 500), so the blanket uses
-    "minimal" -- its closest thing to thinking off -- for those models,
-    and "none" (which the local engines and other blanket-eligible
-    models accept) for everything else.
+    "minimal" -- its closest thing to thinking off -- for those models.
+    Ollama gets "low" like the chat-completions steering's ollama branch
+    (reasoning_effort_steering): Ollama does not enforce tool_choice, and
+    with "none" the small Qwen models answer from memory instead of
+    calling tools in ~9/10 runs, while "low" calls in 10/10 (measured on
+    the record runner). Every other local engine maps only "none" to
+    thinking off, so they keep "none".
     """
+    if model_id and model_id.startswith("ollama/"):
+        return "low"
     if model_id and model_id.rsplit("/", 1)[-1].startswith("gpt-5"):
         return "minimal"
     return "none"
