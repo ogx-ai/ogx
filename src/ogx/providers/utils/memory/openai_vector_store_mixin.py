@@ -1392,6 +1392,9 @@ class OpenAIVectorStoreMixin(ABC):
                 # Enhance chunk metadata with file info and attributes
                 enhanced_metadata = chunk.metadata.copy() if chunk.metadata else {}
                 enhanced_metadata.update(chunk_attributes)
+                # Search results report metadata["document_id"] as their file_id, so it must
+                # be the vector store file id whatever id the file processor chose.
+                enhanced_metadata["document_id"] = file_id
 
                 # Ensure document_id consistency
                 if chunk.chunk_metadata:

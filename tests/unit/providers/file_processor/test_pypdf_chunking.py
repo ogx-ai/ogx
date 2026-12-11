@@ -5,7 +5,7 @@
 # the root directory of this source tree.
 
 import io
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import UploadFile
@@ -35,3 +35,19 @@ async def test_auto_chunking_has_no_redundant_tail_chunk(word_count: int, expect
     result = await processor.process_file(file=file, chunking_strategy=VectorStoreChunkingStrategyAuto())
 
     assert [c.chunk_metadata.chunk_window for c in result.chunks] == expected_windows
+
+
+async def test_chunks_of_a_stored_file_use_its_file_id_as_document_id() -> None:
+    """Vector store search reports metadata["document_id"] as the result's file_id."""
+    content = b"The capital of France is Paris."
+    files_api = MagicMock()
+    files_api.openai_retrieve_file = AsyncMock(return_value=MagicMock(filename="notes.txt"))
+    files_api.openai_retrieve_file_content = AsyncMock(return_value=MagicMock(body=content))
+    processor = PyPDFFileProcessor(PyPDFFileProcessorConfig(), files_api)
+
+    result = await processor.process_file(file_id="file-abc123", chunking_strategy=VectorStoreChunkingStrategyAuto())
+
+    assert result.chunks
+    for chunk in result.chunks:
+        assert chunk.metadata["document_id"] == "file-abc123"
+        assert chunk.chunk_metadata.document_id == "file-abc123"
