@@ -75,12 +75,19 @@ def is_ollama_reasoning_model(client: OgxClient, model_id: str) -> bool:
     return provider_type == "remote::ollama" and supports_reasoning(model_id)
 
 
-def blanket_reasoning_effort(model_id: str | None) -> str:
+def blanket_reasoning_effort(model_id: str | None) -> str | None:
     """The suite blanket's default reasoning effort for a model.
 
-    The gpt-5 family's chat-completions wire accepts only
-    minimal/low/medium/high ("none" is a 500), so the blanket uses
-    "minimal" -- its closest thing to thinking off -- for those models.
+    Returns the effort value to send, or None to send no reasoning
+    parameter at all.
+
+    The gpt-5 family gets None: both of its wires reject "none" (500),
+    and "minimal" -- while accepted -- measurably suppresses tool calls
+    on gpt-5-nano (a forced re-record failed ~20 tool tests, with the
+    model answering in plain text instead of calling; it also emitted
+    0 reasoning tokens, so the parameter bought nothing). Sending
+    nothing is the pre-blanket wire, which the existing gpt-5-nano
+    recordings were made on and which records cleanly.
     Ollama gets "low" like the chat-completions steering's ollama branch
     (reasoning_effort_steering): Ollama does not enforce tool_choice, and
     with "none" the small Qwen models answer from memory instead of
@@ -91,7 +98,7 @@ def blanket_reasoning_effort(model_id: str | None) -> str:
     if model_id and model_id.startswith("ollama/"):
         return "low"
     if model_id and model_id.rsplit("/", 1)[-1].startswith("gpt-5"):
-        return "minimal"
+        return None
     return "none"
 
 
@@ -132,4 +139,9 @@ def reasoning_effort_steering(model_id: str) -> dict:
     # recently ignored the kwarg; see the setup-vllm action). With
     # thinking off these content tests can't overrun the output budget
     # and finish much faster on the CPU runners.
-    return {"reasoning_effort": blanket_reasoning_effort(model_id)}
+    effort = blanket_reasoning_effort(model_id)
+    if effort is None:
+        # The model's wires reject every blanket value (gpt-5 family):
+        # send nothing rather than an invalid effort.
+        return {}
+    return {"reasoning_effort": effort}

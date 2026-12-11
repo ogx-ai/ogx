@@ -142,14 +142,19 @@ def langchain_chat(responses_client, text_model_id, use_previous_response_id: bo
 
     api_key = responses_client.api_key or "fake"
 
+    # Suite blanket: thinking off for non-reasoning tests (fixtures/thinking_off.py).
+    # None means the model's wires reject every blanket value (gpt-5 family);
+    # send no reasoning parameter at all in that case.
+    effort = blanket_reasoning_effort(text_model_id)
+    extra_body = {"reasoning": {"effort": effort}} if effort is not None else None
+
     return ChatOpenAI(
         base_url=url,
         api_key=api_key,
         model=text_model_id,
         use_responses_api=True,
         use_previous_response_id=use_previous_response_id,
-        # Suite blanket: thinking off for non-reasoning tests (fixtures/thinking_off.py).
-        extra_body={"reasoning": {"effort": blanket_reasoning_effort(text_model_id)}},
+        extra_body=extra_body,
         # ChatOpenAI constructs its own OpenAI/AsyncOpenAI clients internally (.invoke() uses
         # the sync one; LangGraph and .ainvoke()/.astream() callers use the async one), so
         # __test_id needs to reach both. This was previously the one gap the old
