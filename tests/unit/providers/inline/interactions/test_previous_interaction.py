@@ -30,6 +30,7 @@ from ogx_api import (
 )
 from ogx_api.interactions.models import (
     GoogleCreateInteractionRequest,
+    GoogleFunctionCallContent,
     GoogleFunctionDeclaration,
     GoogleFunctionResponseContent,
     GoogleInputTurn,
@@ -365,6 +366,35 @@ class TestChainingAfterFunctionCall:
             {"role": "assistant", "content": content or ""},
             {"role": "user", "content": "Never mind, what about Rome?"},
         ]
+
+    async def test_function_call_resent_in_input_is_not_replayed_twice(self, impl_with_real_store):
+        # A client may chain and also resend the model's function call turn with the same
+        # id. The call must then appear once, directly followed by its tool message.
+        impl = impl_with_real_store
+        impl.inference_api.openai_chat_completion = AsyncMock(return_value=_chat_completion_with_tool_call(None))
+        first = await impl.create_interaction(
+            GoogleCreateInteractionRequest(model="m", input="Weather in Paris?", tools=[_WEATHER_TOOL])
+        )
+        resent_call = GoogleInputTurn(
+            role="model",
+            content=[
+                GoogleFunctionCallContent(
+                    type="function_call", id="call_weather_1", name="get_weather", args={"location": "Paris"}
+                )
+            ],
+        )
+
+        messages = await impl._build_messages(
+            GoogleCreateInteractionRequest(
+                model="m",
+                input=[resent_call, *_function_result_turn()],
+                previous_interaction_id=first.id,
+                tools=[_WEATHER_TOOL],
+            )
+        )
+
+        _assert_tool_result_follows_its_tool_call(messages)
+        assert [m.get("tool_calls") is not None for m in messages].count(True) == 1
 
 
 _WEATHER_TOOL = GoogleTool(

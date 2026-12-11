@@ -534,15 +534,21 @@ class BuiltinInteractionsImpl(Interactions):
         """Keep only the replayed tool calls that the new input answers.
 
         A client may reply to a function call turn with plain text instead of a
-        function result. OpenAI-compatible backends reject an assistant message with
-        tool_calls that is not followed by a tool message for each call, so unanswered
-        calls are left out of the replayed history.
+        function result, or resend the function call turn along with its result.
+        OpenAI-compatible backends reject an assistant message with tool_calls that is
+        not followed by a tool message for each call, so calls that are unanswered or
+        already in the new input are left out of the replayed history.
         """
         tool_calls = output_message.get("tool_calls")
         if not tool_calls:
             return output_message
         answered = {m.get("tool_call_id") for m in new_messages if m.get("role") == "tool"}
-        kept = [tc for tc in tool_calls if tc.get("id") in answered]
+        # A client may also resend the model's function call turn itself; then the call
+        # is already in the new input and must not be replayed a second time.
+        resent = {
+            tc.get("id") for m in new_messages if m.get("role") == "assistant" for tc in m.get("tool_calls") or []
+        }
+        kept = [tc for tc in tool_calls if tc.get("id") in answered and tc.get("id") not in resent]
         if len(kept) == len(tool_calls):
             return output_message
         message: dict[str, Any] = {"role": "assistant", "content": output_text}
