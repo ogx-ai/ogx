@@ -343,6 +343,29 @@ class TestChainingAfterFunctionCall:
             {"role": "user", "content": "How are you?"},
         ]
 
+    @pytest.mark.parametrize("content", [None, "Let me check."])
+    async def test_text_reply_to_function_call_drops_unanswered_call(self, impl_with_real_store, content):
+        # A client may answer a function call turn with text instead of a function
+        # result. The replayed assistant message must then not carry the call, since
+        # OpenAI-compatible backends require a tool message after each tool call.
+        impl = impl_with_real_store
+        impl.inference_api.openai_chat_completion = AsyncMock(return_value=_chat_completion_with_tool_call(content))
+        first = await impl.create_interaction(
+            GoogleCreateInteractionRequest(model="m", input="Weather in Paris?", tools=[_WEATHER_TOOL])
+        )
+
+        messages = await impl._build_messages(
+            GoogleCreateInteractionRequest(
+                model="m", input="Never mind, what about Rome?", previous_interaction_id=first.id, tools=[_WEATHER_TOOL]
+            )
+        )
+
+        assert messages == [
+            {"role": "user", "content": "Weather in Paris?"},
+            {"role": "assistant", "content": content or ""},
+            {"role": "user", "content": "Never mind, what about Rome?"},
+        ]
+
 
 _WEATHER_TOOL = GoogleTool(
     function_declarations=[

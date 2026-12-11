@@ -176,12 +176,13 @@ class BuiltinInteractionsImpl(Interactions):
             messages: list[dict[str, Any]] = list(stored["messages"])
             # Interactions stored before output_message existed only kept the text,
             # so fall back to it for them.
+            new_messages = self._convert_input_to_openai(None, request.input)
             output_message = stored.get("output_message")
             if isinstance(output_message, dict):
-                messages.append(output_message)
+                messages.append(self._drop_unanswered_tool_calls(output_message, stored["output_text"], new_messages))
             else:
                 messages.append({"role": "assistant", "content": stored["output_text"]})
-            messages.extend(self._convert_input_to_openai(None, request.input))
+            messages.extend(new_messages)
             return messages
 
         return self._convert_input_to_openai(request.system_instruction, request.input)
@@ -524,6 +525,31 @@ class BuiltinInteractionsImpl(Interactions):
             message["content"] = text
         if tool_calls:
             message["tool_calls"] = tool_calls
+        return message
+
+    @staticmethod
+    def _drop_unanswered_tool_calls(
+        output_message: dict[str, Any], output_text: str, new_messages: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Keep only the replayed tool calls that the new input answers.
+
+        A client may reply to a function call turn with plain text instead of a
+        function result. OpenAI-compatible backends reject an assistant message with
+        tool_calls that is not followed by a tool message for each call, so unanswered
+        calls are left out of the replayed history.
+        """
+        tool_calls = output_message.get("tool_calls")
+        if not tool_calls:
+            return output_message
+        answered = {m.get("tool_call_id") for m in new_messages if m.get("role") == "tool"}
+        kept = [tc for tc in tool_calls if tc.get("id") in answered]
+        if len(kept) == len(tool_calls):
+            return output_message
+        message: dict[str, Any] = {"role": "assistant", "content": output_text}
+        if kept:
+            message["tool_calls"] = kept
+            if not output_text:
+                del message["content"]
         return message
 
     @staticmethod
