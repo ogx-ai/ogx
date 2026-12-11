@@ -10,9 +10,11 @@ Reasoning models spend their output budget on reasoning when the caller
 sends no effort, so the suite defaults every responses create request to
 ``reasoning={"effort": "none"}`` unless the test sets ``reasoning``
 itself (the reasoning tests do) -- an explicit value always wins. The
-gpt-5 family is the exception: its wires reject ``"none"`` and ``"minimal"``
-suppresses its tool calls, so the blanket sends no reasoning parameter at
-all for those models (see ``blanket_reasoning_effort``).
+gpt-5 and gpt-4o families are the exceptions: the gpt-5 wires reject
+``"none"`` and ``"minimal"`` suppresses its tool calls, and the gpt-4o
+wire (azure) rejects the argument outright, so the blanket sends no
+reasoning parameter at all for those families (see
+``blanket_reasoning_effort``).
 
 The blanket is applied at the two client origins in ``fixtures/common.py``
 (``ogx_client`` in server mode, ``openai_client``) via a transparent

@@ -56,9 +56,9 @@ def get_distribution_template() -> DistributionTemplate:
     # Azure model must be pre-registered because the recording system cannot
     # replay model-list discovery calls against the Azure endpoint in CI.
     azure_model = ModelInput(
-        model_id="azure/gpt-5-nano",
+        model_id="azure/gpt-4o",
         provider_id="${env.AZURE_API_KEY:+azure}",
-        provider_model_id="gpt-5-nano",
+        provider_model_id="gpt-4o",
         model_type=ModelType.llm,
     )
 

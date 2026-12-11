@@ -19,9 +19,9 @@ inference provider, based on integration test results.
 
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
-| azure | 55 | 55 | 0 | 42% |
-| ollama | 6 | 6 | 0 | 5% |
-| openai | 120 | 120 | 0 | 92% |
+| azure | 115 | 115 | 0 | 86% |
+| ollama | 6 | 6 | 0 | 4% |
+| openai | 120 | 120 | 0 | 90% |
 | vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
@@ -39,12 +39,16 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| non streaming basic | — | — | ✅ | — |
-| non streaming image | — | — | ✅ | — |
-| non streaming multi turn | — | — | ✅ | — |
-| non streaming multi turn image | — | — | ✅ | — |
-| streaming basic | — | — | ✅ | — |
-| streaming incremental content | — | — | ✅ | — |
+| include logprobs non streaming | ✅ | — | ⏭️ | — |
+| include logprobs streaming | ✅ | — | ⏭️ | — |
+| include logprobs with function tools | ✅ | — | ⏭️ | — |
+| include logprobs with web search | ✅ | — | ⏭️ | — |
+| non streaming basic | ✅ | — | ✅ | — |
+| non streaming image | ✅ | — | ✅ | — |
+| non streaming multi turn | ✅ | — | ✅ | — |
+| non streaming multi turn image | ✅ | — | ✅ | — |
+| streaming basic | ✅ | — | ✅ | — |
+| streaming incremental content | ✅ | — | ✅ | — |
 
 ## Compact Responses
 
@@ -76,31 +80,31 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| file search filter by category | — | — | ✅ | — |
-| file search filter by date range | — | — | ✅ | — |
-| file search filter by region | — | — | ✅ | — |
-| file search filter compound and | — | — | ✅ | — |
-| file search filter compound or | — | — | ✅ | — |
-| file search streaming events | — | — | ✅ | — |
-| text format | — | — | ✅ | — |
+| file search filter by category | ✅ | — | ✅ | — |
+| file search filter by date range | ✅ | — | ✅ | — |
+| file search filter by region | ✅ | — | ✅ | — |
+| file search filter compound and | ✅ | — | ✅ | — |
+| file search filter compound or | ✅ | — | ✅ | — |
+| file search streaming events | ✅ | — | ✅ | — |
+| text format | ✅ | — | ✅ | — |
 
 ## Item Id Semantics
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| responses conversation resend existing item id rejected | — | — | ✅ | — |
-| responses conversation unknown input id replaced | — | — | ✅ | — |
-| responses input without id list mints | — | — | ✅ | — |
-| responses input without id string mints | — | — | ✅ | — |
-| responses resend id from previous response rejected | — | — | ✅ | — |
-| responses unknown input id replaced | — | — | ✅ | — |
+| responses conversation resend existing item id rejected | ✅ | — | ✅ | — |
+| responses conversation unknown input id replaced | ✅ | — | ✅ | — |
+| responses input without id list mints | ✅ | — | ✅ | — |
+| responses input without id string mints | ✅ | — | ✅ | — |
+| responses resend id from previous response rejected | ✅ | — | ✅ | — |
+| responses unknown input id replaced | ✅ | — | ✅ | — |
 
 ## Mcp Authentication
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| mcp authorization backward compatibility | — | — | ✅ | — |
-| mcp authorization bearer | — | — | ✅ | — |
+| mcp authorization backward compatibility | ✅ | — | ✅ | — |
+| mcp authorization bearer | ✅ | — | ✅ | — |
 
 ## Openai Responses
 
@@ -154,21 +158,21 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| basic prompt template | — | — | ✅ | — |
-| multi variable prompt template | — | — | ✅ | — |
-| multi version prompt template | — | — | ✅ | — |
-| prompt template no variables | — | — | ✅ | — |
-| prompt template with multi turn | — | — | ✅ | — |
-| prompt template with streaming | — | — | ✅ | — |
+| basic prompt template | ✅ | — | ✅ | — |
+| multi variable prompt template | ✅ | — | ✅ | — |
+| multi version prompt template | ✅ | — | ✅ | — |
+| prompt template no variables | ✅ | — | ✅ | — |
+| prompt template with multi turn | ✅ | — | ✅ | — |
+| prompt template with streaming | ✅ | — | ✅ | — |
 
 ## Reasoning
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| reasoning basic streaming | — | ✅ | — | — |
-| reasoning multi turn passthrough | — | ✅ | — | — |
-| reasoning no summary without request | — | ✅ | — | — |
-| reasoning non streaming | — | ✅ | — | — |
+| reasoning basic streaming | ✅ | ✅ | — | — |
+| reasoning multi turn passthrough | ⏭️ | ✅ | — | — |
+| reasoning no summary without request | ⏭️ | ✅ | — | — |
+| reasoning non streaming | ⏭️ | ✅ | — | — |
 
 ## Responses Access Control
 
@@ -195,40 +199,40 @@ Models, endpoints, and versions used during test recordings.
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| json schema array of integers | — | — | ✅ | — |
-| json schema array of objects | — | — | ✅ | — |
-| json schema array of strings | — | — | ✅ | — |
-| json schema boolean types | — | — | ✅ | — |
-| json schema float types | — | — | ✅ | — |
-| json schema integer types | — | — | ✅ | — |
-| json schema mixed types structures | — | — | ✅ | — |
-| json schema nested objects | — | — | ✅ | — |
-| json schema string types | — | — | ✅ | — |
+| json schema array of integers | ✅ | — | ✅ | — |
+| json schema array of objects | ✅ | — | ✅ | — |
+| json schema array of strings | ✅ | — | ✅ | — |
+| json schema boolean types | ✅ | — | ✅ | — |
+| json schema float types | ✅ | — | ✅ | — |
+| json schema integer types | ✅ | — | ✅ | — |
+| json schema mixed types structures | ✅ | — | ✅ | — |
+| json schema nested objects | ✅ | — | ✅ | — |
+| json schema string types | ✅ | — | ✅ | — |
 
 ## Tool Responses
 
 | Feature | azure | ollama | openai | vllm |
 | --- | --- | --- | --- | --- |
-| connector resolution mcp tool | ⏭️ | — | ✅ | — |
-| function call ordering 1 | ⏭️ | — | ✅ | — |
-| function call ordering 2 | ⏭️ | — | ✅ | — |
-| function call output list file | ⏭️ | — | ✅ | — |
-| function call output list image | ⏭️ | — | ✅ | — |
-| function call output list text | ⏭️ | — | ✅ | — |
-| function call output list text multi block | ⏭️ | — | ✅ | — |
-| max tool calls with function tools | ⏭️ | — | ✅ | — |
-| max tool calls with mcp tools | ⏭️ | — | ✅ | — |
-| mcp tool approval | ⏭️ | — | ✅ | — |
-| non streaming custom tool | ⏭️ | — | ✅ | — |
+| connector resolution mcp tool | ✅ | — | ✅ | — |
+| function call ordering 1 | ✅ | — | ✅ | — |
+| function call ordering 2 | ✅ | — | ✅ | — |
+| function call output list file | ✅ | — | ✅ | — |
+| function call output list image | ✅ | — | ✅ | — |
+| function call output list text | ✅ | — | ✅ | — |
+| function call output list text multi block | ✅ | — | ✅ | — |
+| max tool calls with function tools | ✅ | — | ✅ | — |
+| max tool calls with mcp tools | ✅ | — | ✅ | — |
+| mcp tool approval | ✅ | — | ✅ | — |
+| non streaming custom tool | ✅ | — | ✅ | — |
 | non streaming file search | ✅ | — | ✅ | — |
-| non streaming file search empty vector store | ⏭️ | — | ✅ | — |
-| non streaming mcp tool | ⏭️ | — | ✅ | — |
-| non streaming multi turn tool execution | ⏭️ | — | ✅ | — |
-| parallel tool calls with function tools | ⏭️ | — | ✅ | — |
-| parallel tool calls with mcp tools | ⏭️ | — | ✅ | — |
-| sequential file search | ⏭️ | — | ✅ | — |
-| sequential mcp tool | ⏭️ | — | ✅ | — |
-| streaming multi turn tool execution | ⏭️ | — | ✅ | — |
+| non streaming file search empty vector store | ✅ | — | ✅ | — |
+| non streaming mcp tool | ✅ | — | ✅ | — |
+| non streaming multi turn tool execution | ✅ | — | ✅ | — |
+| parallel tool calls with function tools | ✅ | — | ✅ | — |
+| parallel tool calls with mcp tools | ✅ | — | ✅ | — |
+| sequential file search | ✅ | — | ✅ | — |
+| sequential mcp tool | ✅ | — | ✅ | — |
+| streaming multi turn tool execution | ✅ | — | ✅ | — |
 
 ---
 

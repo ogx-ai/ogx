@@ -88,6 +88,11 @@ def blanket_reasoning_effort(model_id: str | None) -> str | None:
     0 reasoning tokens, so the parameter bought nothing). Sending
     nothing is the pre-blanket wire, which the existing gpt-5-nano
     recordings were made on and which records cleanly.
+    The gpt-4o family also gets None: it is not a reasoning model, the
+    azure wire rejects the argument on it outright (a measured 500
+    "Unrecognized request argument supplied: reasoning_effort"), and
+    the pre-blanket gpt-4o recordings were made with no reasoning
+    field, which is the wire the reverted azure lane replays.
     Every other model (ollama included) keeps "none", the only value
     the local engines map to thinking off. Ollama's small Qwen models
     skip tool calls at "none" (they answer from memory in ~9/10 runs),
@@ -97,8 +102,10 @@ def blanket_reasoning_effort(model_id: str | None) -> str | None:
     thinking off everywhere else, where the low effort's reasoning
     output items would break strict output-shape assertions.
     """
-    if model_id and model_id.rsplit("/", 1)[-1].startswith("gpt-5"):
-        return None
+    if model_id:
+        family = model_id.rsplit("/", 1)[-1]
+        if family.startswith("gpt-5") or family.startswith("gpt-4o"):
+            return None
     return "none"
 
 
