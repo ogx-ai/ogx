@@ -194,8 +194,8 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         name="azure",
         description="Azure-hosted GPT models via the Azure OpenAI-compatible endpoint",
         defaults={
-            "text_model": "azure/gpt-4o",
-            "vision_model": "azure/gpt-4o",
+            "text_model": "azure/gpt-5-nano",
+            "vision_model": "azure/gpt-5-nano",
             "embedding_model": "sentence-transformers/nomic-ai/nomic-embed-text-v1.5",
             "embedding_dimension": 768,
             "rerank_model": "sentence-transformers/Qwen/Qwen3-Reranker-0.6B",
