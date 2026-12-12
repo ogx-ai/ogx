@@ -84,6 +84,7 @@ class ChatCompletionResult:
     logprobs: list[OpenAITokenLogProb] | None = None
     service_tier: str | None = None  # The actual service tier used (may differ from input)
     reasoning_content: str | None = None
+    reasoning_item_id: str | None = None  # Set when a reasoning item was added during streaming
 
     @property
     def content_text(self) -> str:
