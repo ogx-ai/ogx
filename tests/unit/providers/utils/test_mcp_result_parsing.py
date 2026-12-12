@@ -127,7 +127,9 @@ def test_image_blocks_pass_through_as_image_items():
 
     image, text = result.content
     assert isinstance(image, ImageContentItem)
-    assert image.image.data == "iVBORw0="
+    # The MIME type must survive: providers reject a data URL without one.
+    assert image.image.url is not None
+    assert image.image.url.uri == "data:image/png;base64,iVBORw0="
     assert isinstance(text, TextContentItem)
     assert text.text == "a chart"
     assert result.error_code == 0
