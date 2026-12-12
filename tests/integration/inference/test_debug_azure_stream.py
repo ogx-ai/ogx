@@ -186,6 +186,15 @@ def test_debug_azure_stream(client_with_models, text_model_id, vision_model_id) 
                 report.append(f"!!! {label}: iteration raised:\n{traceback.format_exc()}")
                 print(f"!!! {label}: iteration raised:\n{traceback.format_exc()}", flush=True)
 
+        report.append("=== live model listing (client.models.list()) ===")
+        try:
+            models = client_with_models.models.list()
+            model_ids = sorted(model.id for model in models.data)
+            report.append(f"{len(model_ids)} models:")
+            report.extend(model_ids)
+        except Exception:
+            report.append("!!! models.list() raised:\n" + traceback.format_exc())
+
         report.append("=== captured client/recorder log records ===")
         report.append(collector.render())
 
