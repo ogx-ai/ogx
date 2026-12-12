@@ -1682,6 +1682,9 @@ class StreamingResponseOrchestrator:
         next_turn_messages: list,
     ) -> AsyncIterator[OpenAIResponseObjectStream]:
         """Coordinate execution of both function and non-function tool calls."""
+        # All tool messages of a turn must directly follow the assistant message
+        # that made the calls, so image follow-ups are appended after the loop.
+        image_messages: list[OpenAIMessageParam] = []
         # Execute non-function tool calls
         for tool_call in non_function_tool_calls:
             # if total calls made to built-in and mcp tools exceed max_tool_calls
@@ -1757,6 +1760,8 @@ class StreamingResponseOrchestrator:
                 if result.final_output_message is not None:
                     tool_call_log = result.final_output_message
                     tool_response_message = result.final_input_message
+                    if result.final_image_message is not None:
+                        image_messages.append(result.final_image_message)
                     self.sequence_number = result.sequence_number
                     if result.citation_files:
                         self.citation_files.update(result.citation_files)
@@ -1779,6 +1784,8 @@ class StreamingResponseOrchestrator:
 
             # Track number of calls made to built-in and mcp tools
             self.accumulated_builtin_tool_calls += 1
+
+        next_turn_messages.extend(image_messages)
 
         # Execute function tool calls (client-side)
         for tool_call in function_tool_calls:
