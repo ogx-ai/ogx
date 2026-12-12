@@ -65,6 +65,9 @@ class ToolExecutionResult(BaseModel):
     sequence_number: int
     final_output_message: OpenAIResponseOutput | None = None
     final_input_message: OpenAIMessageParam | None = None
+    # Tool messages only carry text, so images a tool returned travel in a user message
+    # that the caller places after every tool message of the turn.
+    final_image_message: OpenAIMessageParam | None = None
     citation_files: dict[str, str] | None = None
 
 

@@ -19,6 +19,7 @@ from ogx_api import (
     ImageContentItem,
     InvalidParameterError,
     OpenAIChatCompletionContentPartImageParam,
+    OpenAIChatCompletionContentPartParam,
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionToolCall,
     OpenAIImageURL,
@@ -38,6 +39,7 @@ from ogx_api import (
     OpenAIResponseOutputMessageFileSearchToolCallResults,
     OpenAIResponseOutputMessageWebSearchToolCall,
     OpenAIToolMessageParam,
+    OpenAIUserMessageParam,
     TextContentItem,
     ToolInvocationResult,
     VectorIO,
@@ -212,6 +214,7 @@ class ToolExecutor:
             sequence_number=sequence_number,
             final_output_message=output_message,
             final_input_message=input_message,
+            final_image_message=self._build_image_message(result),
             citation_files=(
                 metadata.get("citation_files") if result and (metadata := getattr(result, "metadata", None)) else None
             ),
@@ -559,28 +562,47 @@ class ToolExecutor:
             elif isinstance(result_content, list):
                 content_list: list[Any] = []
                 for item in result_content:
-                    part: Any
                     if isinstance(item, TextContentItem):
-                        part = OpenAIChatCompletionContentPartTextParam(text=item.text)
+                        content_list.append(OpenAIChatCompletionContentPartTextParam(text=item.text))
                     elif isinstance(item, ImageContentItem):
-                        if item.image.data:
-                            url_value = f"data:image;base64,{item.image.data}"
-                        else:
-                            url_value = str(item.image.url) if item.image.url else ""
-                        part = OpenAIChatCompletionContentPartImageParam(image_url=OpenAIImageURL(url=url_value))
+                        # The image itself is sent in a follow-up user message, see _build_image_message
+                        content_list.append(OpenAIChatCompletionContentPartTextParam(text="[image]"))
                     else:
                         raise ValueError(f"Unknown result content type: {type(item)}")
-                    content_list.append(part)
                 msg_content = content_list
             else:
                 raise ValueError(f"Unknown result content type: {type(result_content)}")
             if function.name in _UNTRUSTED_CONTENT_TOOL_NAMES:
                 msg_content = _wrap_untrusted_tool_output(msg_content)
-            # OpenAIToolMessageParam accepts str | list[TextParam] but we may have images
-            # This is runtime-safe as the API accepts it, but mypy complains
             input_message = OpenAIToolMessageParam(content=msg_content, tool_call_id=tool_call_id)
         else:
             text = str(error_exc) if error_exc else "Tool execution failed"
             input_message = OpenAIToolMessageParam(content=text, tool_call_id=tool_call_id)
 
         return message, input_message
+
+    @staticmethod
+    def _build_image_message(result: Any) -> OpenAIUserMessageParam | None:
+        """Carry the images of a tool result in a user message.
+
+        Chat Completions tool messages only accept text, so images (e.g. an MCP
+        screenshot) are moved to a user message where vision models can see them,
+        the same way function_call_output images are handled.
+        """
+        result_content = getattr(result, "content", None) if result is not None else None
+        if not isinstance(result_content, list):
+            return None
+        image_parts: list[OpenAIChatCompletionContentPartParam] = []
+        for item in result_content:
+            if not isinstance(item, ImageContentItem):
+                continue
+            if item.image.url:
+                url_value = item.image.url.uri
+            elif item.image.data:
+                url_value = f"data:image/png;base64,{item.image.data}"
+            else:
+                continue
+            image_parts.append(OpenAIChatCompletionContentPartImageParam(image_url=OpenAIImageURL(url=url_value)))
+        if not image_parts:
+            return None
+        return OpenAIUserMessageParam(content=image_parts)

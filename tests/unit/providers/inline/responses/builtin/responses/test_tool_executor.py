@@ -17,14 +17,19 @@ from ogx.providers.inline.responses.builtin.responses.tool_executor import (
     _wrap_untrusted_tool_output,
 )
 from ogx_api import (
+    URL,
+    ImageContentItem,
     OpenAIChatCompletionContentPartImageParam,
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionToolCall,
     OpenAIChatCompletionToolCallFunction,
     OpenAIImageURL,
     OpenAIResponseInputToolMCP,
+    OpenAIToolMessageParam,
+    OpenAIUserMessageParam,
     TextContentItem,
     ToolInvocationResult,
+    _URLOrData,
 )
 
 
@@ -391,3 +396,44 @@ class TestMcpEndpointSsrfValidation:
         assert "server_url is not set" in str(error_exc)
         assert result is None
         invoke_mcp_tool.assert_not_called()
+
+
+class TestToolResultImages:
+    """A tool result with an image (e.g. an MCP screenshot) used to put an image part into
+    the tool message, which is text-only: building it raised a ValidationError and the
+    whole response failed."""
+
+    async def test_mcp_image_result_moves_image_to_a_user_message(self, tool_executor):
+        content = [
+            TextContentItem(text="Screenshot of https://example.com"),
+            ImageContentItem(image=_URLOrData(url=URL(uri="data:image/png;base64,iVBORw0="))),
+        ]
+        function = SimpleNamespace(name="take_screenshot", arguments="{}")
+        mcp_tool_to_server = {
+            "take_screenshot": OpenAIResponseInputToolMCP(server_label="browser", server_url="https://mcp.example.com")
+        }
+        output_message, input_message = await tool_executor._build_result_messages(
+            function=function,
+            tool_call_id="call_1",
+            item_id="item_1",
+            tool_kwargs={},
+            ctx=None,
+            error_exc=None,
+            result=ToolInvocationResult(content=content),
+            has_error=False,
+            mcp_tool_to_server=mcp_tool_to_server,
+        )
+
+        assert isinstance(input_message, OpenAIToolMessageParam)
+        assert [part.text for part in input_message.content] == ["Screenshot of https://example.com", "[image]"]
+        assert output_message.error is None
+
+        image_message = tool_executor._build_image_message(ToolInvocationResult(content=content))
+        assert isinstance(image_message, OpenAIUserMessageParam)
+        assert len(image_message.content) == 1
+        assert image_message.content[0].image_url.url == "data:image/png;base64,iVBORw0="
+
+    def test_text_only_result_has_no_image_message(self, tool_executor):
+        assert tool_executor._build_image_message(ToolInvocationResult(content=[TextContentItem(text="ok")])) is None
+        assert tool_executor._build_image_message(ToolInvocationResult(content="ok")) is None
+        assert tool_executor._build_image_message(None) is None
