@@ -23,6 +23,7 @@ from ogx.providers.utils.responses.responses_store import (
 from ogx.web_search import WebSearchResult
 from ogx_api import (
     GetConnectorRequest,
+    OpenAIChatCompletionChunkWithReasoning,
 )
 from ogx_api.openai_responses import (
     OpenAIResponseInputToolFileSearch,
@@ -2024,3 +2025,172 @@ async def test_streaming_deltas_stay_consistent_with_final_text_when_marker_spli
 
     assert content_part_done_text == "Global warming is caused by greenhouse gases."
     assert "".join(delta_texts) == content_part_done_text
+
+
+def _weather_call_chunks(model: str, calls: list[tuple[int, str, str]], content: str | None = None):
+    def _chunk(delta: ChoiceDelta, finish_reason=None) -> ChatCompletionChunk:
+        return ChatCompletionChunk(
+            id="123",
+            choices=[Choice(index=0, delta=delta, finish_reason=finish_reason)],
+            created=1,
+            model=model,
+            object="chat.completion.chunk",
+        )
+
+    chunks = []
+    if content:
+        chunks.append(_chunk(ChoiceDelta(content=content)))
+    for index, call_id, city in calls:
+        chunks.append(
+            _chunk(
+                ChoiceDelta(
+                    tool_calls=[
+                        ChoiceDeltaToolCall(
+                            index=index,
+                            id=call_id,
+                            function=ChoiceDeltaToolCallFunction(name="get_weather", arguments=""),
+                            type="function",
+                        )
+                    ]
+                )
+            )
+        )
+        chunks.append(
+            _chunk(
+                ChoiceDelta(
+                    tool_calls=[
+                        ChoiceDeltaToolCall(
+                            index=index, function=ChoiceDeltaToolCallFunction(arguments=f'{{"city": "{city}"}}')
+                        )
+                    ]
+                )
+            )
+        )
+    chunks.append(_chunk(ChoiceDelta(), finish_reason="tool_calls" if calls else "stop"))
+    return chunks
+
+
+def _assert_stream_output_indexes_match_final_output(chunks) -> None:
+    """Every streamed output_index must point at the item the final response has there,
+    and no two items may be announced at the same index (clients such as the OpenAI SDK
+    stream helper key their state by output_index)."""
+    final = chunks[-1].response
+    position_by_id = {item.id: index for index, item in enumerate(final.output)}
+    added_indexes = []
+    for chunk in chunks:
+        output_index = getattr(chunk, "output_index", None)
+        item = getattr(chunk, "item", None)
+        item_id = item.id if item is not None else getattr(chunk, "item_id", None)
+        if output_index is None or item_id is None:
+            continue
+        if chunk.type == "response.output_item.added":
+            added_indexes.append(output_index)
+        assert position_by_id.get(item_id) == output_index, (chunk.type, item_id, output_index)
+    assert len(added_indexes) == len(set(added_indexes)) == len(final.output)
+
+
+WEATHER_TOOL = OpenAIResponseInputToolFunction(
+    name="get_weather",
+    parameters={"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+)
+
+
+@pytest.mark.parametrize(
+    "content,expected_types",
+    [
+        (None, ["function_call", "function_call"]),
+        ("Let me check the weather.", ["message", "function_call", "function_call"]),
+    ],
+)
+async def test_streamed_function_calls_get_distinct_output_indexes(
+    openai_responses_impl, mock_inference_api, content, expected_types
+):
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+
+    async def fake_stream_parallel_calls():
+        for chunk in _weather_call_chunks(model, [(0, "call_paris", "Paris"), (1, "call_london", "London")], content):
+            yield chunk
+
+    mock_inference_api.openai_chat_completion.return_value = fake_stream_parallel_calls()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="Weather in Paris and London?", model=model, stream=True, tools=[WEATHER_TOOL])
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == expected_types
+    assert [item.arguments for item in final.output if item.type == "function_call"] == [
+        '{"city": "Paris"}',
+        '{"city": "London"}',
+    ]
+    _assert_stream_output_indexes_match_final_output(chunks)
+    # The text streamed before the calls is kept, in the output and in the history.
+    if content:
+        assert final.output[0].content[0].text == content
+
+
+async def test_streamed_reasoning_uses_its_own_item(openai_responses_impl, mock_inference_api):
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+
+    async def fake_reasoning_stream():
+        for reasoning, chunk in zip(
+            ["Two cities, ", "two calls."],
+            _weather_call_chunks(model, [(0, "call_paris", "Paris"), (1, "call_london", "London")])[:2],
+            strict=True,
+        ):
+            yield OpenAIChatCompletionChunkWithReasoning(chunk=chunk, reasoning_content=reasoning)
+        for chunk in _weather_call_chunks(model, [(0, "call_paris", "Paris"), (1, "call_london", "London")])[2:]:
+            yield OpenAIChatCompletionChunkWithReasoning(chunk=chunk)
+
+    mock_inference_api.openai_chat_completions_with_reasoning.return_value = fake_reasoning_stream()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Weather in Paris and London?",
+            model=model,
+            stream=True,
+            tools=[WEATHER_TOOL],
+            reasoning=OpenAIResponseReasoning(effort="low"),
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["reasoning", "function_call", "function_call"]
+    assert final.output[0].content[0].text == "Two cities, two calls."
+    reasoning_deltas = [chunk for chunk in chunks if chunk.type == "response.reasoning_text.delta"]
+    assert {chunk.item_id for chunk in reasoning_deltas} == {final.output[0].id}
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+
+async def test_streamed_reasoning_and_answer_in_one_chunk(openai_responses_impl, mock_inference_api):
+    """vLLM reasoning parsers can return the end of the reasoning and the start of the
+    answer in one delta; the reasoning item must still come first."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+
+    def _chunk(content: str | None, finish_reason=None) -> ChatCompletionChunk:
+        return ChatCompletionChunk(
+            id="123",
+            choices=[Choice(index=0, delta=ChoiceDelta(content=content), finish_reason=finish_reason)],
+            created=1,
+            model=model,
+            object="chat.completion.chunk",
+        )
+
+    async def fake_reasoning_stream():
+        yield OpenAIChatCompletionChunkWithReasoning(chunk=_chunk(None), reasoning_content="The user greets me.")
+        yield OpenAIChatCompletionChunkWithReasoning(chunk=_chunk("Hi"), reasoning_content=" Reply briefly.")
+        yield OpenAIChatCompletionChunkWithReasoning(chunk=_chunk("!", finish_reason="stop"))
+
+    mock_inference_api.openai_chat_completions_with_reasoning.return_value = fake_reasoning_stream()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="Hello", model=model, stream=True, reasoning=OpenAIResponseReasoning(effort="low"))
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["reasoning", "message"]
+    assert final.output[1].content[0].text == "Hi!"
+    _assert_stream_output_indexes_match_final_output(chunks)
