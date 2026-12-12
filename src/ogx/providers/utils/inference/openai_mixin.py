@@ -346,6 +346,22 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                 last_model = None
                 try:
                     async for chunk in resp:
+                        if (
+                            isinstance(chunk, ChatCompletionChunk)
+                            and not chunk.object
+                            and not chunk.choices
+                            and chunk.usage is None
+                        ):
+                            # Azure OpenAI emits prompt-filter results as an
+                            # initial chunk with an empty object discriminator,
+                            # empty choices, and zeroed identifying fields. It
+                            # carries no completion data and violates the wire
+                            # contract, so strict clients can't consume it (the
+                            # generated OGX client falls back to raw dicts).
+                            # Drop it instead of forwarding an out-of-spec
+                            # event; the filter results are not part of the
+                            # OGX API surface.
+                            continue
                         if new_id:
                             chunk.id = new_id
                         if fix_usage and chunk.usage is not None:
