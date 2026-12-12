@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from ogx.core.library_client import OGXAsLibraryClient
+from tests.integration.fixtures.thinking_off import is_library_client
 
 # The web search backends of the ci-tests web-search.yaml config, in config
 # order (which is the routing table's resolution order).
@@ -71,6 +71,6 @@ def _track_test_context(request):
 @pytest.fixture
 def responses_client(compat_client):
     """Provide a client for web search tests, skipping library client mode."""
-    if isinstance(compat_client, OGXAsLibraryClient):
+    if is_library_client(compat_client):
         pytest.skip("Web search tests are not supported in library client mode")
     return compat_client

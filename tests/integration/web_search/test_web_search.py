@@ -24,6 +24,16 @@ def _require_backend(request):
         pytest.skip("No web search backend API key is set; run under a web-search-* setup")
 
 
+# This suite opts out of the suite blanket's thinking-off default
+# (fixtures/thinking_off.py): at the blanket's "none" effort the lane's small
+# Qwen model answers these questions from memory and skips the web_search call
+# in ~9/10 runs, while "low" induces the call in 10/10 (measured on the
+# record runner, same tradeoff as the ollama branch of
+# reasoning_effort_steering). The low effort may surface as a leading
+# reasoning output item, which the assertions below tolerate.
+WEB_SEARCH_REASONING = {"effort": "low"}
+
+
 # The questions must be unanswerable from the lane model's parametric
 # knowledge: the small local model skips the web_search call and answers
 # directly for questions it "knows" (the latest Python version failed this
@@ -57,12 +67,18 @@ def test_response_non_streaming_web_search(request, responses_client, text_model
         model=text_model_id,
         input=case.input,
         tools=case.tools,
+        reasoning=WEB_SEARCH_REASONING,
         stream=False,
     )
     assert len(response.output) > 1
-    for output in response.output[:-1]:
-        assert output.type == "web_search_call"
-        assert output.status == "completed"
+    # Thinking models may emit reasoning items alongside the tool calls
+    # (the ollama web-search lane runs at low effort to induce the search
+    # call), so assert on the web_search calls and the final message rather
+    # than every pre-message item.
+    web_search_calls = [item for item in response.output if item.type == "web_search_call"]
+    assert len(web_search_calls) > 0
+    for call in web_search_calls:
+        assert call.status == "completed"
     assert response.output[-1].type == "message"
     assert response.output[-1].status == "completed"
     assert response.output[-1].role == "assistant"
@@ -78,6 +94,7 @@ def test_response_streaming_web_search(request, responses_client, text_model_id,
         model=text_model_id,
         input=case.input,
         tools=case.tools,
+        reasoning=WEB_SEARCH_REASONING,
         stream=True,
     )
 
@@ -113,6 +130,7 @@ def test_response_multi_turn_streaming_web_search(request, responses_client, tex
         model=text_model_id,
         input="How many experts does the Llama 4 Maverick model have?",
         tools=[{"type": "web_search", "search_context_size": "low"}],
+        reasoning=WEB_SEARCH_REASONING,
         stream=True,
     )
 
@@ -138,6 +156,7 @@ def test_response_multi_turn_streaming_web_search(request, responses_client, tex
         model=text_model_id,
         input="How many of that model's parameters are active during inference?",
         previous_response_id=final_chunk.response.id,
+        reasoning=WEB_SEARCH_REASONING,
         stream=True,
     )
 
@@ -167,6 +186,7 @@ def test_web_search_placeholder(responses_client, text_model_id):
         model=text_model_id,
         input="How many experts does the Llama 4 Maverick model have?",
         tools=[{"type": "web_search"}],
+        reasoning=WEB_SEARCH_REASONING,
         stream=False,
     )
     assert response.status == "completed"

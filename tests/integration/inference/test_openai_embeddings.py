@@ -10,7 +10,7 @@ import struct
 import pytest
 from openai import OpenAI
 
-from ogx.core.library_client import OGXAsLibraryClient
+from tests.integration.fixtures.thinking_off import is_library_client
 
 from ..helpers import provider_from_model
 
@@ -117,7 +117,7 @@ def skip_if_model_doesnt_support_variable_dimensions(client_with_models, model_i
 
 @pytest.fixture(params=["openai_client", "ogx_client"])
 def compat_client(request, client_with_models):
-    if request.param == "openai_client" and isinstance(client_with_models, OGXAsLibraryClient):
+    if request.param == "openai_client" and is_library_client(client_with_models):
         pytest.skip("OpenAI client tests not supported with library client")
     return request.getfixturevalue(request.param)
 

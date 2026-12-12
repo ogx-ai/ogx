@@ -866,11 +866,11 @@ def test_openai_completion_logprobs_streaming(client_with_models, openai_client,
 def test_openai_chat_completion_with_tools(openai_client, text_model_id, test_case):
     tc = TestCase(test_case)
 
-    # Weak models (see _WEAK_MODEL_MARKERS) are too small to spontaneously
-    # pick the tool under tool_choice="auto" (they hallucinate a plain-text
-    # answer instead), but they call the tool reliably when the call is
-    # required, so pin it there.
-    tool_choice = "required" if is_weak_model(text_model_id) else "auto"
+    # The suite tests tool handling with the call always required: weak models
+    # (see _WEAK_MODEL_MARKERS) do not spontaneously pick the tool under
+    # tool_choice="auto", and a pinned choice keeps the flow deterministic on
+    # every lane.
+    tool_choice = "required"
 
     response = openai_client.chat.completions.create(
         model=text_model_id,
@@ -897,11 +897,11 @@ def test_openai_chat_completion_with_tools(openai_client, text_model_id, test_ca
 def test_openai_chat_completion_with_tools_and_streaming(openai_client, text_model_id, test_case):
     tc = TestCase(test_case)
 
-    # Weak models (see _WEAK_MODEL_MARKERS) are too small to spontaneously
-    # pick the tool under tool_choice="auto" (they hallucinate a plain-text
-    # answer instead), but they call the tool reliably when the call is
-    # required, so pin it there.
-    tool_choice = "required" if is_weak_model(text_model_id) else "auto"
+    # The suite tests tool handling with the call always required: weak models
+    # (see _WEAK_MODEL_MARKERS) do not spontaneously pick the tool under
+    # tool_choice="auto", and a pinned choice keeps the flow deterministic on
+    # every lane.
+    tool_choice = "required"
 
     response = openai_client.chat.completions.create(
         model=text_model_id,

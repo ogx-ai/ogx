@@ -15,7 +15,7 @@ from ogx_client.models import (
     URLOrData,
 )
 
-from ogx.core.library_client import OGXAsLibraryClient
+from tests.integration.fixtures.thinking_off import is_library_client
 
 # Test data
 DUMMY_STRING = "string_1"
@@ -173,7 +173,7 @@ def test_rerank_image(client_with_models, rerank_model_id, query, items):
     skip_if_provider_doesnt_support_rerank(client_with_models, rerank_model_id)
 
     if rerank_model_id not in PROVIDERS_SUPPORTING_MEDIA:
-        error_type = ValueError if isinstance(client_with_models, OGXAsLibraryClient) else OGXBadRequestError
+        error_type = ValueError if is_library_client(client_with_models) else OGXBadRequestError
         with pytest.raises(error_type):
             client_with_models.alpha.inference.rerank(model=rerank_model_id, query=query, items=items)
     else:

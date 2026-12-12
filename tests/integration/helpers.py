@@ -75,31 +75,80 @@ def is_ollama_reasoning_model(client: OgxClient, model_id: str) -> bool:
     return provider_type == "remote::ollama" and supports_reasoning(model_id)
 
 
-def reasoning_effort_steering(model_id: str) -> dict:
-    """Explicit reasoning-effort steering for chat-completion tests on reasoning models.
+def blanket_reasoning_effort(model_id: str | None) -> str | None:
+    """The suite blanket's default reasoning effort for a model.
 
-    Models that reason by default apply their own medium reasoning effort
-    when the caller sends none; on the CPU record runners that rambles past
-    the client timeout even for trivial prompts. These tests assert on answer
-    content, not reasoning, so they set the effort explicitly (tests that
-    exercise reasoning set it themselves).
+    Returns the effort value to send, or None to send no reasoning
+    parameter at all.
+
+    The gpt-5 family gets None: both of its wires reject "none" (500),
+    and "minimal" -- while accepted -- measurably suppresses tool calls
+    on gpt-5-nano (a forced re-record failed ~20 tool tests, with the
+    model answering in plain text instead of calling; it also emitted
+    0 reasoning tokens, so the parameter bought nothing). Sending
+    nothing is the pre-blanket wire, which the existing gpt-5-nano
+    recordings were made on and which records cleanly.
+    The gpt-4o family also gets None: it is not a reasoning model, the
+    azure wire rejects the argument on it outright (a measured 500
+    "Unrecognized request argument supplied: reasoning_effort"), and
+    the pre-blanket gpt-4o recordings were made with no reasoning
+    field, which is the wire the reverted azure lane replays.
+    Every other model (ollama included) keeps "none", the only value
+    the local engines map to thinking off. Ollama's small Qwen models
+    skip tool calls at "none" (they answer from memory in ~9/10 runs),
+    so the one suite that depends on them calling -- web search -- opts
+    into "low" explicitly (WEB_SEARCH_REASONING in
+    tests/integration/web_search/test_web_search.py); the blanket keeps
+    thinking off everywhere else, where the low effort's reasoning
+    output items would break strict output-shape assertions.
+    """
+    if model_id:
+        family = model_id.rsplit("/", 1)[-1]
+        if family.startswith("gpt-5") or family.startswith("gpt-4o"):
+            return None
+    return "none"
+
+
+def reasoning_effort_steering(model_id: str) -> dict:
+    """Explicit reasoning-effort steering for chat-completion tests.
+
+    The suite's default for non-reasoning tests is thinking off: models that
+    reason by default apply their own medium reasoning effort when the
+    caller sends none, which on the CPU record runners rambles past the
+    client timeout even for trivial prompts. Tests that exercise reasoning
+    set the effort themselves (or send none, for the passthrough test, to
+    keep the server default).
     """
     if not supports_reasoning(model_id):
         return {}
-    if "llama-cpp" in model_id or "sglang" in model_id or "vllm" in model_id:
-        # llama.cpp maps reasoning_effort "none" to enable_thinking=false;
-        # any other value is a no-op template kwarg for the Qwen models and
-        # leaves thinking on. SGLang (with a --reasoning-parser configured)
-        # behaves the same way: "none" turns thinking off, while any other
-        # value the model ignores and thinks through the whole output budget,
-        # leaving the visible content empty. vLLM's request-aware qwen3
-        # reasoning parser does the same: "none" keeps the model out of
-        # thinking mode, while any other value leaves the server's default
-        # thinking on (the legacy deepseek_r1 parser the lane used until
-        # recently ignored the kwarg; see the setup-vllm action). With
-        # thinking off these content tests can't overrun the output budget
-        # and finish much faster on the CPU runners. Tests that need
-        # reasoning (e.g. the passthrough test) send no effort and keep the
-        # server default.
-        return {"reasoning_effort": "none"}
-    return {"reasoning_effort": "low"}
+    if model_id.startswith("ollama/"):
+        # Workaround: Ollama does not implement tool_choice (listed as
+        # unsupported in https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx;
+        # see ollama/ollama#17921 and ollama/ollama#11171), so whether a tool
+        # gets called is the model's own choice. With thinking off,
+        # Qwen3.5-0.8B answers from memory instead of calling in ~9/10 runs
+        # (the persona system prompt in the tool tests makes it worse); with
+        # low effort it calls in 10/10 runs (measured on the record runner).
+        # To remove: once Ollama enforces tool_choice, drop this branch so
+        # ollama joins the blanket "none" below, then re-record the ollama
+        # tool-test recordings (test_openai_chat_completion_with_tools,
+        # streamed and unstreamed) via the record workflow.
+        return {"reasoning_effort": "low"}
+    # llama.cpp maps reasoning_effort "none" to enable_thinking=false;
+    # any other value is a no-op template kwarg for the Qwen models and
+    # leaves thinking on. SGLang (with a --reasoning-parser configured)
+    # behaves the same way: "none" turns thinking off, while any other
+    # value the model ignores and thinks through the whole output budget,
+    # leaving the visible content empty. vLLM's request-aware qwen3
+    # reasoning parser does the same: "none" keeps the model out of
+    # thinking mode, while any other value leaves the server's default
+    # thinking on (the legacy deepseek_r1 parser the lane used until
+    # recently ignored the kwarg; see the setup-vllm action). With
+    # thinking off these content tests can't overrun the output budget
+    # and finish much faster on the CPU runners.
+    effort = blanket_reasoning_effort(model_id)
+    if effort is None:
+        # The model's wires reject every blanket value (gpt-5 family):
+        # send nothing rather than an invalid effort.
+        return {}
+    return {"reasoning_effort": effort}
