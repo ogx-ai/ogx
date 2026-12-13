@@ -29,14 +29,10 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `interactions` | `gemini` | `interactions` only |
 | `inference` | `llama-cpp-server` | `inference` only |
 | `inference` | `anthropic` | `inference` only |
-| `inference` | `bedrock` | `inference` only |
 | `inference` | `deepseek` | `inference` only |
 | `inference` | `fireworks` | `inference` only |
-| `inference` | `gemini` | `inference` only |
 | `inference` | `gpt` | `inference` only |
 | `inference` | `meta` | `inference` only |
-| `inference` | `watsonx` | `inference` only |
-| `inference` | `vertexai` | `inference` only |
 | `text-embeddings-inference` | `text-embeddings-inference` | `test_openai_embeddings.py` only |
 | `systemone` | `typesafe` | server client only; `test_systemone.py` only |
 | `systemone` | `ollama-systemone` | server client only; `test_systemone.py` only |
@@ -52,10 +48,9 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
 | `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages`, `inference` | — |
 | `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
-| `bedrock` | bedrock/openai.gpt-oss-20b-1:0 | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `deepseek` | deepseek/deepseek-flash | — | — | — | `messages`, `inference` | — |
 | `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages`, `inference` | — |
-| `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions`, `inference` | — |
+| `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions` | — |
 | `gpt` | openai/gpt-5.4-nano | openai/gpt-5.4-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages`, `inference` | — |
 | `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
@@ -67,10 +62,8 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `sglang-systemone` | — | — | — | — | `systemone` | — |
 | `text-embeddings-inference` | — | — | text-embeddings-inference/nomic-ai/nomic-embed-text-v1.5 | — | `text-embeddings-inference` | — |
 | `typesafe` | — | — | — | — | `systemone` | — |
-| `vertexai` | vertexai/publishers/google/models/gemini-2.0-flash | vertexai/publishers/google/models/gemini-2.0-flash | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `vllm` | vllm/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference`, `reasoning`, `messages` | — |
 | `vllm-systemone` | — | — | — | — | `systemone` | — |
-| `watsonx` | watsonx/meta-llama/llama-3-3-70b-instruct | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `web-search-placeholder` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `web_search` | — |
 | `web-search-tavily` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `web_search` | — |
 
@@ -79,6 +72,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | Setup | Text Model | Vision Model | Embedding Model | Safety Model | Default CI | Scheduled CI |
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
 | `auth` | openai/gpt-5-nano | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
+| `bedrock` | bedrock/openai.gpt-oss-20b-1:0 | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
 | `cerebras` | cerebras/gpt-oss-120b | — | — | — | — | — |
 | `databricks` | databricks/databricks-meta-llama-3-3-70b-instruct | — | databricks/databricks-bge-large-en | — | — | — |
 | `groq` | groq/llama-3.3-70b-versatile | — | — | — | — | — |
@@ -86,6 +80,8 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `mock` | llama-cpp-server/Llama-3.1-8B-Instruct | — | llama-cpp-server/text-embedding-3-small | — | — | — |
 | `tgi` | tgi/Qwen/Qwen3.5-0.8B | — | — | — | — | — |
 | `together` | together/meta-llama/Llama-3.3-70B-Instruct-Turbo-Free | — | together/togethercomputer/m2-bert-80M-32k-retrieval | — | — | — |
+| `vertexai` | vertexai/publishers/google/models/gemini-2.0-flash | vertexai/publishers/google/models/gemini-2.0-flash | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
+| `watsonx` | watsonx/meta-llama/llama-3-3-70b-instruct | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
 | `web-search-bing` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
 | `web-search-brave` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
 | `web-search-exa` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | — | — |
