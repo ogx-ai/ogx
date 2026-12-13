@@ -210,3 +210,26 @@ class TestOpenAIMixinProviderDataApiKey:
         error_message = str(exc_info.value)
         assert "test_api_key" in error_message
         assert "x-ogx-provider-data" in error_message
+
+    def _client_for_key(self, mixin, api_key):
+        with request_provider_data_context({"x-ogx-provider-data": json.dumps({"test_api_key": api_key})}):
+            return mixin.client
+
+    def test_alternating_provider_data_keys_reuse_their_clients(self, mixin_with_provider_data_field):
+        """Switching back to a key reuses its client instead of building a new one."""
+        clients = [
+            self._client_for_key(mixin_with_provider_data_field, api_key)
+            for api_key in ["key-a", "key-b", "key-a", "key-b"]
+        ]
+
+        assert clients[0] is clients[2]
+        assert clients[1] is clients[3]
+        assert clients[0] is not clients[1]
+
+    async def test_shutdown_closes_the_client_for_every_key(self, mixin_with_provider_data_field):
+        clients = [self._client_for_key(mixin_with_provider_data_field, api_key) for api_key in ["key-a", "key-b"]]
+
+        await mixin_with_provider_data_field.shutdown()
+
+        assert all(client.is_closed() for client in clients)
+        assert self._client_for_key(mixin_with_provider_data_field, "key-a") is not clients[0]
