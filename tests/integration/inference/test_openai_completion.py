@@ -870,8 +870,8 @@ def test_openai_completion_logprobs_streaming(client_with_models, openai_client,
 # pinned by the suite with a 400: only `"auto"` is supported for
 # `tool_choice` ("none" is verified working, so only the pinned choice
 # needs adapting). Under "auto" the model may answer in plain text instead
-# of calling the tool, so the tool-call assertions are lenient for it,
-# like the messages suite's round-trip test.
+# of calling the tool; the assertions deliberately stay strict so that
+# shows up as a failure rather than passing silently.
 def _tool_choice_for_tool_tests(client_with_models, model_id) -> str:
     if provider_from_model(client_with_models, model_id).provider_type == "remote::meta":
         return "auto"
@@ -891,7 +891,7 @@ def test_openai_chat_completion_with_tools(openai_client, client_with_models, te
     # (see _WEAK_MODEL_MARKERS) do not spontaneously pick the tool under
     # tool_choice="auto", and a pinned choice keeps the flow deterministic on
     # every lane. Meta Muse's OpenAI-compatible endpoint rejects the pinned
-    # choice, so the meta setup gets "auto" and a lenient result instead.
+    # choice, so the meta setup sends "auto" instead (assertions stay strict).
     tool_choice = _tool_choice_for_tool_tests(client_with_models, text_model_id)
 
     response = openai_client.chat.completions.create(
@@ -904,10 +904,6 @@ def test_openai_chat_completion_with_tools(openai_client, client_with_models, te
     )
     assert len(response.choices) == 1
     tool_calls = response.choices[0].message.tool_calls
-    if not tool_calls and tool_choice == "auto":
-        # Muse-spark may answer in plain text under tool_choice="auto";
-        # test_messages_tool_use_round_trip tolerates the same.
-        return
     assert len(tool_calls) == 1
     tool_call = tool_calls[0]
     assert tool_call.function.name == tc["tools"][0]["function"]["name"]
@@ -928,7 +924,7 @@ def test_openai_chat_completion_with_tools_and_streaming(openai_client, client_w
     # (see _WEAK_MODEL_MARKERS) do not spontaneously pick the tool under
     # tool_choice="auto", and a pinned choice keeps the flow deterministic on
     # every lane. Meta Muse's OpenAI-compatible endpoint rejects the pinned
-    # choice, so the meta setup gets "auto" and a lenient result instead.
+    # choice, so the meta setup sends "auto" instead (assertions stay strict).
     tool_choice = _tool_choice_for_tool_tests(client_with_models, text_model_id)
 
     response = openai_client.chat.completions.create(
@@ -950,10 +946,6 @@ def test_openai_chat_completion_with_tools_and_streaming(openai_client, client_w
                     tool_calls[i]["function"]["name"] = tc_delta.function.name
                 if tc_delta.function and tc_delta.function.arguments:
                     tool_calls[i]["function"]["arguments"] += tc_delta.function.arguments
-    if not tool_calls and tool_choice == "auto":
-        # Muse-spark may answer in plain text under tool_choice="auto";
-        # test_messages_tool_use_round_trip tolerates the same.
-        return
     assert len(tool_calls) == 1
     tool_call = tool_calls[0]
     assert tool_call["function"]["name"] == tc["tools"][0]["function"]["name"]
