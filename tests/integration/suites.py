@@ -289,7 +289,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "DEEPSEEK_ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
         },
         defaults={
-            "text_model": "deepseek/deepseek-chat",
+            "text_model": "deepseek/deepseek-flash",
         },
     ),
     "llama-api": Setup(

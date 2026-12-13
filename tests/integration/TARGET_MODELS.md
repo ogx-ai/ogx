@@ -53,7 +53,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages`, `inference` | — |
 | `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `bedrock` | bedrock/openai.gpt-oss-20b-1:0 | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
-| `deepseek` | deepseek/deepseek-chat | — | — | — | `messages`, `inference` | — |
+| `deepseek` | deepseek/deepseek-flash | — | — | — | `messages`, `inference` | — |
 | `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages`, `inference` | — |
 | `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions`, `inference` | — |
 | `gpt` | openai/gpt-5.4-nano | openai/gpt-5.4-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages`, `inference` | — |
