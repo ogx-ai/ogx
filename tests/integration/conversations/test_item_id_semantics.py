@@ -27,7 +27,7 @@ Targets (see fixtures/item_id_semantics.py):
         pytest tests/integration/conversations/test_item_id_semantics.py --setup gpt
   - live OpenAI (reference target; no recordings needed):
         pytest tests/integration/conversations/test_item_id_semantics.py --live-openai --setup gpt
-        OGX_LIVE_OPENAI=1 pytest tests/integration/conversations/test_item_id_semantics.py --text-model openai/gpt-5-nano
+        OGX_LIVE_OPENAI=1 pytest tests/integration/conversations/test_item_id_semantics.py --text-model openai/gpt-5.4-nano
 
 Known OGX divergences, pinned by these tests and marked
 `@pytest.mark.divergence` (converted to a non-strict xfail on the local

@@ -32,7 +32,9 @@ from ogx_api.inference import (
 from ogx_api.openai_responses import (
     ListOpenAIResponseInputItem,
     OpenAIResponseCompaction,
+    OpenAIResponseInputFunctionToolCallOutput,
     OpenAIResponseInputMessageContentText,
+    OpenAIResponseMCPApprovalResponse,
     OpenAIResponseMessage,
     OpenAIResponseOutputMessageContentOutputText,
     OpenAIResponseOutputMessageFunctionToolCall,
@@ -1093,6 +1095,58 @@ async def test_background_response_enqueues_prepared_items_matching_queued_snaps
 
     queued_input = mock_responses_store.store_response_object.call_args.kwargs["input"]
     assert [item.id for item in enqueued_items] == [item.id for item in queued_input]
+
+
+async def test_prepare_input_items_for_storage_assigns_ids_to_non_message_items(openai_responses_impl):
+    """Test that non-message input items without IDs are assigned IDs with a prefix for their type."""
+    items = [
+        OpenAIResponseOutputMessageFunctionToolCall(call_id="call_123", name="get_weather", arguments="{}"),
+        OpenAIResponseInputFunctionToolCallOutput(call_id="call_123", output="25C"),
+        OpenAIResponseMCPApprovalResponse(approval_request_id="mcpr_123", approve=True),
+        OpenAIResponseCompaction(encrypted_content="Summary of earlier turns."),
+        OpenAIResponseOutputMessageFunctionToolCall(
+            call_id="call_456", name="get_weather", arguments="{}", id="fc_existing_12345"
+        ),
+    ]
+
+    prepared = openai_responses_impl._prepare_input_items_for_storage(items)
+    assert [item.type for item in prepared] == [item.type for item in items]
+    assert prepared[0].id.startswith("fc_")
+    assert prepared[1].id.startswith("msg_")
+    assert prepared[2].id.startswith("msg_")
+    assert prepared[3].id.startswith("cmp_")
+    assert prepared[4].id == "fc_existing_12345"
+    assert len({item.id for item in prepared}) == len(prepared)
+
+
+async def test_create_openai_response_with_function_call_input_stores_ids(
+    openai_responses_impl, mock_inference_api, mock_responses_store
+):
+    """Test that function call items passed back as input are stored with IDs."""
+    mock_inference_api.openai_chat_completion.return_value = fake_stream()
+
+    items = [
+        OpenAIResponseMessage(role="user", content="What's the weather in Tokyo?"),
+        OpenAIResponseOutputMessageFunctionToolCall(call_id="call_123", name="get_weather", arguments="{}"),
+        OpenAIResponseInputFunctionToolCallOutput(call_id="call_123", output="25C"),
+    ]
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=items,
+            model="meta-llama/Llama-3.1-8B-Instruct",
+            temperature=0.1,
+            stream=False,
+            store=True,
+        )
+    )
+
+    assert mock_responses_store.upsert_response_object.called
+    stored_input = mock_responses_store.upsert_response_object.call_args.kwargs["input"]
+    assert len(stored_input) == 3
+    assert all(item.id is not None for item in stored_input)
+    assert stored_input[1].id.startswith("fc_")
+    assert len({item.id for item in stored_input}) == 3
 
 
 # End of file

@@ -1,0 +1,49 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_response_headers[txt=deepseek/deepseek-flash]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_response_headers[txt=deepseek/deepseek-flash]",
+    "url": "https://api.deepseek.com/anthropic/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hi"
+        }
+      ],
+      "max_tokens": 16,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "e6a9cd3d-cf96-4748-91ee-4d4d48a27044",
+      "type": "message",
+      "role": "assistant",
+      "model": "deepseek-flash",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The user just said \"Hi\". Simple greeting. Respond warmly and briefly, offer",
+          "signature": "e6a9cd3d-cf96-4748-91ee-4d4d48a27044"
+        }
+      ],
+      "stop_reason": "max_tokens",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 31,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 16,
+        "service_tier": "standard",
+        "output_tokens_details": {
+          "thinking_tokens": 16
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

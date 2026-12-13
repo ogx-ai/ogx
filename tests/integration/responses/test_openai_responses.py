@@ -870,7 +870,9 @@ class TestOpenAIResponses:
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
-            pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
+            pytest.skip(
+                f"Model {text_model_id} does not support the priority service tier (OpenAI downgrades it to default)."
+            )
 
         response = openai_client.responses.create(
             model=text_model_id,
@@ -949,7 +951,9 @@ class TestOpenAIResponses:
         """Test OpenAI response with explicit service_tier values in streaming mode."""
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
-            pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
+            pytest.skip(
+                f"Model {text_model_id} does not support the priority service tier (OpenAI downgrades it to default)."
+            )
 
         stream = openai_client.responses.create(
             model=text_model_id,
@@ -1043,7 +1047,9 @@ class TestOpenAIResponses:
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
-            pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
+            pytest.skip(
+                f"Model {text_model_id} does not support the priority service tier (OpenAI downgrades it to default)."
+            )
 
         expected = self._expected_service_tier(client_with_models, text_model_id, service_tier)
         response1 = openai_client.responses.create(

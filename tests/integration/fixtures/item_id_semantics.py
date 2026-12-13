@@ -33,6 +33,8 @@ import os
 import pytest
 from openai import OpenAI
 
+from tests.integration.fixtures.thinking_off import with_thinking_off
+
 
 def is_live_openai(config) -> bool:
     """Whether the live-OpenAI target is selected (CLI flag or env var)."""
@@ -62,7 +64,7 @@ def id_sem_client(request):
         api_key = os.environ.get("OPENAI_API_KEY")
         if not api_key:
             pytest.skip("OPENAI_API_KEY is not set; required for live OpenAI runs")
-        return OpenAI(api_key=api_key, max_retries=0, timeout=120)
+        return with_thinking_off(OpenAI(api_key=api_key, max_retries=0, timeout=120))
     return request.getfixturevalue("openai_client")
 
 

@@ -11,15 +11,14 @@ from typing import Any
 import httpx2
 import pytest
 
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.testing_context import get_test_context
 
 # Import fixtures from common module to make them available in this test directory
 from tests.integration.fixtures.common import (  # noqa: F401
     mock_sentinel,
     openai_client,
-    require_server,
 )
+from tests.integration.fixtures.thinking_off import is_library_client
 
 
 def pytest_configure(config):
@@ -30,7 +29,7 @@ def pytest_configure(config):
 @pytest.fixture(scope="session")
 def messages_base_url(ogx_client):
     """Provide the base URL for the Messages API, skipping library client mode."""
-    if isinstance(ogx_client, OGXAsLibraryClient):
+    if is_library_client(ogx_client):
         pytest.skip("Messages API tests are not supported in library client mode")
     return ogx_client.base_url
 
@@ -57,16 +56,16 @@ def messages_client(messages_base_url):
 #   - Meta Muse: cannot be disabled (reasoning_effort 'none' is unsupported);
 #     enable it with an explicit budget and raise max_tokens so text follows
 #     the thinking blocks (verified against api.meta.ai).
-#   - vllm (Qwen3-0.6B): thinks by default in a typical deployment; keep the
+#   - vllm (Qwen3.5-0.8B): thinks by default in a typical deployment; keep
+#     the deployment standard and just raise max_tokens so text follows the
+#     thinking blocks.
+#   - ollama (qwen3.5:0.8b): same model as the vllm lane; keep the
 #     deployment standard and just raise max_tokens so text follows the
 #     thinking blocks.
-#   - sglang (Qwen3-0.6B): same model as the vllm lane — thinks by default,
+#   - sglang (Qwen3.5-0.8B): same model as the vllm lane — thinks by default,
 #     and at max_tokens=64 the thinking block exhausts the budget and no
 #     text is emitted at all.
-#   - llama-cpp-server (qwen3-0.6b): same model and failure mode as sglang.
-#   - ollama (qwen3.5:0.8b): hybrid-thinking model that thinks by default,
-#     like vllm's Qwen3-0.6B; keep the deployment standard and just raise
-#     max_tokens so text follows the thinking blocks.
+#   - llama-cpp-server (qwen3.5-0.8b): same model and failure mode as sglang.
 #   - gpt (gpt-5-nano): OpenAI reasoning models charge reasoning tokens
 #     against max_tokens (translated to max_completion_tokens), so a small
 #     explicit budget is exhausted before any text is emitted; raise
@@ -111,9 +110,10 @@ _TEMP_LOCKED_SETUPS = frozenset({"anthropic"})
 # Models known to restrict sampling parameters in chat completions:
 # non-default temperature values are rejected ("Only the default (1) value
 # is supported") and the stop parameter is rejected entirely ("Unsupported
-# parameter: 'stop'"). Verified against gpt-5-nano; add models here as
-# their restrictions are verified.
-_LIMITED_SAMPLING_MODELS = frozenset({"gpt-5-nano"})
+# parameter: 'stop'"). Verified against gpt-5-nano; gpt-5.4-nano is the
+# current nano-tier model and inherits the same restrictions. Add models
+# here as their restrictions are verified.
+_LIMITED_SAMPLING_MODELS = frozenset({"gpt-5-nano", "gpt-5.4-nano"})
 
 
 def _model_name(model_id: str) -> str:

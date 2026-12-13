@@ -7,6 +7,12 @@ updates:
     schedule:
       interval: "weekly"
       day: "saturday"
+    # Batch all weekly updates into a single PR so the merge queue only has
+    # one github-deps PR to chew through instead of one per action.
+    groups:
+      github-deps:
+        patterns:
+          - "*"
     commit-message:
       prefix: chore(github-deps)
 

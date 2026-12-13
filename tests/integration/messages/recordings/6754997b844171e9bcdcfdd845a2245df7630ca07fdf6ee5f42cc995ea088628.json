@@ -1,0 +1,46 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_create_and_retrieve[txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_create_and_retrieve[txt=vllm/Qwen/Qwen3.5-0.8B]",
+    "url": "http://localhost:8000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is 3+3? Reply with just the number."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-ab7b11fd16953a04",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "Thinking Process:\n\n1.  **Analyze the Request:** The user is asking for the sum of two 3s (\"3+3\") and wants the answer to be \"just the number\".\n2.  **Verify the Mathematical Fact:** The mathematical sum of 3 and 3 is 6.\n3.  **Check Constraints:** The prompt explicitly requests \"Reply with just the number.\"\n4.  **Formulate Output:** The number is 6.\n5.  **Final Output:** 6.\n",
+          "signature": "b5f6b7e80fd949ae85690de52f937794"
+        },
+        {
+          "type": "text",
+          "text": "\n\n6"
+        }
+      ],
+      "model": "Qwen/Qwen3.5-0.8B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 23,
+        "output_tokens": 114
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

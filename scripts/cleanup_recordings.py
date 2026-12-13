@@ -172,12 +172,14 @@ def _collect_config(config: dict[str, str]) -> tuple[set[str], int, str]:
 
             node_ids: set[str] = set()
             # The "collectors" field contains collected test items; each collector
-            # has a "result" array with test node IDs. Bare path entries (file or
-            # directory collectors) are not tests; accepting them would make the
-            # suffix-stripped matching in _references_collected_test treat every
-            # recording in a collected file as used.
+            # has a "result" array with test node IDs. The array also holds
+            # sub-collector entries whose nodeid is a bare directory or file path;
+            # those would make every recording in the file count as "used", so
+            # keep only real test node IDs (which always contain "::").
             for collector in report.get("collectors", []):
                 for item in collector.get("result", []):
+                    if not isinstance(item, dict):
+                        continue
                     nodeid = item.get("nodeid")
                     if nodeid and "::" in nodeid:
                         node_ids.add(nodeid)

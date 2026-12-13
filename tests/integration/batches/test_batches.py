@@ -241,8 +241,9 @@ class TestBatchesIntegration:
             assert "response" in result
 
             assert result["response"]["status_code"] == 200
-            assert "body" in result["response"]
-            assert "choices" in result["response"]["body"]
+            body = result["response"]["body"]
+            assert isinstance(body, dict), f"response.body should be a JSON object, got {type(body).__name__}"
+            assert "choices" in body
 
         assert final_batch.error_file_id is not None, "Error file should exist for failed requests"
 
@@ -254,16 +255,18 @@ class TestBatchesIntegration:
 
         error_lines = error_text.strip().split("\n")
 
+        # OpenAI's error file lines mirror the output-line shape:
+        # {id, custom_id, response: {status_code>=400, request_id, body.error}, error}
         for line in error_lines:
             result = json.loads(line)
-
             assert "id" in result
             assert "custom_id" in result
             assert result["custom_id"] == "error-1"
-            assert "error" in result
-            error = result["error"]
-            assert error is not None
-            assert "code" in error or "message" in error, "Error should have code or message"
+            resp = result["response"]
+            assert resp["status_code"] >= 400
+            assert "request_id" in resp
+            assert "error" in resp["body"]
+            assert "message" in resp["body"]["error"]
 
         deleted_output_file = openai_client.files.delete(final_batch.output_file_id)
         assert deleted_output_file.deleted, f"Output file {final_batch.output_file_id} was not deleted successfully"
@@ -386,7 +389,7 @@ class TestBatchesIntegration:
         assert result1["response"]["status_code"] == 200
 
         # Verify the response body contains embeddings data
-        response_body1 = json.loads(result1["response"]["body"])
+        response_body1 = result1["response"]["body"]
         assert response_body1["object"] == "list"
         assert "data" in response_body1
         assert len(response_body1["data"]) == 1
@@ -401,7 +404,7 @@ class TestBatchesIntegration:
         assert result2["response"]["status_code"] == 200
 
         # Verify the response body contains embeddings data for list input
-        response_body2 = json.loads(result2["response"]["body"])
+        response_body2 = result2["response"]["body"]
         assert response_body2["object"] == "list"
         assert "data" in response_body2
         assert len(response_body2["data"]) == 3  # Three strings in the list

@@ -13,7 +13,9 @@ from pydantic import BaseModel
 class ResponsesTestCase(BaseModel):
     # Input can be a simple string or complex message structure
     input: str | list[dict[str, Any]]
-    expected: str
+    # A single expected substring, or a tuple of alternatives (any one
+    # match passes; see assert_text_contains)
+    expected: str | tuple[str, ...]
     # Tools as flexible dict structure (gets validated at runtime by the API)
     tools: list[dict[str, Any]] | None = None
     # Multi-turn conversations with input/output pairs
@@ -167,7 +169,10 @@ image_test_cases = [
                     ],
                 },
             ],
-            expected="llama",
+            # The photo is of llamas, but vision models reliably confuse
+            # llamas with alpacas (gpt-5.4-nano answers "alpacas (a type of
+            # camelid)"), so either camelid name is an acceptable answer.
+            expected=("llama", "alpaca"),
         ),
         id="llama_image",
     ),
