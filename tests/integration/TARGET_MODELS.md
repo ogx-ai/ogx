@@ -56,7 +56,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `deepseek` | deepseek/deepseek-chat | — | — | — | `messages`, `inference` | — |
 | `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages`, `inference` | — |
 | `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions`, `inference` | — |
-| `gpt` | openai/gpt-5-nano | openai/gpt-5-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages`, `inference` | — |
+| `gpt` | openai/gpt-5.4-nano | openai/gpt-5.4-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages`, `inference` | — |
 | `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
 | `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages`, `inference` | — |

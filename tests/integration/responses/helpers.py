@@ -39,13 +39,16 @@ def skip_if_provider_is_vertexai(client_with_models, model_id, reason=""):
         pytest.skip(msg)
 
 
-def is_gpt_5_nano(model_id) -> bool:
-    return bool(model_id) and model_id.rsplit("/", 1)[-1] == "gpt-5-nano"
+def is_gpt_5_nano(model_id: str | None) -> bool:
+    """Whether the model is in the gpt-5 nano tier (gpt-5-nano, gpt-5.4-nano, ...)."""
+    base = model_id.rsplit("/", 1)[-1] if model_id else ""
+    return base.startswith("gpt-5") and base.endswith("-nano")
 
 
-# gpt-5-nano rejects the logprobs and top_p parameters in chat completions
-# ("You are not allowed to request logprobs from this model" / "Unsupported
-# parameter: 'top_p'"), so tests exercising those parameters skip for it.
+# The gpt-5 nano tier rejects the logprobs and top_p parameters in chat
+# completions ("You are not allowed to request logprobs from this model" /
+# "Unsupported parameter: 'top_p'"), so tests exercising those parameters
+# skip for it.
 def skip_if_gpt_nano_limited_params(model_id, param):
     if is_gpt_5_nano(model_id):
         pytest.skip(f"Model {model_id} does not support {param}.")
