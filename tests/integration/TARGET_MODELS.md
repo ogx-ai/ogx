@@ -12,13 +12,13 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `responses` | `gpt` | `responses` only; Responses coverage: 120/134 (90%) |
-| `responses` | `azure` | `responses` only; Responses coverage: 115/134 (86%) |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 120/134 (90%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 120/124 (97%) |
+| `inference` | `azure` | `inference` only |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 120/124 (97%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/134 (1%) |
-| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/134 (4%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/124 (2%) |
+| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/124 (5%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -42,7 +42,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | Setup | Text Model | Vision Model | Embedding Model | Safety Model | Default CI | Scheduled CI |
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
 | `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages` | — |
-| `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `responses` | — |
+| `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `deepseek` | deepseek/deepseek-chat | — | — | — | `messages` | — |
 | `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages` | — |
 | `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions` | — |
@@ -90,9 +90,8 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 120 | 120 | 90% |
-| Azure | 115 | 115 | 86% |
-| Ollama | 6 | 6 | 4% |
-| vLLM | 2 | 2 | 1% |
+| OpenAI | 120 | 120 | 97% |
+| Ollama | 6 | 6 | 5% |
+| vLLM | 2 | 2 | 2% |
 
-Total Responses features counted: 134.
+Total Responses features counted: 124.
