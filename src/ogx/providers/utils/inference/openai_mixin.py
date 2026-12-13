@@ -670,6 +670,10 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         # requested: an explicit thinking-disable (type "disabled") still needs
         # the model's reasoning capability to map to a wire-level off.
         openai_params = anthropic_request_to_openai(params, reasoning_capable=supports_reasoning(params.model))
+        if openai_params.stream and self.supports_stream_options:
+            # Anthropic streams always report usage in message_delta, but OpenAI-compatible
+            # backends only send the usage chunk when include_usage is requested.
+            openai_params.stream_options = {"include_usage": True}
         self._validate_model_allowed(openai_params.model)
 
         result = await self.openai_chat_completion(openai_params)
