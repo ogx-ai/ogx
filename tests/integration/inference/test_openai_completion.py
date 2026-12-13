@@ -52,6 +52,11 @@ def skip_if_model_doesnt_support_openai_completion(client_with_models, model_id)
         # ({"error":{"message":"Error code: 404"}}) — muse-spark is
         # chat-completions only.
         "remote::meta",
+        # api.openai.com answers /v1/completions for gpt-5-class models with
+        # object="completion", which the openai SDK rejects (OpenAICompletion
+        # requires object="text_completion"), so the response can't be parsed
+        # — recorded or replayed. Streaming variants yield a raw dict instead.
+        "remote::openai",
     ):
         pytest.skip(f"Model {model_id} hosted by {provider.provider_type} doesn't support OpenAI completions.")
 
