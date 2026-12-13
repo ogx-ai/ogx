@@ -1,0 +1,91 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_basic_conversation[openai_client-txt=openai/gpt-5.4-nano]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.openai.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Help me plan a Python web app."
+        },
+        {
+          "role": "assistant",
+          "content": "I suggest FastAPI with SQLite."
+        },
+        {
+          "role": "user",
+          "content": "Add authentication too."
+        },
+        {
+          "role": "assistant",
+          "content": "Use OAuth2 with JWT tokens."
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "gpt-5.4-nano",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-57fff873eff5",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "## Handoff Summary (Context Checkpoint)\n\n### Current progress\n- Identified a baseline stack for the Python web app:\n  - **FastAPI** as the web framework\n  - **SQLite** as the database\n- Confirmed adding **authentication** using:\n  - **OAuth2 with JWT tokens**\n\n### Key decisions made\n- Use **FastAPI + SQLite** to keep the project simple and production-friendly.\n- Implement authentication via **OAuth2** flow with **JWT** tokens (e.g., bearer tokens).\n\n### Important context / constraints / preferences\n- User request sequence:\n  1) \u201cHelp me plan a Python web app.\u201d\n  2) \u201cAdd authentication too.\u201d\n- No further app domain requirements, UI needs, or deployment constraints were provided yet.\n- No specific authentication details (roles, password hashing choice, token lifetimes, refresh tokens) were defined yet.\n\n### What remains to be done (next steps)\n1. Clarify app requirements:\n   - What features/endpoints are needed (e.g., CRUD resources, user profile, etc.)?\n   - Any authorization needs (admin/user roles) beyond authentication?\n2. Specify the authentication design:\n   - Registration/login flows (do users self-sign up? is there an admin bootstrap?)\n   - Password hashing method (e.g., bcrypt/argon2)\n   - JWT settings (access token expiry, signing algorithm, secret management)\n   - Whether refresh tokens are required\n3. Plan the project structure:\n   - Suggested folders/modules (api routes, auth, models, services, db)\n   - Pydantic schemas and SQLAlchemy models (if using ORM)\n4. Provide an implementation outline:\n   - Token issuance endpoint (`/token`)\n   - Dependency for protecting routes\n   - Example protected endpoint\n5. Add operational considerations:\n   - Environment variables for secrets\n   - Migration approach (Alembic if using SQLAlchemy migrations)\n\n### Critical data / examples / references to continue\n- None provided by user yet (no domain entities, no UI/hosting constraints).\n- Relevant technical direction established:\n  - **FastAPI + SQLite**\n  - **OAuth2 + JWT bearer authentication**\n\nIf you share the app\u2019s purpose (what the API should do) and auth requirements (roles/registration), the next LLM can turn this into a concrete architecture and starter code structure.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": [],
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "gpt-5.4-nano-2026-03-17",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 481,
+          "prompt_tokens": 141,
+          "total_tokens": 622,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": 0,
+            "audio_tokens": 0,
+            "reasoning_tokens": 0,
+            "rejected_prediction_tokens": 0,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": 0,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

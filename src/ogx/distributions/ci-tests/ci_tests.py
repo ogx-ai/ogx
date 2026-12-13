@@ -91,6 +91,17 @@ def get_distribution_template() -> DistributionTemplate:
         model_type=ModelType.llm,
     )
 
+    # Anthropic model must be pre-registered because the provider's model-list
+    # call goes through an ad-hoc SDK client that the recorder does not
+    # instrument, so the model list is never recorded and cannot be served in
+    # replay (a dummy key yields zero live models instead).
+    anthropic_model = ModelInput(
+        model_id="anthropic/claude-haiku-5-5",
+        provider_id="${env.ANTHROPIC_API_KEY:+anthropic}",
+        provider_model_id="claude-haiku-5-5",
+        model_type=ModelType.llm,
+    )
+
     # Add conditional authentication config (disabled by default for CI tests)
     # This tests the conditional auth provider feature and provides a template for users
     # To enable: export AUTH_PROVIDER=enabled and configure the auth env vars
@@ -239,6 +250,7 @@ def get_distribution_template() -> DistributionTemplate:
         run_config.default_models.append(watsonx_model)
         run_config.default_models.append(vertexai_model)
         run_config.default_models.append(bedrock_model)
+        run_config.default_models.append(anthropic_model)
 
         # Add WatsonX inference provider (vertexai is already in starter distribution)
         run_config.provider_overrides["inference"].append(watsonx_provider)

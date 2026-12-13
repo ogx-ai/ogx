@@ -308,6 +308,29 @@ jobs:
             suite: messages
           - setup: deepseek
             suite: messages
+          # Key-holder inference lanes (#7159 row 4): every API-key provider
+          # runs the low-level inference suite, the surface where a remote
+          # provider does provider-specific work. Azure's lane rides with the
+          # row-7 move PR (responses cell -> inference cell). This block
+          # covers the five providers whose recordings the base repo can
+          # produce today; bedrock, watsonx, gemini, and vertexai are held
+          # out pending their coverage work (#7159) — bedrock/watsonx need
+          # secrets plus matrix entries, gemini needs its API key
+          # provisioned, and vertexai rejects fork-PR runs by design. These
+          # lanes only run via workflow_dispatch (providers=<setup>,...);
+          # the env block below already wires each setup's key. Dormant
+          # providers (together, cerebras, databricks, groq) have no keys
+          # provisioned and get no lanes until they do.
+          - setup: anthropic
+            suite: inference
+          - setup: deepseek
+            suite: inference
+          - setup: fireworks
+            suite: inference
+          - setup: gpt
+            suite: inference
+          - setup: meta
+            suite: inference
           # Web search backend lanes (web_search suite). Each records the
           # model-driven search round-trip against one live backend using that
           # backend's real API key (recorded in the lane's env block below); the

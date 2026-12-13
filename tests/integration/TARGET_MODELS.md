@@ -28,6 +28,11 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `messages` | `deepseek` | `messages` only |
 | `interactions` | `gemini` | `interactions` only |
 | `inference` | `llama-cpp-server` | `inference` only |
+| `inference` | `anthropic` | `inference` only |
+| `inference` | `deepseek` | `inference` only |
+| `inference` | `fireworks` | `inference` only |
+| `inference` | `gpt` | `inference` only |
+| `inference` | `meta` | `inference` only |
 | `text-embeddings-inference` | `text-embeddings-inference` | `test_openai_embeddings.py` only |
 | `systemone` | `typesafe` | server client only; `test_systemone.py` only |
 | `systemone` | `ollama-systemone` | server client only; `test_systemone.py` only |
@@ -41,15 +46,15 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 
 | Setup | Text Model | Vision Model | Embedding Model | Safety Model | Default CI | Scheduled CI |
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
-| `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages` | — |
+| `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages`, `inference` | — |
 | `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
-| `deepseek` | deepseek/deepseek-chat | — | — | — | `messages` | — |
-| `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages` | — |
+| `deepseek` | deepseek/deepseek-flash | — | — | — | `messages`, `inference` | — |
+| `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages`, `inference` | — |
 | `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions` | — |
-| `gpt` | openai/gpt-5-nano | openai/gpt-5-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages` | — |
+| `gpt` | openai/gpt-5.4-nano | openai/gpt-5.4-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages`, `inference` | — |
 | `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
-| `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages` | — |
+| `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages`, `inference` | — |
 | `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
 | `ollama-postgres` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base` | — |
 | `ollama-systemone` | — | — | — | — | `systemone` | — |

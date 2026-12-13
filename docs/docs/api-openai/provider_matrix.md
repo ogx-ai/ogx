@@ -30,7 +30,7 @@ Models, endpoints, and versions used during test recordings.
 | Provider | Model(s) | Endpoint | Version Info |
 |----------|----------|----------|--------------|
 | ollama | qwen3.5:0.8b | — | openai sdk: 3.57.0 |
-| openai | gpt-5-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.31.0 |
+| openai | gpt-5-nano, gpt-5.4-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.63.0 |
 | vllm | Qwen/Qwen3-0.6B, Qwen/Qwen3.5-0.8B | — | openai sdk: 3.57.0, vllm server: 0.34.0 |
 
 ## Basic Responses
