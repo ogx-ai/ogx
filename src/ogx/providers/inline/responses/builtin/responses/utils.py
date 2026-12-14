@@ -9,6 +9,7 @@ import mimetypes
 import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
+from typing import Literal
 
 from ogx.log import get_logger
 from ogx.providers.inline.responses.builtin.responses.types import AssistantMessageWithReasoning
@@ -17,6 +18,8 @@ from ogx_api import (
     Files,
     Inference,
     OpenAIAssistantMessageParam,
+    OpenAIChatCompletion,
+    OpenAIChatCompletionChunk,
     OpenAIChatCompletionContentPartImageParam,
     OpenAIChatCompletionContentPartParam,
     OpenAIChatCompletionContentPartTextParam,
@@ -851,6 +854,68 @@ def build_summary_prompt(reasoning_text: str, summary_mode: str) -> str:
     )
 
 
+# Ladder for the internal reasoning summarizer call, which should not spend a
+# thinking turn on its own summary. Prefer no reasoning; step down through the
+# OpenAI effort enum while the provider rejects the value; end with no
+# reasoning_effort at all, letting the model/provider's own default apply.
+_SUMMARY_REASONING_EFFORT_LADDER: tuple[Literal["none", "minimal", "low"] | None, ...] = (
+    "none",
+    "minimal",
+    "low",
+    None,
+)
+
+
+def _is_reasoning_effort_rejection(exc: Exception) -> bool:
+    """True when the provider rejected the requested reasoning_effort value.
+
+    Matches errors whose message names the parameter, with a 4xx status when
+    one is available (some SDKs surface the validation message without a
+    status, in which case the parameter mention alone is trusted)."""
+    message = str(exc).lower()
+    if "reasoning_effort" not in message:
+        return False
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(exc, "status", None)
+    return status is None or 400 <= int(status) < 500
+
+
+async def _invoke_summary_call(
+    inference_api: Inference,
+    model: str,
+    prompt_text: str,
+) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
+    """Run the summarizer call, stepping down the reasoning-effort ladder
+    while the provider rejects the requested value."""
+    for effort in _SUMMARY_REASONING_EFFORT_LADDER:
+        summary_params = OpenAIChatCompletionRequestWithExtraBody(
+            model=model,
+            messages=[
+                OpenAISystemMessageParam(
+                    content="You are a helpful assistant that summarizes reasoning traces.",
+                ),
+                OpenAIUserMessageParam(content=prompt_text),
+            ],
+            stream=False,
+            temperature=0.3,
+            reasoning_effort=effort,
+        )
+        try:
+            return await inference_api.openai_chat_completion(summary_params)
+        except Exception as exc:
+            if effort is not None and _is_reasoning_effort_rejection(exc):
+                # Step down silently: a provider without the requested value
+                # is a supported, handled case, not an actionable error.
+                continue
+            logger.exception("Failed to generate reasoning summary")
+            raise
+
+    # Unreachable: the final ladder rung carries no reasoning_effort and raises
+    # on failure instead of retrying.
+    raise RuntimeError("reasoning summary call exhausted the effort ladder without a result")
+
+
 async def summarize_reasoning(
     inference_api: Inference,
     model: str,
@@ -861,23 +926,7 @@ async def summarize_reasoning(
     """Make a second inference call to summarize reasoning content."""
     prompt_text = build_summary_prompt(reasoning_text, summary_mode)
 
-    summary_params = OpenAIChatCompletionRequestWithExtraBody(
-        model=model,
-        messages=[
-            OpenAISystemMessageParam(
-                content="You are a helpful assistant that summarizes reasoning traces.",
-            ),
-            OpenAIUserMessageParam(content=prompt_text),
-        ],
-        stream=False,
-        temperature=0.3,
-    )
-
-    try:
-        summary_result = await inference_api.openai_chat_completion(summary_params)
-    except Exception:
-        logger.exception("Failed to generate reasoning summary")
-        raise
+    summary_result = await _invoke_summary_call(inference_api, model, prompt_text)
 
     if isinstance(summary_result, AsyncIterator):
         raise RuntimeError("Expected non-streaming response from summary call")
