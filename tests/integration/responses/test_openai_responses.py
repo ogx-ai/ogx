@@ -8,6 +8,8 @@ import time
 
 import pytest
 
+from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
+
 from .helpers import (
     is_gpt_5_nano,
     skip_if_gpt_nano_limited_params,
@@ -850,7 +852,9 @@ class TestOpenAIResponses:
         """Test OpenAI response with explicit service_tier values that should be preserved."""
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
-            pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
+            pytest.skip(
+                f"Model {text_model_id} does not support the priority service tier (OpenAI downgrades it to default)."
+            )
 
         response = openai_client.responses.create(
             model=text_model_id,
@@ -916,7 +920,9 @@ class TestOpenAIResponses:
         """Test OpenAI response with explicit service_tier values in streaming mode."""
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
-            pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
+            pytest.skip(
+                f"Model {text_model_id} does not support the priority service tier (OpenAI downgrades it to default)."
+            )
 
         stream = openai_client.responses.create(
             model=text_model_id,
@@ -1001,7 +1007,9 @@ class TestOpenAIResponses:
         """Test that explicit service_tier values are preserved with previous_response_id."""
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
         if service_tier == "priority" and is_gpt_5_nano(text_model_id):
-            pytest.skip("gpt-5-nano does not support the priority service tier (OpenAI downgrades it to default).")
+            pytest.skip(
+                f"Model {text_model_id} does not support the priority service tier (OpenAI downgrades it to default)."
+            )
 
         response1 = openai_client.responses.create(
             model=text_model_id,
@@ -1250,17 +1258,8 @@ class TestOpenAIResponses:
         assert incomplete_events[0].response.incomplete_details is not None
         assert incomplete_events[0].response.incomplete_details.reason == "max_iterations_exceeded"
 
-    @staticmethod
-    def _is_reasoning_model(model_id: str) -> bool:
-        """Check if the model supports reasoning_effort based on model name patterns."""
-        # Strip provider prefix (e.g., "openai/", "azure/") to get base model name
-        base_model = model_id.split("/")[-1] if "/" in model_id else model_id
-        # OpenAI reasoning models: the o-series and GPT-5+ generations
-        reasoning_prefixes = ("o1", "o3", "o4", "gpt-5", "gpt-6")
-        return base_model.startswith(reasoning_prefixes)
-
     def _skip_reasoning_effort_for_unsupported(self, text_model_id):
-        if not self._is_reasoning_model(text_model_id):
+        if not supports_reasoning(text_model_id):
             pytest.skip(f"Model {text_model_id} does not support the reasoning_effort parameter")
 
     @pytest.mark.parametrize("effort", ["low", "medium", "high"])

@@ -227,9 +227,7 @@ jobs:
 
       - name: Build OGX
         run: |
-          # -v + tee: temporary (2026-11 index poisoning) so a poisoned resolve
-          # is captured in the job log. Remove once the index state settles.
-          uv run --no-sync ogx stack list-deps ci-tests | xargs -L1 uv pip install -v 2>&1 | tee dep-install-real.log
+          uv run --no-sync ogx stack list-deps ci-tests | xargs -L1 uv pip install
 
       - name: Pre-download embedding model
         run: |

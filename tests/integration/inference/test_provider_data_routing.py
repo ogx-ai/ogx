@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx_api import (
     Api,
     OpenAIChatCompletion,
@@ -24,6 +23,7 @@ from ogx_api import (
     OpenAIChatCompletionUsage,
     OpenAIChoice,
 )
+from tests.integration.fixtures.thinking_off import is_library_client
 
 
 def test_unregistered_model_routing_with_provider_data(client_with_models):
@@ -40,7 +40,7 @@ def test_unregistered_model_routing_with_provider_data(client_with_models):
     Without the fix, this would raise ModelNotFoundError immediately.
     With the fix, the routing succeeds and the request reaches the provider.
     """
-    if not isinstance(client_with_models, OGXAsLibraryClient):
+    if not is_library_client(client_with_models):
         pytest.skip("Test requires library client for provider-level patching")
 
     client = client_with_models

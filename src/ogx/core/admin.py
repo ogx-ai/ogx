@@ -8,6 +8,7 @@ import asyncio
 from importlib.metadata import version
 from typing import Any, cast
 
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from ogx.core.datatypes import Api, StackConfig
@@ -189,7 +190,7 @@ class AdminImpl(Admin):
             return [p.provider_type for p in providers] if providers else []
 
         # Helper function to determine if a router route should be included based on api_filter
-        def _should_include_router_route(route: Any, router_prefix: str | None) -> bool:
+        def _should_include_router_route(route: APIRoute, router_prefix: str | None) -> bool:
             """Check if a router-based route should be included based on api_filter."""
             # Check deprecated status
             route_deprecated = getattr(route, "deprecated", False) or False

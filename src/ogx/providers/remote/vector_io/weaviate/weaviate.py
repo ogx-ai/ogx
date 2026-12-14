@@ -15,6 +15,7 @@ from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, HybridFusion
 
 from ogx.core.storage.kvstore import kvstore_impl
+from ogx.core.storage.sqlstore import authorized_sqlstore
 from ogx.log import get_logger
 from ogx.providers.utils.memory.openai_vector_store_mixin import OpenAIVectorStoreMixin
 from ogx.providers.utils.memory.vector_store import (
@@ -34,6 +35,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -142,6 +144,9 @@ class WeaviateIndex(EmbeddingIndex):
         scores = []
         for doc in results.objects:
             chunk_json = doc.properties["chunk_content"]
+            if not isinstance(chunk_json, str):
+                log.warning("Skipping document with non-string chunk_content property", uuid=doc.uuid)
+                continue
             try:
                 chunk_dict = json.loads(chunk_json)
                 chunk = load_embedded_chunk_with_backward_compat(chunk_dict)
@@ -217,6 +222,9 @@ class WeaviateIndex(EmbeddingIndex):
         scores = []
         for doc in results.objects:
             chunk_json = doc.properties["chunk_content"]
+            if not isinstance(chunk_json, str):
+                log.warning("Skipping document with non-string chunk_content property", uuid=doc.uuid)
+                continue
             try:
                 chunk_dict = json.loads(chunk_json)
                 chunk = load_embedded_chunk_with_backward_compat(chunk_dict)
@@ -291,6 +299,9 @@ class WeaviateIndex(EmbeddingIndex):
         scores = []
         for doc in results.objects:
             chunk_json = doc.properties["chunk_content"]
+            if not isinstance(chunk_json, str):
+                log.warning("Skipping document with non-string chunk_content property", uuid=doc.uuid)
+                continue
             try:
                 chunk_dict = json.loads(chunk_json)
                 chunk = load_embedded_chunk_with_backward_compat(chunk_dict)
@@ -312,6 +323,10 @@ class WeaviateIndex(EmbeddingIndex):
 class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """VectorIO adapter that uses Weaviate for similarity search and vector storage."""
 
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
     # WeaviateIndex.query_hybrid hardcodes alpha=0.5, so Weaviate always weights vector and keyword equally.
     supports_weighted_hybrid_search = False
 
@@ -327,28 +342,34 @@ class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
             inference_api=inference_api, files_api=files_api, kvstore=None, file_processor_api=file_processor_api
         )
         self.config = config
-        self.client_cache = {}
-        self.cache = {}
+        self.client_cache: dict[str, weaviate.WeaviateClient] = {}
+        self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
         self.metadata_collection_name = "openai_vector_stores_metadata"
         self._policy = policy or []
 
     def _get_client(self) -> weaviate.WeaviateClient:
-        if "localhost" in self.config.weaviate_cluster_url:
-            host, port = self.config.weaviate_cluster_url.split(":")
+        cluster_url = self.config.weaviate_cluster_url
+        if cluster_url is None:
+            raise ValueError("Failed to initialize Weaviate client: weaviate_cluster_url is required")
+        if "localhost" in cluster_url:
+            host, port = cluster_url.split(":")
             key = f"local::{host}::{port}"
             if key in self.client_cache:
                 return self.client_cache[key]
             log.info("Using Weaviate locally in container")
-            client = weaviate.connect_to_local(host=host, port=port)
+            client = weaviate.connect_to_local(host=host, port=int(port))
         else:
-            key = f"{self.config.weaviate_cluster_url}::{self.config.weaviate_api_key}"
+            api_key = self.config.weaviate_api_key
+            if api_key is None:
+                raise ValueError("Failed to initialize Weaviate client: weaviate_api_key is required")
+            key = f"{cluster_url}::{api_key}"
             if key in self.client_cache:
                 return self.client_cache[key]
             log.info("Using Weaviate remote cluster with URL")
             client = weaviate.connect_to_weaviate_cloud(
-                cluster_url=self.config.weaviate_cluster_url,
-                auth_credentials=Auth.api_key(self.config.weaviate_api_key),
+                cluster_url=cluster_url,
+                auth_credentials=Auth.api_key(api_key),
             )
         self.client_cache[key] = client
         return client
@@ -363,8 +384,6 @@ class WeaviateVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
             log.info("No kvstore configured, registry will not persist across restarts")
 
         if self.config.metadata_store:
-            from ogx.core.storage.sqlstore import authorized_sqlstore
-
             self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
 
         # Load existing vector DB definitions

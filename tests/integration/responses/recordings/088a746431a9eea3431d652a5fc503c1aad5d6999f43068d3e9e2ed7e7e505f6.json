@@ -1,0 +1,83 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_double_compaction[openai_client-txt=openai/gpt-5.4-nano]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.openai.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Topic A discussion"
+        },
+        {
+          "role": "assistant",
+          "content": "Response about A"
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "gpt-5.4-nano",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-088a746431a9",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "## Handoff Summary (Context Checkpoint Compaction)\n\n### Current Progress & Key Decisions\n- No substantive task was completed yet.\n- The conversation so far:\n  - User: \u201cTopic A discussion\u201d\n  - Assistant: responded incorrectly/too briefly with \u201cResponse about A\u201d\n  - User then requested a \u201cCONTEXT CHECKPOINT COMPACTION\u201d handoff summary.\n- Key decision made: None beyond acknowledging that the prior content is insufficient and the task needs clarification.\n\n### Important Context, Constraints, User Preferences\n- The intended topic appears to be **\u201cTopic A\u201d**, but the user has not provided:\n  - what \u201cTopic A\u201d specifically refers to,\n  - the desired output format (e.g., essay, discussion guide, outline, debate points),\n  - target audience, length, or tone.\n- No explicit constraints or preferences were stated other than the request for a handoff summary format.\n\n### What Remains To Be Done (Next Steps)\n1. **Clarify the task**: Ask what \u201cTopic A\u201d is and what kind of \u201cdiscussion\u201d is expected.\n2. **Confirm output requirements**: format, length, tone, and audience.\n3. Once clarified, produce the requested \u201cTopic A\u201d discussion content.\n\n### Critical Data / Examples / References Needed\n- Definition/scope of **Topic A** (what it is and any subtopics).\n- Any user-provided materials, examples, or required references (none provided yet).\n- Desired structure (e.g., pros/cons, Q&A, argument + counterargument, outline + bullets).\n\n--- \n\nIf you share what \u201cTopic A\u201d specifically is and what format you want, I can continue immediately.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": [],
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "gpt-5.4-nano-2026-03-17",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 346,
+          "prompt_tokens": 111,
+          "total_tokens": 457,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": 0,
+            "audio_tokens": 0,
+            "reasoning_tokens": 0,
+            "rejected_prediction_tokens": 0,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": 0,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

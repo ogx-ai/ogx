@@ -14,8 +14,8 @@ import openai
 import pytest
 
 from ogx.core.datatypes import AuthenticationRequiredError
-from ogx.core.library_client import OGXAsLibraryClient
 from tests.common.mcp import dependency_tools, make_mcp_server
+from tests.integration.fixtures.thinking_off import is_library_client
 
 from .fixtures.test_cases import (
     custom_tool_test_cases,
@@ -250,7 +250,7 @@ def test_response_non_streaming_mcp_tool(responses_client, client_with_models, t
 
         exc_type = (
             AuthenticationRequiredError
-            if isinstance(responses_client, OGXAsLibraryClient)
+            if is_library_client(responses_client)
             else (httpx2.HTTPStatusError, openai.AuthenticationError, ogx_client.AuthenticationError)
         )
         # Suppress expected auth error logs only for the failing auth attempt

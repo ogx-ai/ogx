@@ -503,13 +503,7 @@ See [PGVector's documentation](https://github.com/pgvector/pgvector) for more de
             api=Api.vector_io,
             adapter_type="weaviate",
             provider_type="remote::weaviate",
-            # Temporary workaround (2026-11): an intermittent PyPI index state
-            # makes the resolver backtrack to weaviate-client 4.25.0, whose
-            # httpx<0.29.0 pin then collides with an installed httpx 0.29.0 and
-            # cascades into a slow 2015-era dependency corner. Capping the
-            # range at <4.25.0 keeps the resolver on 4.24.1. Remove the cap
-            # once the index state settles and 4.25.0 is verified.
-            pip_packages=["weaviate-client>=4.24.1,<4.25.0"],
+            pip_packages=["weaviate-client>=4.25.1"],
             module="ogx.providers.remote.vector_io.weaviate",
             config_class="ogx.providers.remote.vector_io.weaviate.WeaviateVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -648,7 +642,7 @@ docker run -d --name ogx-neo4j -p 7474:7474 -p 7687:7687 \\
             api=Api.vector_io,
             adapter_type="milvus",
             provider_type="remote::milvus",
-            pip_packages=["pymilvus>=3.0.1"],
+            pip_packages=["pymilvus>=3.0.4"],
             module="ogx.providers.remote.vector_io.milvus",
             config_class="ogx.providers.remote.vector_io.milvus.MilvusVectorIOConfig",
             api_dependencies=[Api.inference],
@@ -855,7 +849,7 @@ For more details on TLS configuration, refer to the [TLS setup guide](https://mi
             api=Api.vector_io,
             provider_type="inline::milvus",
             pip_packages=[
-                "pymilvus[milvus-lite]>=3.0.1",
+                "pymilvus[milvus-lite]>=3.0.4",
                 # milvus-lite 3.x does not implement the AllocTimestamp RPC, breaking row inserts
                 "milvus-lite>=2.5.1,<3.0",
             ],

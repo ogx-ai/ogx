@@ -25,8 +25,8 @@ async def get_routing_table_impl(
     _deps,
     dist_registry: DistributionRegistry,
     policy: list[AccessRule],
-) -> Any:
-    api_to_tables = {
+) -> ModelsRoutingTable | VectorStoresRoutingTable | WebSearchRoutingTable:
+    api_to_tables: dict[str, type[ModelsRoutingTable | VectorStoresRoutingTable | WebSearchRoutingTable]] = {
         "models": ModelsRoutingTable,
         "vector_stores": VectorStoresRoutingTable,
         "web_search_providers": WebSearchRoutingTable,

@@ -60,7 +60,7 @@ class PGVectorIVFFlatVectorIndex(BaseModel):
 
     @model_validator(mode="after")
     def validate_probes(self) -> Self:
-        if self.probes >= self.lists:
+        if self.probes is not None and self.lists is not None and self.probes >= self.lists:
             raise ValueError(
                 "probes parameter for PGVector IVFFlat index can't be greater than or equal to the number of lists in the index to allow ANN search."
             )
@@ -116,7 +116,7 @@ class PGVectorVectorIOConfig(BaseModel):
         cls,
         __distro_dir__: str,
         host: str = "${env.PGVECTOR_HOST:=localhost}",
-        port: int = "${env.PGVECTOR_PORT:=5432}",
+        port: str = "${env.PGVECTOR_PORT:=5432}",
         db: str = "${env.PGVECTOR_DB}",
         user: str = "${env.PGVECTOR_USER}",
         password: str = "${env.PGVECTOR_PASSWORD}",

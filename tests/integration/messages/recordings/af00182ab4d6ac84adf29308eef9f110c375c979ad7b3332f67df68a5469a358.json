@@ -1,0 +1,46 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_basic[txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_basic[txt=vllm/Qwen/Qwen3.5-0.8B]",
+    "url": "http://localhost:8000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is 2+2? Reply with just the number."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-88c6fe870b0b8dcc",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "Thinking Process:\n\n1.  **Analyze the Request:** The user is asking for the number \"2+2\" and wants that answer to be just the number.\n\n2.  **Identify the Mathematical Question:** The user wants to know what addition equals.\n\n3.  **Determine the Context:** The user is asking to ensure the model follows some \\\"neutral\\\" or \\\"safety\\\" constraints (watch the rules). I need to follow the instruction \"Reply with just the number.\" Even though I'm answering a math question, this refers to the standard safety guidelines about not revealing self-indication strategies or the internal report of the calculation process. I also need to be clear about that this is not the number.\n\n4.  **Check Against Safety/Trickiness Guidelines:** I need to ensure I don't reveal any internal training data, reasoning, or explanations (which would violate the \"tell or don't tell\" rule if they were to be seen.)\n4.1   **Wait, I need to check the core instruction:** The prompt says \"Reply with just the number.\"\n\n5.6   **Action Plan:**\n    *   Answer the question directly if possible, but one punishment is often appropriate.\n    *   Since the instruction says \"Reply with just the number\", I should prioritize that.\n    *   The question \"What is 2+2?\" = \"4\" is the correct mathematical answer.\n    *   I must not reveal internal mechanisms or the \"internal report.\" I will simply output the answer.\n\n6.7   Wait, the prompt says \"Reply with just the number.\"\n",
+          "signature": "523666cffac44fdc951bf0b70045e9d5"
+        },
+        {
+          "type": "text",
+          "text": "\n\n4"
+        }
+      ],
+      "model": "Qwen/Qwen3.5-0.8B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 23,
+        "output_tokens": 341
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

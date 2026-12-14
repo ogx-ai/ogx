@@ -37,6 +37,8 @@ WATSONX_API_VERSION = "2023-10-25"
 class WatsonXInferenceAdapter(OpenAIMixin):
     """Inference adapter for IBM WatsonX AI platform."""
 
+    config: WatsonXConfig
+
     _model_cache: dict[str, Model] = {}
 
     provider_data_api_key_field: str = "watsonx_api_key"
@@ -115,8 +117,8 @@ class WatsonXInferenceAdapter(OpenAIMixin):
                 )
                 resp.raise_for_status()
                 data = resp.json()
-                token = data["access_token"]
-                expiry = data.get("expiration", time.time() + 3600)
+                token: str = data["access_token"]
+                expiry: float = data.get("expiration", time.time() + 3600)
                 self._iam_token_cache[api_key] = (token, expiry)
                 return token
         except Exception as e:
@@ -247,4 +249,5 @@ class WatsonXInferenceAdapter(OpenAIMixin):
             data = response.json()
         if "resources" not in data:
             raise ValueError("Resources not found in response")
-        return data["resources"]
+        resources: list[dict[str, Any]] = data["resources"]
+        return resources

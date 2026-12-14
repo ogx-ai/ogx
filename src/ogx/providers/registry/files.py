@@ -28,13 +28,7 @@ def available_providers() -> list[ProviderSpec]:
             api=Api.files,
             provider_type="remote::s3",
             adapter_type="s3",
-            # Temporary workaround (2026-11 index poisoning): pin dateutil to the
-            # 2.x line. An intermittent PyPI index state makes the resolver flip
-            # python-dateutil to 4.0.0 and cascade boto3/botocore down to 2015
-            # releases (boto3 0.0.3); botocore requires <3.0.0 anyway, so this
-            # only makes the clean outcome explicit. Remove once the index state
-            # settles.
-            pip_packages=["boto3", "python-dateutil>=2.8.1,<3.0.0"] + sql_store_pip_packages,
+            pip_packages=["boto3"] + sql_store_pip_packages,
             module="ogx.providers.remote.files.s3",
             config_class="ogx.providers.remote.files.s3.config.S3FilesImplConfig",
             description="AWS S3-based file storage provider for scalable cloud file management with metadata persistence.",

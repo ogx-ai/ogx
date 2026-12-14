@@ -19,10 +19,9 @@ inference provider, based on integration test results.
 
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
-| azure | 109 | 109 | 0 | 85% |
-| ollama | 4 | 4 | 0 | 3% |
-| openai | 114 | 114 | 0 | 89% |
-| vllm | 3 | 3 | 0 | 2% |
+| ollama | 6 | 6 | 0 | 5% |
+| openai | 120 | 120 | 0 | 97% |
+| vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
 
@@ -30,198 +29,198 @@ Models, endpoints, and versions used during test recordings.
 
 | Provider | Model(s) | Endpoint | Version Info |
 |----------|----------|----------|--------------|
-| azure | gpt-4o | llama-stack-test.openai.azure.com, lls-test.openai.azure.com, ogx-test.openai.azure.com | openai sdk: 2.43.0 |
-| ollama | deepseek-r1:1.5b | — | openai sdk: 2.43.0 |
-| openai | gpt-5-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.31.0 |
-| vllm | Qwen/Qwen3-0.6B | — | openai sdk: 2.5.0, vllm server: 0.17.2rc1.dev79+g5ce2d10e4 |
+| ollama | qwen3.5:0.8b | — | openai sdk: 3.57.0 |
+| openai | gpt-5-nano, gpt-5.4-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.63.0 |
+| vllm | Qwen/Qwen3-0.6B, Qwen/Qwen3.5-0.8B | — | openai sdk: 3.57.0, vllm server: 0.34.0 |
 
 ## Basic Responses
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| include logprobs non streaming | ✅ | — | ⏭️ | — |
-| include logprobs streaming | ✅ | — | ⏭️ | — |
-| include logprobs with function tools | ✅ | — | ⏭️ | — |
-| include logprobs with web search | ✅ | — | ⏭️ | — |
-| non streaming basic | ✅ | — | ✅ | — |
-| non streaming image | ✅ | — | ✅ | — |
-| non streaming multi turn | ✅ | — | ✅ | — |
-| non streaming multi turn image | ✅ | — | ✅ | — |
-| streaming basic | ✅ | — | ✅ | — |
-| streaming incremental content | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| non streaming basic | — | ✅ | — |
+| non streaming image | — | ✅ | — |
+| non streaming multi turn | — | ✅ | — |
+| non streaming multi turn image | — | ✅ | — |
+| streaming basic | — | ✅ | — |
+| streaming incremental content | — | ✅ | — |
 
 ## Compact Responses
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| compact basic conversation | ✅ | — | ✅ | — |
-| compact chain through compaction | ✅ | — | ✅ | — |
-| compact double compaction | ✅ | — | ✅ | — |
-| compact input items hides compaction | ✅ | — | ✅ | — |
-| compact response is retrievable | ✅ | — | ✅ | — |
-| compact roundtrip | ✅ | — | ✅ | — |
-| compact single message | ✅ | — | ✅ | — |
-| compact with previous response id | ✅ | — | ✅ | — |
-| compact with tool calls dropped | ✅ | — | ✅ | — |
-| context management auto compacts large input | ✅ | — | ✅ | — |
-| context management no compact below threshold | ✅ | — | ✅ | — |
-| context management none does not compact | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| compact basic conversation | — | ✅ | — |
+| compact chain through compaction | — | ✅ | — |
+| compact double compaction | — | ✅ | — |
+| compact input items hides compaction | — | ✅ | — |
+| compact response is retrievable | — | ✅ | — |
+| compact roundtrip | — | ✅ | — |
+| compact single message | — | ✅ | — |
+| compact with previous response id | — | ✅ | — |
+| compact with tool calls dropped | — | ✅ | — |
+| context management auto compacts large input | — | ✅ | — |
+| context management no compact below threshold | — | ✅ | — |
+| context management none does not compact | — | ✅ | — |
 
 ## Conversation Responses
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| conversation backward compatibility | ✅ | — | ✅ | — |
-| conversation basic workflow | ✅ | — | ✅ | — |
-| conversation context loading | ✅ | — | ✅ | — |
-| conversation multi turn and streaming | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| conversation backward compatibility | — | ✅ | — |
+| conversation basic workflow | — | ✅ | — |
+| conversation context loading | — | ✅ | — |
+| conversation multi turn and streaming | — | ✅ | — |
 
 ## File Search
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| file search filter by category | ✅ | — | ✅ | — |
-| file search filter by date range | ✅ | — | ✅ | — |
-| file search filter by region | ✅ | — | ✅ | — |
-| file search filter compound and | ✅ | — | ✅ | — |
-| file search filter compound or | ✅ | — | ✅ | — |
-| file search streaming events | ✅ | — | ✅ | — |
-| text format | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| file search filter by category | — | ✅ | — |
+| file search filter by date range | — | ✅ | — |
+| file search filter by region | — | ✅ | — |
+| file search filter compound and | — | ✅ | — |
+| file search filter compound or | — | ✅ | — |
+| file search streaming events | — | ✅ | — |
+| text format | — | ✅ | — |
+
+## Item Id Semantics
+
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| responses conversation resend existing item id rejected | — | ✅ | — |
+| responses conversation unknown input id replaced | — | ✅ | — |
+| responses input without id list mints | — | ✅ | — |
+| responses input without id string mints | — | ✅ | — |
+| responses resend id from previous response rejected | — | ✅ | — |
+| responses unknown input id replaced | — | ✅ | — |
 
 ## Mcp Authentication
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| mcp authorization backward compatibility | ✅ | — | ✅ | — |
-| mcp authorization bearer | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| mcp authorization backward compatibility | — | ✅ | — |
+| mcp authorization bearer | — | ✅ | — |
 
 ## Openai Responses
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| background false is synchronous | ✅ | — | ✅ | — |
-| background returns queued | ✅ | — | ✅ | — |
-| cancel completed response fails | ✅ | — | ✅ | — |
-| incomplete details length | ✅ | — | ✅ | — |
-| incomplete details length streaming | ✅ | — | ✅ | — |
-| incomplete details max iterations exceeded | ✅ | — | ✅ | — |
-| incomplete details max iterations exceeded streaming | ✅ | — | ✅ | — |
-| incomplete details null when completed | ✅ | — | ✅ | — |
-| reasoning effort | ⏭️ | — | ✅ | — |
-| reasoning effort streaming | ⏭️ | — | ✅ | — |
-| streaming failed error code is spec compliant | ✅ | — | ✅ | — |
-| streaming includes usage | ✅ | — | ✅ | — |
-| streaming invalid base64 image failure code is spec compliant | ✅ | — | ✅ | — |
-| with max output tokens | ✅ | — | ✅ | — |
-| with parallel tool calls and previous response | ✅ | — | ✅ | — |
-| with parallel tool calls disabled | ✅ | — | ✅ | — |
-| with parallel tool calls disabled streaming | ✅ | — | ✅ | — |
-| with parallel tool calls enabled | ✅ | — | ✅ | — |
-| with prompt cache key | ✅ | — | ✅ | — |
-| with prompt cache key and previous response | ✅ | — | ✅ | — |
-| with prompt cache key streaming | ✅ | — | ✅ | — |
-| with service tier | ⏭️ | — | ✅ | — |
-| with service tier and previous response | ⏭️ | — | ✅ | — |
-| with service tier auto | ⏭️ | — | ✅ | — |
-| with service tier auto and previous response | ⏭️ | — | ✅ | — |
-| with service tier auto streaming | ⏭️ | — | ✅ | — |
-| with service tier flex | ⏭️ | — | ✅ | — |
-| with service tier flex streaming | ⏭️ | — | ✅ | — |
-| with service tier streaming | ⏭️ | — | ✅ | — |
-| with small max output tokens | ✅ | — | ✅ | — |
-| with stream options and previous response | ✅ | — | ✅ | — |
-| with stream options includes usage | ✅ | — | ✅ | — |
-| with stream options non streaming | ✅ | — | ✅ | — |
-| with top logprobs | ✅ | — | ⏭️ | — |
-| with top logprobs and previous response | ✅ | — | ⏭️ | — |
-| with top logprobs streaming | ✅ | — | ⏭️ | — |
-| with top p | ✅ | — | ⏭️ | — |
-| with top p and previous response | ✅ | — | ⏭️ | — |
-| with top p streaming | ✅ | — | ⏭️ | — |
-| with truncation and previous response | ✅ | — | ✅ | — |
-| with truncation auto | ✅ | — | ✅ | — |
-| with truncation disabled | ✅ | — | ✅ | — |
-| with truncation disabled streaming | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| background false is synchronous | ⏭️ | ✅ | ⏭️ |
+| background returns queued | ⏭️ | ✅ | ⏭️ |
+| cancel completed response fails | ⏭️ | ✅ | ⏭️ |
+| incomplete details length | ⏭️ | ✅ | ⏭️ |
+| incomplete details length streaming | ⏭️ | ✅ | ⏭️ |
+| incomplete details max iterations exceeded | ⏭️ | ✅ | ⏭️ |
+| incomplete details max iterations exceeded streaming | ⏭️ | ✅ | ⏭️ |
+| incomplete details null when completed | ⏭️ | ✅ | ⏭️ |
+| reasoning effort | ✅ | ✅ | ✅ |
+| reasoning effort streaming | ✅ | ✅ | ✅ |
+| streaming failed error code is spec compliant | ⏭️ | ✅ | ⏭️ |
+| streaming includes usage | ⏭️ | ✅ | ⏭️ |
+| streaming invalid base64 image failure code is spec compliant | ⏭️ | ✅ | ⏭️ |
+| with max output tokens | ⏭️ | ✅ | ⏭️ |
+| with parallel tool calls and previous response | ⏭️ | ✅ | ⏭️ |
+| with parallel tool calls disabled | ⏭️ | ✅ | ⏭️ |
+| with parallel tool calls disabled streaming | ⏭️ | ✅ | ⏭️ |
+| with parallel tool calls enabled | ⏭️ | ✅ | ⏭️ |
+| with prompt cache key | ⏭️ | ✅ | ⏭️ |
+| with prompt cache key and previous response | ⏭️ | ✅ | ⏭️ |
+| with prompt cache key streaming | ⏭️ | ✅ | ⏭️ |
+| with service tier | ⏭️ | ✅ | ⏭️ |
+| with service tier and previous response | ⏭️ | ✅ | ⏭️ |
+| with service tier auto | ⏭️ | ✅ | ⏭️ |
+| with service tier auto and previous response | ⏭️ | ✅ | ⏭️ |
+| with service tier auto streaming | ⏭️ | ✅ | ⏭️ |
+| with service tier flex | ⏭️ | ✅ | ⏭️ |
+| with service tier flex streaming | ⏭️ | ✅ | ⏭️ |
+| with service tier streaming | ⏭️ | ✅ | ⏭️ |
+| with small max output tokens | ⏭️ | ✅ | ⏭️ |
+| with stream options and previous response | ⏭️ | ✅ | ⏭️ |
+| with stream options includes usage | ⏭️ | ✅ | ⏭️ |
+| with stream options non streaming | ⏭️ | ✅ | ⏭️ |
+| with truncation and previous response | ⏭️ | ✅ | ⏭️ |
+| with truncation auto | ⏭️ | ✅ | ⏭️ |
+| with truncation disabled | ⏭️ | ✅ | ⏭️ |
+| with truncation disabled streaming | ⏭️ | ✅ | ⏭️ |
 
 ## Prompt Templates
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| basic prompt template | ✅ | — | ✅ | — |
-| multi variable prompt template | ✅ | — | ✅ | — |
-| multi version prompt template | ✅ | — | ✅ | — |
-| prompt template no variables | ✅ | — | ✅ | — |
-| prompt template with multi turn | ✅ | — | ✅ | — |
-| prompt template with streaming | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| basic prompt template | — | ✅ | — |
+| multi variable prompt template | — | ✅ | — |
+| multi version prompt template | — | ✅ | — |
+| prompt template no variables | — | ✅ | — |
+| prompt template with multi turn | — | ✅ | — |
+| prompt template with streaming | — | ✅ | — |
 
 ## Reasoning
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| reasoning basic streaming | ✅ | ✅ | — | ✅ |
-| reasoning multi turn passthrough | ⏭️ | ✅ | — | ✅ |
-| reasoning no summary without request | ⏭️ | ✅ | — | ⏭️ |
-| reasoning non streaming | ⏭️ | ✅ | — | ✅ |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| reasoning basic streaming | ✅ | — | — |
+| reasoning multi turn passthrough | ✅ | — | — |
+| reasoning no summary without request | ✅ | — | — |
+| reasoning non streaming | ✅ | — | — |
 
 ## Responses Access Control
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| previous response id access control | — | — | ✅ | — |
-| user can access own resources after denial | — | — | ✅ | — |
-| user cannot access other users response input items | — | — | ✅ | — |
-| user cannot delete other users response | — | — | ✅ | — |
-| user cannot retrieve other users response | — | — | ✅ | — |
-| users have isolated responses | — | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| previous response id access control | — | ✅ | — |
+| user can access own resources after denial | — | ✅ | — |
+| user cannot access other users response input items | — | ✅ | — |
+| user cannot delete other users response | — | ✅ | — |
+| user cannot retrieve other users response | — | ✅ | — |
+| users have isolated responses | — | ✅ | — |
 
 ## Responses Errors
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| completed response has no error | ✅ | — | ✅ | — |
-| invalid base64 image returns image error | ✅ | — | ✅ | — |
-| invalid image url returns image error | ✅ | — | ✅ | — |
-| non vision model returns error for image input | ✅ | — | ✅ | — |
-| non vision model with base64 image returns server error | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| completed response has no error | — | ✅ | — |
+| invalid base64 image returns image error | — | ✅ | — |
+| invalid image url returns image error | — | ✅ | — |
+| non vision model returns error for image input | — | ✅ | — |
+| non vision model with base64 image returns server error | — | ✅ | — |
 
 ## Structured Output
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| json schema array of integers | ✅ | — | ✅ | — |
-| json schema array of objects | ✅ | — | ✅ | — |
-| json schema array of strings | ✅ | — | ✅ | — |
-| json schema boolean types | ✅ | — | ✅ | — |
-| json schema float types | ✅ | — | ✅ | — |
-| json schema integer types | ✅ | — | ✅ | — |
-| json schema mixed types structures | ✅ | — | ✅ | — |
-| json schema nested objects | ✅ | — | ✅ | — |
-| json schema string types | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| json schema array of integers | — | ✅ | — |
+| json schema array of objects | — | ✅ | — |
+| json schema array of strings | — | ✅ | — |
+| json schema boolean types | — | ✅ | — |
+| json schema float types | — | ✅ | — |
+| json schema integer types | — | ✅ | — |
+| json schema mixed types structures | — | ✅ | — |
+| json schema nested objects | — | ✅ | — |
+| json schema string types | — | ✅ | — |
 
 ## Tool Responses
 
-| Feature | azure | ollama | openai | vllm |
-| --- | --- | --- | --- | --- |
-| connector resolution mcp tool | ✅ | — | ✅ | — |
-| function call ordering 1 | ✅ | — | ✅ | — |
-| function call ordering 2 | ✅ | — | ✅ | — |
-| function call output list file | ✅ | — | ✅ | — |
-| function call output list image | ✅ | — | ✅ | — |
-| function call output list text | ✅ | — | ✅ | — |
-| function call output list text multi block | ✅ | — | ✅ | — |
-| max tool calls with function tools | ✅ | — | ✅ | — |
-| max tool calls with mcp tools | ✅ | — | ✅ | — |
-| mcp tool approval | ✅ | — | ✅ | — |
-| non streaming custom tool | ✅ | — | ✅ | — |
-| non streaming file search | ✅ | — | ✅ | — |
-| non streaming file search empty vector store | ✅ | — | ✅ | — |
-| non streaming mcp tool | ✅ | — | ✅ | — |
-| non streaming multi turn tool execution | ✅ | — | ✅ | — |
-| parallel tool calls with function tools | ✅ | — | ✅ | — |
-| parallel tool calls with mcp tools | ✅ | — | ✅ | — |
-| sequential file search | ✅ | — | ✅ | — |
-| sequential mcp tool | ✅ | — | ✅ | — |
-| streaming multi turn tool execution | ✅ | — | ✅ | — |
+| Feature | ollama | openai | vllm |
+| --- | --- | --- | --- |
+| connector resolution mcp tool | — | ✅ | — |
+| function call ordering 1 | — | ✅ | — |
+| function call ordering 2 | — | ✅ | — |
+| function call output list file | — | ✅ | — |
+| function call output list image | — | ✅ | — |
+| function call output list text | — | ✅ | — |
+| function call output list text multi block | — | ✅ | — |
+| max tool calls with function tools | — | ✅ | — |
+| max tool calls with mcp tools | — | ✅ | — |
+| mcp tool approval | — | ✅ | — |
+| non streaming custom tool | — | ✅ | — |
+| non streaming file search | — | ✅ | — |
+| non streaming file search empty vector store | — | ✅ | — |
+| non streaming mcp tool | — | ✅ | — |
+| non streaming multi turn tool execution | — | ✅ | — |
+| parallel tool calls with function tools | — | ✅ | — |
+| parallel tool calls with mcp tools | — | ✅ | — |
+| sequential file search | — | ✅ | — |
+| sequential mcp tool | — | ✅ | — |
+| streaming multi turn tool execution | — | ✅ | — |
 
 ---
 

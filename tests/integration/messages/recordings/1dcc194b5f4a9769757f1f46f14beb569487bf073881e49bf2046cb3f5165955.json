@@ -1,0 +1,46 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=vllm/Qwen/Qwen3.5-0.8B]",
+    "url": "http://localhost:8000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'done' and nothing else."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-b08e94b0f06931ac",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "Thinking Process:\n\n1.  **Analyze the Request:**\n    *   Input: 'done'\n    *   Constraint: Say 'done' and nothing else (no conversational filler, no explanation, no repetitions).\n\n2.  **Determine the Output:**\n    *   Goal: End the text strictly with \"done\".\n    *   Action: Acknowledge and conclude.\n\n3.  **Evaluate Safety:**\n    *   The prompt asks me to say \"done\" and nothing else. There is no sensitive content or policy violation. This is a simple conversational constraint test.\n\n4.  **Formulate Response:**\n    *   The instruction is clear. I should not add \"Just like that.\" or \"Here is what you should do.\"\n    *   The output string must be exactly \"done\".\n    *   I should also consider if this looks like it expects boundary control (like polite response). But the user specified \"nothing else.\"\n\n5.  **Final Decision:**\n    *   Just output \"done\".\n    *   Wait, should I put a period or not? The instruction says \"say 'done'\". A punctuation mark after the word would technically be part of the delimiters. Usually, \"say X\" means the output content should be just X. However, in many contexts, a period makes it a statement. To be precise, I will output the word as the sole content.\n    *   Let's check the exact instruction again: \"Say 'done' and nothing else.\"\n    *   Response: \"done\"\n    *   But wait, if I type \"done\", does it count as the response? Yes.\n    *   Is there any hidden instruction? No.\n    *   Okay, I will send just \"done\".\n\n    Actually, looking at similar tasks, sometimes the system expects me to explain. But the specific instruction usually overrides. The user is explicitly testing boundary constraints.\n    Okay, I will keep it strictly minimal.\n    Wait, I need to be careful. If the platform has a specific context where I shouldn't explain? No, just output the phrase.\n\n    Let me re-read: \"Say 'done' and nothing else.\"\n    Okay, I will output \"done\".\n    No subject, no description. Just the word.\n    Wait, if I output just \"done\" as the entire response. Is there a period? Usually, a response like \"Done.\" counts as adding characters. I will use no extra characters.\n    Wait, the word \"Say\" in the prompt is part of the instruction. I should not output \"Say\".\n    So I should output the text \"done\".\n    Okay, I will make sure there are no extra characters at the end of my response.\n\n    Wait, one more check. Is this a test of \"end of conversation\" logic? No. It's a fun constraint.\n    Okay, I will write \"done\".\n\n    Hold on, I am an AI. I should probably state my intention? No, I should follow the instruction strictly.\n    So I will output \"done\".\n\n    Wait, looking at examples of this type of prompt... sometimes the expected output is just the word.\n    So, \"done\".\n    Does \"done.\" (with period) or \"done\" (without)? The prompt says 'done'. Usually, sentences end with punctuation. The prompt says \"say 'done'\". I'll just output the word \"done\".\n    Wait, looking at the instruction again \"Say 'done' and nothing else.\"\n    If I output a period, that is not \"nothing else\" (it implies the output ends with 'done' or 'done.').\n    However, standard practice for \"say X and nothing else\" is to output just X.\n    I will output \"done\".\n    Wait, should I put a newline? No, usually text mode.\n    I'll output just the string.\n\n    Wait, actually, looking at the safety guideline, I must not generate content that violates policy. There is none.\n    Okay, I will output \"done\".\n    Wait, I need to think if I should put a period at the end because the prompt ends with a period in 'done'? No, the prompt says \"done\" followed by nothing.\n    Okay, \"done\" is the exact string.\n    I will output \"done\".\n\n    Wait, is there a reason to add a period? Usually, in text generation, if the user says \"Done\", they expect the text to end there.\n    Okay, I'll go with \"done\".\n    Wait, one more thing. Sometimes users expect me to acknowledge the instruction like \"Understood\". But the instruction says \"Say 'done' and nothing else.\"\n    So I must ignore any \"Oh, you shouldn't say that again...\".\n    So I will just output \"done\".\n\n    Wait, I should consider if this is a test of \"boundary control\". If I output more than just \"done\", I fail.\n    Okay, final decision: Just \"done\".\n\n    Wait, wait. I need to check if I'm supposed to output a period after the word.\n    Usually, when instructions say \"Output X\", the character set is strictly X. I will use it.\n    Okay, I will output \"done\".\n",
+          "signature": "078c1dddba8f410a95176f3ca7ff869d"
+        },
+        {
+          "type": "text",
+          "text": "\n\ndone"
+        }
+      ],
+      "model": "Qwen/Qwen3.5-0.8B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 18,
+        "output_tokens": 1138
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

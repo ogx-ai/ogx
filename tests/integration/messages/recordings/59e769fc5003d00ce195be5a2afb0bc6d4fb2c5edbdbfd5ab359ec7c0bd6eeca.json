@@ -1,0 +1,56 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_with_stop_sequences[txt=deepseek/deepseek-flash]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_with_stop_sequences[txt=deepseek/deepseek-flash]",
+    "url": "https://api.deepseek.com/anthropic/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Count: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10"
+        }
+      ],
+      "max_tokens": 128,
+      "stream": false,
+      "stop_sequences": [
+        ","
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "f003e6df-deb3-427c-9019-ff60dc1e8840",
+      "type": "message",
+      "role": "assistant",
+      "model": "deepseek-flash",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "We need answer? User says \"Count: 1,2,...,10\" likely wants count? Maybe count the numbers? Could be trick? Need infer. They may ask count? \"Count: 1,...10\". Need answer maybe there are 10 numbers. But perhaps count occurrences? Let's parse: \"Count: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10\" This is direct. We can respond \"There are 10 numbers.\" Maybe also list? Need concise.",
+          "signature": "f003e6df-deb3-427c-9019-ff60dc1e8840"
+        },
+        {
+          "type": "text",
+          "text": "There are **10** numbers."
+        }
+      ],
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 61,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 125,
+        "service_tier": "standard",
+        "output_tokens_details": {
+          "thinking_tokens": 117
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

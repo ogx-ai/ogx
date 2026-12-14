@@ -78,7 +78,6 @@ See the [Quick Start guide](https://ogx-ai.github.io/docs/getting_started/quicks
 
 - [Documentation](https://ogx-ai.github.io/docs) — full reference
 - [OpenAI API Compatibility](https://ogx-ai.github.io/docs/api-openai) — endpoint coverage and provider matrix
-- [Getting Started Notebook](./docs/getting_started.ipynb) — text and vision inference walkthrough
 - [Contributing](CONTRIBUTING.md) — how to contribute
 
 **Client SDKs:**

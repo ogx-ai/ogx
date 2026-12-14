@@ -79,6 +79,7 @@ providers:
       api_key: ${env.GEMINI_API_KEY:=}
       access_token: ${env.GEMINI_ACCESS_TOKEN:=}
       project: ${env.GEMINI_AI_PROJECT:=}
+      base_url: ${env.GEMINI_BASE_URL:=https://generativelanguage.googleapis.com/v1beta/openai/}
   - provider_id: ${env.VERTEX_AI_PROJECT:+vertexai}
     provider_type: remote::vertexai
     config:
@@ -357,6 +358,11 @@ registered_resources:
     model_id: thegrid/text-standard
     provider_id: ${env.THEGRID_API_KEY:+thegrid}
     provider_model_id: text-standard
+    model_type: llm
+  - metadata: {}
+    model_id: anthropic/claude-haiku-5-5
+    provider_id: ${env.ANTHROPIC_API_KEY:+anthropic}
+    provider_model_id: claude-haiku-5-5
     model_type: llm
   vector_stores: []
 server:

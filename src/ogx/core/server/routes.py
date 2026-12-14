@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from starlette.routing import BaseRoute
+
 from ogx.core.server.fastapi_router_registry import (
     _ROUTER_FACTORIES,
     build_fastapi_router,
@@ -104,7 +106,7 @@ def find_matching_route(method: str, path: str, route_impls: RouteImpls) -> Rout
     raise ValueError(f"No endpoint found for {path}")
 
 
-def build_route_impls_from_routes(routes: list[Any]) -> RouteImpls:
+def build_route_impls_from_routes(routes: list[BaseRoute]) -> RouteImpls:
     """Build RouteImpls from mounted FastAPI routes.
 
     This is used by middleware to introspect registered routes without needing

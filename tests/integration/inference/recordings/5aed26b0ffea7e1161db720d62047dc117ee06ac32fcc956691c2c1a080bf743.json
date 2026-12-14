@@ -1,0 +1,87 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=vllm/Qwen/Qwen3.5-0.8B-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false,
+      "reasoning_effort": "none"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3.5-0.8B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0",
+      "vllm_server_version": "0.34.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-5aed26b0ffea",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "Here's the forecast for **San Francisco, California**:\n\n*   **Nearest City:** \n    *   **Los Angeles (LA):** High 78\u00b0F (26\u00b0C), Low 56\u00b0F (13\u00b0C), 60\u00b0.\n    *   **San Francisco (SF):** High 72\u00b0F (22\u00b0C), Low 48\u00b0F (9\u00b0C), 42\u00b0.\n\n*   **Preview:** \n    *   Generally stable with a **sunny to partly cloudy sky**.\n    *   No significant forecast vehicles scheduled too early today.\n\n*   **Look-ahead 24 hours:**\n    *   High 67\u00b0F (20\u00b0C), Low 44\u00b0F (6\u00b0C), 35\u00b0.\n\n*   **Maybe 3 days later:**\n    *   High 60\u00b0F (15\u00b0C), Low 38\u00b0F (3\u00b0C), 25\u00b0.\n\n*   **Maybe 5 days later:**\n    *   High 58\u00b0F (14\u00b0C), Low 36\u00b0F (2\u00b0C), 20\u00b0.\n\nLet me know if you'd like a specific **down period** (e.g., picking a 4\u20135 day window based on precipitation and visibility) or need more detailed forecasts for a specific city within the North/South Bay Area!",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning": null
+            },
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null,
+            "weight_versions": null
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3.5-0.8B",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.34.0-e0a034b8",
+        "usage": {
+          "completion_tokens": 283,
+          "prompt_tokens": 37,
+          "total_tokens": 320,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 0,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

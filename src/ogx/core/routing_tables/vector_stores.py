@@ -4,12 +4,14 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-from typing import Any
 
 from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import (
+    AccessRule,
+    RoutedProtocol,
     VectorStoreWithOwner,
 )
+from ogx.core.store import DistributionRegistry
 from ogx.log import get_logger
 
 # Removed VectorStores import to avoid exposing public API
@@ -53,9 +55,9 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
 
     def __init__(
         self,
-        impls_by_provider_id: dict[str, Any],
-        dist_registry: Any,
-        policy: list[Any],
+        impls_by_provider_id: dict[str, RoutedProtocol],
+        dist_registry: DistributionRegistry,
+        policy: list[AccessRule],
     ) -> None:
         super().__init__(impls_by_provider_id, dist_registry, policy)
         self.vector_io_router = None  # Will be set post-instantiation
@@ -82,7 +84,7 @@ class VectorStoresRoutingTable(CommonRoutingTableImpl):
         provider_id: str | None = None,
         provider_vector_store_id: str | None = None,
         vector_store_name: str | None = None,
-    ) -> Any:
+    ) -> VectorStoreWithOwner:
         if embedding_model is None:
             raise ValueError("Failed to register vector store: embedding_model is required")
         if provider_id is None:

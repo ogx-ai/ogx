@@ -47,6 +47,7 @@ from ogx_api import (
     OpenAIMessageParam,
     validate_embeddings_input_is_text,
 )
+from ogx_api.common.errors import ImageFetchError
 from ogx_api.messages.models import (
     AnthropicCountTokensRequest,
     AnthropicCountTokensResponse,
@@ -345,6 +346,22 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                 last_model = None
                 try:
                     async for chunk in resp:
+                        if (
+                            isinstance(chunk, ChatCompletionChunk)
+                            and not chunk.object
+                            and not chunk.choices
+                            and chunk.usage is None
+                        ):
+                            # Azure OpenAI emits prompt-filter results as an
+                            # initial chunk with an empty object discriminator,
+                            # empty choices, and zeroed identifying fields. It
+                            # carries no completion data and violates the wire
+                            # contract, so strict clients can't consume it (the
+                            # generated OGX client falls back to raw dicts).
+                            # Drop it instead of forwarding an out-of-spec
+                            # event; the filter results are not part of the
+                            # OGX API surface.
+                            continue
                         if new_id:
                             chunk.id = new_id
                         if fix_usage and chunk.usage is not None:
@@ -440,8 +457,9 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                         if c.type == "image_url" and c.image_url and c.image_url.url and "http" in c.image_url.url:
                             localize_result = await localize_image_content(c.image_url.url)
                             if localize_result is None:
-                                raise ValueError(
-                                    f"Failed to localize image content from {c.image_url.url[:42]}{'...' if len(c.image_url.url) > 42 else ''}"
+                                raise ImageFetchError(
+                                    f"Failed to localize image content from {c.image_url.url[:42]}{'...' if len(c.image_url.url) > 42 else ''}",
+                                    code="invalid_image_url",
                                 )
                             content, format = localize_result
                             c.image_url.url = f"data:image/{format};base64,{base64.b64encode(content).decode('utf-8')}"
@@ -648,9 +666,10 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         )
 
         include_thinking = is_thinking_requested(params.thinking)
-        openai_params = anthropic_request_to_openai(
-            params, reasoning_capable=include_thinking and supports_reasoning(params.model)
-        )
+        # reasoning_capable must reflect the model, not whether thinking was
+        # requested: an explicit thinking-disable (type "disabled") still needs
+        # the model's reasoning capability to map to a wire-level off.
+        openai_params = anthropic_request_to_openai(params, reasoning_capable=supports_reasoning(params.model))
         self._validate_model_allowed(openai_params.model)
 
         result = await self.openai_chat_completion(openai_params)
@@ -680,7 +699,12 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         if not isinstance(result, AnthropicMessageResponse):
             raise RuntimeError("Received streaming response from non-streaming request")
 
-        return AnthropicCountTokensResponse(input_tokens=result.usage.input_tokens)
+        # The round-trip usage follows Anthropic semantics, where input_tokens
+        # excludes the backend's prompt-prefix-cache portion
+        # (cache_read_input_tokens, e.g. llama.cpp's unified KV template cache);
+        # the count covers the whole prompt, so the cached portion is added back.
+        usage = result.usage
+        return AnthropicCountTokensResponse(input_tokens=usage.input_tokens + (usage.cache_read_input_tokens or 0))
 
     #
     # The model_dump implementations are to avoid serializing the extra fields,

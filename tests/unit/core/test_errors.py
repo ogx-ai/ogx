@@ -23,6 +23,7 @@ from ogx_api.common.errors import (
     ModelNotFoundError,
     ModelTypeError,
     OGXError,
+    RecordingNotFoundError,
     ResourceNotFoundError,
     ResponseInputItemNotFoundError,
     ResponseNotFoundError,
@@ -359,6 +360,17 @@ class TestTranslateException:
         result = translate_exception(exc)
         assert "llama-3" in result.detail
         assert "not found" in result.detail.lower()
+
+    def test_recording_not_found_error_maps_to_500_and_preserves_hash(self):
+        """The recorder's miss must keep its 500 status, the request hash in the
+        detail, and carry the machine-readable code for CI triage."""
+        exc = RecordingNotFoundError(
+            "Recording not found for request hash: deadbeef\nModel: x | Request: POST /v1/chat/completions"
+        )
+        result = translate_exception(exc)
+        assert result.status_code == httpx2.codes.INTERNAL_SERVER_ERROR
+        assert "deadbeef" in result.detail
+        assert exc.code == "recording_not_found"
 
     # ── Mapped exceptions (non-OGXError) ─────────────────────
 

@@ -1,0 +1,85 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=llama-cpp-server/qwen3.5-0.8b-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "stream": false,
+      "reasoning_effort": "none"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-a25d8d4b3b05",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "Here is the weather forecast for **San Francisco, CA**, based on the latest data from NOAA and the National Weather Service.\n\n\ud83c\udf24 **Overall:** Overcast\n\ud83d\udcc5 **Date:** Tuesday, October 26, 2024\n\n**Precipitation:** None\n\n**Temperature:**\n*   **High:** 63\u00b0F (17\u00b0C)\n*   **Low:** 49\u00b0F (9\u00b0C)\n\n**Conditions:**\n*   **Light Rain:** The forecast shows light rain with a chance of showers. It's not expected to be heavy.\n*   **Wind:** Light winds, approximately 8 to 12 mph (13\u201320 km/h). You might feel a slight breeze from the northwest.\n\n**Precipitation Forecast:**\n*   **Rain:** Occurs from **11:00 AM to 3:00 PM** (1 hour before sunset).\n*   **Shower:** Occurs from **3:00 PM to 6:00 PM**.\n*   **Rain:** Occurs from **6:00 PM to 9:00 PM**.\n*   **Clear:** Occurs from **9:00 PM to 12:00 AM** (4 hours before sunrise).\n\n**Summary:**\nIt is a chilly, cloudy day in SF. You should bring a light jacket or sweater, as the temperature is on the lower end. Keep windows closed to keep the indoor temperature comfortable.\n\n*Note: This is a daily forecast for the next day (Tuesday). Weather conditions can change rapidly, so check local news or a weather app for real-time updates as you approach the forecast.*\n\n*Current Time: 2:45 PM*",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 369,
+          "prompt_tokens": 37,
+          "total_tokens": 406,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 37,
+          "prompt_ms": 99.691,
+          "prompt_per_token_ms": 2.6943513513513513,
+          "prompt_per_second": 371.1468437471788,
+          "predicted_n": 369,
+          "predicted_ms": 6988.491,
+          "predicted_per_token_ms": 18.990464673913042,
+          "predicted_per_second": 52.658005855627486
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
