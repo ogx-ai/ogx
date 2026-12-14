@@ -1,0 +1,49 @@
+{
+  "test_id": "tests/integration/messages/test_count_tokens.py::test_count_tokens_monotonic_in_prompt_length[txt=deepseek/deepseek-flash]",
+  "request": {
+    "test_id": "tests/integration/messages/test_count_tokens.py::test_count_tokens_monotonic_in_prompt_length[txt=deepseek/deepseek-flash]",
+    "url": "https://api.deepseek.com/anthropic/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello."
+        }
+      ],
+      "max_tokens": 1,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "689415d4-3588-47b8-985f-480d258dd61e",
+      "type": "message",
+      "role": "assistant",
+      "model": "deepseek-flash",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The",
+          "signature": "689415d4-3588-47b8-985f-480d258dd61e"
+        }
+      ],
+      "stop_reason": "max_tokens",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 32,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 1,
+        "service_tier": "standard",
+        "output_tokens_details": {
+          "thinking_tokens": 1
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

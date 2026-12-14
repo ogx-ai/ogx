@@ -1,0 +1,67 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=anthropic/claude-haiku-5-5-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "claude-haiku-5-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "claude-haiku-5-5",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-1ad0cabd4809",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "I don't have access to live weather data, so I can't tell you what it's like in San Francisco right now. For current conditions, check the National Weather Service (weather.gov), a weather app, or a search for \"San Francisco weather.\"\n\nHere's what San Francisco is typically like:\n\n- **Fog:** Summer fog (\"Karl the Fog\") often rolls in during the afternoon, especially in the Sunset and Richmond districts, so bring layers even on sunny days.\n- **Temperatures:** Mild year-round. Highs usually fall between the mid-50s and mid-60s \u00b0F (about 13\u201318 \u00b0C), with cooler nights.\n- **Rain:** Most rain falls from November through April. Summers are very dry.\n- **Microclimates:** Neighborhoods can differ a lot. It may be sunny in the Mission and foggy at the coast only a few miles away.\n\nIf you tell me the date or what you're planning, I can suggest what to pack or wear.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "claude-haiku-5-5",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 401,
+          "prompt_tokens": 38,
+          "total_tokens": 439,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": null
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

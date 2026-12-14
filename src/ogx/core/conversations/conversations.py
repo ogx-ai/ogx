@@ -41,7 +41,7 @@ from ogx_api.conversations import (
     RetrieveItemRequest,
     UpdateConversationRequest,
 )
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore, SqlValue
 
 logger = get_logger(name=__name__, category="openai_conversations")
 
@@ -198,7 +198,7 @@ class ConversationServiceImpl(Conversations, ConversationItemSync):
         conversation_id = f"conv_{random_bytes.hex()}"
         created_at = int(time.time())
 
-        record_data = {
+        record_data: dict[str, SqlValue] = {
             "id": conversation_id,
             "created_at": created_at,
             "metadata": request.metadata,
@@ -232,9 +232,15 @@ class ConversationServiceImpl(Conversations, ConversationItemSync):
         if record is None:
             raise ConversationNotFoundError(request.conversation_id)
 
-        return Conversation(
-            id=record["id"], created_at=record["created_at"], metadata=record.get("metadata"), object="conversation"
+        conv_id = record["id"]
+        created_at = record["created_at"]
+        if not isinstance(conv_id, str) or not isinstance(created_at, int):
+            raise ConversationNotFoundError(request.conversation_id)
+        raw_metadata = record.get("metadata")
+        metadata: dict[str, str] | None = (
+            {str(k): str(v) for k, v in raw_metadata.items()} if isinstance(raw_metadata, dict) else None
         )
+        return Conversation(id=conv_id, created_at=created_at, metadata=metadata, object="conversation")
 
     async def update_conversation(self, conversation_id: str, request: UpdateConversationRequest) -> Conversation:
         """Update a conversation's metadata with the given ID"""
@@ -330,7 +336,10 @@ class ConversationServiceImpl(Conversations, ConversationItemSync):
                     item_dict["id"] = item_id
                 else:
                     item_id = item.id
-                    item_dict = source["item_data"]
+                    stored_item_data = source["item_data"]
+                    if not isinstance(stored_item_data, dict):
+                        raise InvalidParameterError("items", item.id, "Stored item data is not a valid object.")
+                    item_dict = stored_item_data
                     copied_ids.add(item_id)
 
             item_records.append(

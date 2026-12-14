@@ -452,7 +452,7 @@ class BuiltinSkillsImpl(Skills):
             table=_TABLE_SKILL_VERSIONS, where={"skill_id": skill_id, "version": version}
         )
         file_id = record.get("file_id") if record else None
-        if file_id is None:
+        if not isinstance(file_id, str):
             raise ValueError(f"Failed to retrieve skill content: no bundle stored for '{skill_id}' version '{version}'")
 
         resp = await self.files_api.openai_retrieve_file_content(RetrieveFileContentRequest(file_id=file_id))
@@ -478,7 +478,7 @@ class BuiltinSkillsImpl(Skills):
             )
 
         file_id = target.get("file_id")
-        if file_id:
+        if isinstance(file_id, str) and file_id:
             await self._delete_bundle(file_id)
 
         await self.sql_store.delete(table=_TABLE_SKILL_VERSIONS, where={"id": target["id"]})

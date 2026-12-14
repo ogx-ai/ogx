@@ -152,7 +152,7 @@ class RequestMetricsMiddleware:
                 return route_info
         return _UNKNOWN_ROUTE
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> Any:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
             return await self.app(scope, receive, send)
 

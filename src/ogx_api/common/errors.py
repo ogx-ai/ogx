@@ -64,6 +64,25 @@ class OGXError(Exception):
         super().__init__(message)
 
 
+class ImageFetchError(OGXError):
+    """Raised when a remote image fetch fails or the response fails validation.
+
+    Maps to HTTP 400 Bad Request because the URL is client-supplied and the
+    client can remediate (fix or replace the image URL). Carries an OpenAI
+    machine-readable code in ``code`` (e.g. "failed_to_download_image") so
+    the responses loop surfaces the specific failure in ``response.failed``
+    instead of falling into the generic unexpected-error branch.
+    """
+
+    status_code: httpx2.codes = httpx2.codes.BAD_REQUEST
+    code: str | None = "failed_to_download_image"
+
+    def __init__(self, message: str, *, code: str | None = None):
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+
+
 class ClientListCommand:
     """
     A formatted client list command string.
@@ -353,6 +372,19 @@ class ContextLengthExceededError(OGXError):
 
     status_code: httpx2.codes = httpx2.codes.BAD_REQUEST
     code = "context_length_exceeded"
+
+
+class RecordingNotFoundError(OGXError):
+    """Raised by the API recording layer when a replay-mode lookup misses.
+
+    Maps to HTTP 500 with the ``recording_not_found`` code so that CI triage
+    (and a human reading a red lane) can distinguish a missing recording —
+    which needs a re-record, not a fix — from a genuine failure of a recorded
+    response. Only ever raised in test/recording mode.
+    """
+
+    status_code: httpx2.codes = httpx2.codes.INTERNAL_SERVER_ERROR
+    code = "recording_not_found"
 
 
 class InternalServerError(OGXError):

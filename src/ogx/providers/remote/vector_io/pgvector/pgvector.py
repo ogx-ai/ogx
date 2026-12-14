@@ -34,6 +34,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -43,7 +44,13 @@ from ogx_api import (
 )
 from ogx_api.internal.kvstore import KVStore
 
-from .config import PGVectorIndexConfig, PGVectorIndexType, PGVectorVectorIOConfig
+from .config import (
+    PGVectorHNSWVectorIndex,
+    PGVectorIndexConfig,
+    PGVectorIndexType,
+    PGVectorIVFFlatVectorIndex,
+    PGVectorVectorIOConfig,
+)
 
 log = get_logger(name=__name__, category="vector_io::pgvector")
 
@@ -78,7 +85,8 @@ async def check_extension_version(conn: asyncpg.Connection) -> str | None:
     Returns:
         Version string if the extension is installed, otherwise None
     """
-    return await conn.fetchval("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+    version: str | None = await conn.fetchval("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+    return version
 
 
 async def create_vector_extension(conn: asyncpg.Connection) -> None:
@@ -170,10 +178,14 @@ class PGVectorIndex(EmbeddingIndex):
         vector_store: VectorStore,
         dimension: int,
         pool_factory: Callable[[], Awaitable[asyncpg.Pool]],
-        distance_metric: str,
-        vector_index: PGVectorIndexConfig,
+        distance_metric: str | None,
+        vector_index: PGVectorIndexConfig | None,
         kvstore: KVStore | None = None,
     ):
+        if distance_metric is None:
+            raise ValueError("Failed to initialize PGVectorIndex: distance_metric is required")
+        if vector_index is None:
+            raise ValueError("Failed to initialize PGVectorIndex: vector_index is required")
         self.vector_store = vector_store
         self.dimension = dimension
         self._pool_factory = pool_factory
@@ -181,7 +193,7 @@ class PGVectorIndex(EmbeddingIndex):
         self.check_distance_metric_availability(distance_metric)
         self.distance_metric = distance_metric
         self.vector_index = vector_index
-        self.table_name = None
+        self.table_name: str | None = None
 
     async def _get_pool(self) -> asyncpg.Pool:
         return await self._pool_factory()
@@ -585,6 +597,8 @@ class PGVectorIndex(EmbeddingIndex):
         # prevents from creating index for the table that already has conflicting index (HNSW or IVFFlat)
         if await self.check_conflicting_vector_index_exists(conn):
             return
+        if not isinstance(self.vector_index, PGVectorHNSWVectorIndex):
+            raise RuntimeError(f"Failed to create HNSW vector index: got {type(self.vector_index).__name__}")
 
         try:
             index_operator_class = self.get_pgvector_index_operator_class()
@@ -620,9 +634,13 @@ class PGVectorIndex(EmbeddingIndex):
         # prevents from creating index for the table that already has conflicting index (HNSW or IVFFlat)
         if await self.check_conflicting_vector_index_exists(conn):
             return
+        if not isinstance(self.vector_index, PGVectorIVFFlatVectorIndex):
+            raise RuntimeError(f"Failed to create IVFFlat vector index: got {type(self.vector_index).__name__}")
 
         # don't create index too early as it decreases a performance (https://github.com/pgvector/pgvector?tab=readme-ov-file#ivfflat)
         # create IVFFLAT index only if vector store has rows >= lists * 1000
+        if self.vector_index.lists is None:
+            raise ValueError("Failed to create IVFFlat vector index: lists is required")
         if await self.fetch_number_of_records(conn) < self.vector_index.lists * 1000:
             log.info(
                 f"IVFFlat index wasn't created for vector_store {self.vector_store.identifier} because table doesn't have enough records."
@@ -708,7 +726,7 @@ class PGVectorIndex(EmbeddingIndex):
         """
         try:
             log.info(f"Fetching number of records in vector_store: {self.vector_store.identifier}...")
-            count = await conn.fetchval(f"SELECT COUNT(*) FROM {self._quoted_table}")
+            count: int = await conn.fetchval(f"SELECT COUNT(*) FROM {self._quoted_table}")
 
             if count:
                 log.info(f"vector_store: {self.vector_store.identifier} has {count} records.")
@@ -748,6 +766,10 @@ class PGVectorIndex(EmbeddingIndex):
 class PGVectorVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """Vector I/O adapter for PostgreSQL with pgvector."""
 
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
+
     def __init__(
         self,
         config: PGVectorVectorIOConfig,
@@ -763,7 +785,7 @@ class PGVectorVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
         self.pool = None
         self._pool_initialized = False
         self._pool_lock = asyncio.Lock()
-        self.cache = {}
+        self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
         self.metadata_collection_name = "openai_vector_stores_metadata"
         self._policy = policy or []
@@ -851,6 +873,8 @@ class PGVectorVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
 
     async def initialize(self) -> None:
         log.info("Initializing PGVector memory adapter", config=self.config.model_dump())
+        if self.config.persistence is None:
+            raise ValueError("Failed to initialize PGVector vector store: persistence is required")
         self.kvstore = await kvstore_impl(self.config.persistence)
 
         if self.config.metadata_store:

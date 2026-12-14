@@ -203,13 +203,15 @@ def parse_condition(condition: str) -> Condition:
             raise ValueError(f"Invalid condition: {condition}")
 
 
-def parse_conditions(conditions: list[str]) -> list[Condition]:
-    """Parse a list of condition strings into Condition objects.
+def parse_conditions(conditions: str | list[str]) -> list[Condition]:
+    """Parse condition strings into Condition objects.
 
     Args:
-        conditions: List of natural language condition strings.
+        conditions: A single natural language condition string, or a list of them.
 
     Returns:
         List of corresponding Condition instances.
     """
+    if isinstance(conditions, str):
+        conditions = [conditions]
     return [parse_condition(c) for c in conditions]

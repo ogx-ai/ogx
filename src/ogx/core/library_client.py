@@ -16,10 +16,11 @@ import queue
 import sys
 import threading
 import typing
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Mapping
 from enum import Enum
 from io import BytesIO
 from pathlib import Path
+from types import TracebackType
 from typing import Any, TypeVar, Union, get_args, get_origin
 
 import httpx  # allow-direct-httpx: builds httpx responses consumed by the generated (httpx-based) ogx-client SDK
@@ -183,7 +184,7 @@ class _SSEAsyncByteStream(httpx.AsyncByteStream):
     preserving time-to-first-token benefits instead of buffering the entire stream.
     """
 
-    def __init__(self, body_iterator: Any) -> None:
+    def __init__(self, body_iterator: AsyncIterator[str | bytes | memoryview]) -> None:
         self._body_iterator = body_iterator
 
     async def __aiter__(self):
@@ -226,8 +227,8 @@ async def _route_call_in_process(
     post_params: list | None,
     route_impls: RouteImpls,
     provider_data: dict[str, Any] | None,
-    sanitize_headers: Any,
-    convert_body: Any,
+    sanitize_headers: Callable[[dict[str, str] | None], dict[str, str]],
+    convert_body: Callable[..., dict[str, Any]],
     async_streaming: bool = False,
 ) -> Any:
     """Route an API call in-process instead of over HTTP.
@@ -522,7 +523,12 @@ class OGXAsLibraryClient(OgxClient):
         """
         return self
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Exit the context manager and shut down the client."""
         self.shutdown()
 
@@ -826,7 +832,12 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         await self.initialize()
         return self
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Exit the async context manager and shut down the client."""
         await self.shutdown()
 

@@ -101,7 +101,9 @@ class RefreshableBotoSession:
         )
 
         session = get_session()
-        session._credentials = refreshable_credentials
+        # botocore's stubs don't declare the private _credentials attribute, so
+        # assign it through the instance dict instead of the attribute syntax
+        vars(session)["_credentials"] = refreshable_credentials
         session.set_config_variable("region", self.region_name)
         autorefresh_session = Session(botocore_session=session)
 

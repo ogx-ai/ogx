@@ -120,7 +120,7 @@ class TestPromptsAccessControl:
         data = client.create(text, ["role"])
         return data["prompt_id"]
 
-    def test_user_cannot_retrieve_other_users_prompt(self, alice, bob, require_server):
+    def test_user_cannot_retrieve_other_users_prompt(self, alice, bob, server_client):
         """Alice's prompt is invisible to Bob — retrieval returns not-found."""
         prompt_id = self._create_prompt(alice)
 
@@ -136,7 +136,7 @@ class TestPromptsAccessControl:
         finally:
             alice.delete(prompt_id)
 
-    def test_user_cannot_delete_other_users_prompt(self, alice, bob, require_server):
+    def test_user_cannot_delete_other_users_prompt(self, alice, bob, server_client):
         """Bob cannot delete Alice's prompt, and it survives the attempt."""
         prompt_id = self._create_prompt(alice)
 
@@ -152,7 +152,7 @@ class TestPromptsAccessControl:
         finally:
             alice.delete(prompt_id)
 
-    def test_user_cannot_update_other_users_prompt(self, alice, bob, require_server):
+    def test_user_cannot_update_other_users_prompt(self, alice, bob, server_client):
         """Bob cannot create a new version of Alice's prompt."""
         prompt_id = self._create_prompt(alice)
 
@@ -170,7 +170,7 @@ class TestPromptsAccessControl:
         finally:
             alice.delete(prompt_id)
 
-    def test_users_have_isolated_prompt_listings(self, alice, bob, require_server):
+    def test_users_have_isolated_prompt_listings(self, alice, bob, server_client):
         """Each user sees only their own prompts in listings."""
         alice_id = self._create_prompt(alice, "Alice prompt: {{ role }}")
         bob_id = self._create_prompt(bob, "Bob prompt: {{ role }}")
@@ -192,7 +192,7 @@ class TestPromptsAccessControl:
             alice.delete(alice_id)
             bob.delete(bob_id)
 
-    def test_prompt_access_after_cross_tenant_denial(self, alice, bob, require_server):
+    def test_prompt_access_after_cross_tenant_denial(self, alice, bob, server_client):
         """Access control doesn't interfere with legitimate access after a denial."""
         alice_id = self._create_prompt(alice)
         bob_id = self._create_prompt(bob, "Bob's prompt: {{ role }}")
@@ -212,7 +212,7 @@ class TestPromptsAccessControl:
             alice.delete(alice_id)
             bob.delete(bob_id)
 
-    def test_prompt_version_isolation(self, alice, bob, require_server):
+    def test_prompt_version_isolation(self, alice, bob, server_client):
         """Bob cannot access any version of Alice's prompt, including after updates."""
         prompt_id = self._create_prompt(alice)
 

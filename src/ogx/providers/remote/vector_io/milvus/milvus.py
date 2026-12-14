@@ -20,6 +20,7 @@ from pymilvus import (
 )
 
 from ogx.core.storage.kvstore import kvstore_impl
+from ogx.core.storage.sqlstore import authorized_sqlstore
 from ogx.log import get_logger
 from ogx.providers.inline.vector_io.milvus import MilvusVectorIOConfig as InlineMilvusVectorIOConfig
 from ogx.providers.utils.memory.openai_vector_store_mixin import OpenAIVectorStoreMixin
@@ -501,12 +502,16 @@ class MilvusVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         self.metadata_collection_name = "openai_vector_stores_metadata"
         self._policy = policy or []
 
+    def _client(self) -> AsyncMilvusClient:
+        client = self.client
+        if client is None:
+            raise RuntimeError("Milvus client not initialized. Call initialize() before using vector stores.")
+        return client
+
     async def initialize(self) -> None:
         self.kvstore = await kvstore_impl(self.config.persistence)
 
         if self.config.metadata_store:
-            from ogx.core.storage.sqlstore import authorized_sqlstore
-
             self.metadata_store = await authorized_sqlstore(self.config.metadata_store, self._policy)
 
         if isinstance(self.config, RemoteMilvusVectorIOConfig):
@@ -543,7 +548,7 @@ class MilvusVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         await self.initialize_openai_vector_stores()
 
     async def shutdown(self) -> None:
-        await self.client.close()
+        await self._client().close()
         # Clean up mixin resources (file batch tasks)
         await super().shutdown()
 
@@ -559,7 +564,7 @@ class MilvusVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         else:
             consistency_level = "Strong"
         milvus_index = MilvusIndex(
-            self.client,
+            self._client(),
             vector_store,
             consistency_level=consistency_level,
             use_native_hybrid=use_native_hybrid,
@@ -589,7 +594,7 @@ class MilvusVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         vector_store = VectorStore.model_validate_json(vector_store_data)
         use_native_hybrid = isinstance(self.config, RemoteMilvusVectorIOConfig)
         milvus_index = MilvusIndex(
-            client=self.client,
+            client=self._client(),
             vector_store=vector_store,
             kvstore=self.kvstore,
             use_native_hybrid=use_native_hybrid,
