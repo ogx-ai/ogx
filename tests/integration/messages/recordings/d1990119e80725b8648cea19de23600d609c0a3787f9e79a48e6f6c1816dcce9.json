@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_response_headers[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_response_headers[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hi"
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_76fb746ae29b41f9a6231d13c49c7d8c",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user said \"Hi\". I need to respond politely. Since the user didn't ask anything specific, I should acknowledge their greeting. Maybe say \"Hi there!\" to keep it friendly. Let me check if there's any other context I should consider, but the message seems straightforward. Just a simple greeting.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\nHi there! How can I assist you today? \ud83d\ude0a"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 9,
+        "output_tokens": 81
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

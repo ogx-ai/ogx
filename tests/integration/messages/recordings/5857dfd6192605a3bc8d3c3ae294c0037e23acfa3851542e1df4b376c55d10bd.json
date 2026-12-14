@@ -1,0 +1,45 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_basic[txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_non_streaming_basic[txt=sglang/Qwen/Qwen3-0.6B]",
+    "url": "http://localhost:30000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is 2+2? Reply with just the number."
+        }
+      ],
+      "max_tokens": 2048,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "msg_aeaad86f7c434ac382937fdd39a188c0",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "\nOkay, the user is asking, \"What is 2+2?\" and wants just the number. Let me think about how to approach this.\n\nFirst, I need to make sure I understand the question correctly. The user is probably testing if I can recognize that the answer is straightforward. They might be trying to see if I can handle simple arithmetic or if there's any trick here. \n\nNow, the number 2 plus 2. Well, in basic arithmetic, adding two 2s together is just 4. So the answer should be 4. But wait, maybe they want a different approach? Let me check if there's any context I'm missing. The question is simple, so it's likely a basic addition problem. \n\nI should confirm that there's no hidden meaning or any other interpretation. The operations here are simple addition, so no need for more complex methods. The user just needs the numerical result. \n\nSo, the answer is 4. I need to make sure I don't add anything else, just the number. The user said \"Reply with just the number,\" so I should state 4 as the final answer.\n"
+        },
+        {
+          "type": "text",
+          "text": "\n\n4"
+        }
+      ],
+      "model": "Qwen/Qwen3-0.6B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 21,
+        "output_tokens": 240
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

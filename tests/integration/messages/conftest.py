@@ -62,6 +62,10 @@ def messages_client(messages_base_url):
 #   - ollama (qwen3.5:0.8b): same model as the vllm lane; keep the
 #     deployment standard and just raise max_tokens so text follows the
 #     thinking blocks.
+#   - sglang (Qwen3.5-0.8B): same model as the vllm lane — thinks by default,
+#     and at max_tokens=64 the thinking block exhausts the budget and no
+#     text is emitted at all.
+#   - llama-cpp-server (qwen3.5-0.8b): same model and failure mode as sglang.
 #   - gpt (gpt-5-nano): OpenAI reasoning models charge reasoning tokens
 #     against max_tokens (translated to max_completion_tokens), so a small
 #     explicit budget is exhausted before any text is emitted; raise
@@ -69,7 +73,7 @@ def messages_client(messages_base_url):
 # Other providers default to non-thinking models.
 _THINKING_DISABLED_SETUPS = frozenset({"fireworks"})
 _THINKING_BUDGET_SETUPS = frozenset({"meta"})
-_THINKING_FLOOR_SETUPS = frozenset({"meta", "vllm", "gpt", "ollama", "ollama-postgres"})
+_THINKING_FLOOR_SETUPS = frozenset({"meta", "vllm", "gpt", "ollama", "ollama-postgres", "sglang", "llama-cpp-server"})
 _THINKING_BUDGET_TOKENS = 1024
 _THINKING_MAX_TOKENS = 2048
 

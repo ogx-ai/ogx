@@ -249,6 +249,35 @@ jobs:
             suite: reasoning
           - setup: ollama
             suite: messages
+          # Local-engine responses recording runs real inference on CPU, so the
+          # full suite (~2.5 h for vllm, ~6 h for ollama at current paces) blows
+          # the 60-min job timeout. Each lane is split into file-based sections
+          # (pytest -k patterns); each uploads its own recordings artifact.
+          # qwen3.5:0.8b thinks by default, so the ollama sections get 240 min.
+          - setup: ollama
+            suite: responses
+            part: s1
+            pattern: test_basic_responses or test_compact_responses or test_conversation_responses or test_file_search or test_item_id_semantics or test_langchain_responses or test_langgraph_responses
+            ogx_client_timeout: 900
+            timeout_minutes: 240
+          - setup: ollama
+            suite: responses
+            part: s2
+            pattern: test_mcp_authentication or test_mcp_ssrf or test_openai_responses
+            ogx_client_timeout: 900
+            timeout_minutes: 240
+          - setup: ollama
+            suite: responses
+            part: s3
+            pattern: test_prompts_access_control or test_prompt_templates or test_reasoning or test_responses_access_control or test_responses_errors or test_structured_output
+            ogx_client_timeout: 900
+            timeout_minutes: 240
+          - setup: ollama
+            suite: responses
+            part: s4
+            pattern: test_tool_responses
+            ogx_client_timeout: 900
+            timeout_minutes: 240
           - setup: ollama-systemone
             suite: systemone
           # The local-engine lanes serve Qwen3.5-0.8B, a thinking model: its
@@ -264,6 +293,33 @@ jobs:
             # the 60/90-minute job budget. This only stretches the record
             # lane; replay runs never start this server.
             timeout_minutes: 240
+          - setup: llama-cpp-server
+            suite: messages
+            ogx_client_timeout: 900
+          - setup: llama-cpp-server
+            suite: responses
+            part: s1
+            pattern: test_basic_responses or test_compact_responses or test_conversation_responses or test_file_search or test_item_id_semantics or test_langchain_responses or test_langgraph_responses
+            ogx_client_timeout: 900
+            timeout_minutes: 90
+          - setup: llama-cpp-server
+            suite: responses
+            part: s2
+            pattern: test_mcp_authentication or test_mcp_ssrf or test_openai_responses
+            ogx_client_timeout: 900
+            timeout_minutes: 90
+          - setup: llama-cpp-server
+            suite: responses
+            part: s3
+            pattern: test_prompts_access_control or test_prompt_templates or test_reasoning or test_responses_access_control or test_responses_errors or test_structured_output
+            ogx_client_timeout: 900
+            timeout_minutes: 90
+          - setup: llama-cpp-server
+            suite: responses
+            part: s4
+            pattern: test_tool_responses
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: llama-cpp-server-systemone
             suite: systemone
           - setup: vllm
@@ -278,12 +334,42 @@ jobs:
             suite: reasoning
             ogx_client_timeout: 900
             timeout_minutes: 90
+          - setup: vllm
+            suite: responses
+            part: s1
+            pattern: test_basic_responses or test_compact_responses or test_conversation_responses or test_file_search or test_item_id_semantics or test_langchain_responses or test_langgraph_responses
+            ogx_client_timeout: 1800
+            timeout_minutes: 90
+          - setup: vllm
+            suite: responses
+            part: s2
+            pattern: test_mcp_authentication or test_mcp_ssrf or test_openai_responses
+            ogx_client_timeout: 1800
+            timeout_minutes: 90
+          - setup: vllm
+            suite: responses
+            part: s3
+            pattern: test_prompts_access_control or test_prompt_templates or test_reasoning or test_responses_access_control or test_responses_errors or test_structured_output
+            ogx_client_timeout: 1800
+            timeout_minutes: 90
+          - setup: vllm
+            suite: responses
+            part: s4
+            pattern: test_tool_responses
+            ogx_client_timeout: 1800
+            timeout_minutes: 90
           - setup: vllm-systemone
             suite: systemone
           - setup: sglang
             suite: inference
             ogx_client_timeout: 900
             timeout_minutes: 90
+          - setup: sglang
+            suite: messages
+            ogx_client_timeout: 900
+          - setup: sglang
+            suite: responses
+            ogx_client_timeout: 900
           - setup: sglang-systemone
             suite: systemone
           - setup: text-embeddings-inference
@@ -304,6 +390,8 @@ jobs:
             suite: messages
           - setup: anthropic
             suite: messages
+          - setup: anthropic
+            suite: responses
           - setup: meta
             suite: messages
           - setup: deepseek
@@ -501,7 +589,9 @@ jobs:
           inference-mode: ${{ inputs.inference_mode || 'record-if-missing' }}
           suite: ${{ inputs.suite || matrix.provider.suite }}
           subdirs: ${{ inputs.subdirs || '' }}
-          pattern: ${{ inputs.pattern || '' }}
+          # Matrix entries may scope a lane to a pytest -k pattern (e.g. the
+          # sectioned local responses entries); a dispatch-level pattern wins.
+          pattern: ${{ inputs.pattern || matrix.provider.pattern || '' }}
           # Don't commit here - upload as artifacts instead
           skip-commit: 'true'
 
@@ -510,7 +600,9 @@ jobs:
         if: steps.should_run.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: recordings-${{ matrix.provider.setup }}-${{ matrix.provider.suite }}-${{ github.run_id }}-${{ github.run_attempt || '1' }}
+          # Sectioned entries share a setup/suite pair, so the part suffix keeps
+          # their artifacts distinct.
+          name: recordings-${{ matrix.provider.setup }}-${{ matrix.provider.suite }}-${{ matrix.provider.part || 'all' }}-${{ github.run_id }}-${{ github.run_attempt || '1' }}
           path: |
             tests/integration/recordings/
             tests/integration/*/recordings/

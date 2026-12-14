@@ -259,13 +259,16 @@ class TestContextManagement:
 
     def test_context_management_auto_compacts_large_input(self, responses_client, text_model_id):
         """When input exceeds compact_threshold, context should be auto-compacted."""
+        # ~1k tokens: well above the compact_threshold below, but small enough to
+        # fit the 8k context of the local engine models (the compaction call itself
+        # must fit the model's window).
         large_input = []
-        for i in range(50):
+        for i in range(10):
             large_input.append({"role": "user", "content": f"Tell me about topic number {i} in great detail."})
             large_input.append(
                 {
                     "role": "assistant",
-                    "content": f"Here is a detailed response about topic {i}. " * 20,
+                    "content": f"Here is a detailed response about topic {i}. " * 10,
                 }
             )
         large_input.append({"role": "user", "content": "Summarize what we discussed."})

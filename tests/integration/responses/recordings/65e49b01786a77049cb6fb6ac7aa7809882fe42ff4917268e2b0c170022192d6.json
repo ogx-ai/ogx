@@ -1,0 +1,87 @@
+{
+  "test_id": "tests/integration/responses/test_reasoning.py::test_reasoning_summary_streaming[txt=sglang/Qwen/Qwen3-0.6B-auto]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant that summarizes reasoning traces."
+        },
+        {
+          "role": "user",
+          "content": "Summarize the following chain-of-thought reasoning in one or two sentences. Focus only on the final conclusion and the most important reasoning step.\n\nReasoning:\n\nOkay, so the question is asking, what is 2 + 2? Let me think through this step by step. First, I need to make sure I understand the problem correctly. The user wants to add 2 and 2 together. Now, adding two numbers together is a basic arithmetic operation. Let me recall how that works.\n\nWhen you add two numbers, you start by adding the ones place first. So, if both numbers are 2, then adding them would be like adding 2 + 2. Let me visualize this. Imagine a number line where each number is 2. Starting at 2 and adding another 2, the next number would be 4. So, the sum should be 4.\n\nWait, but maybe I should break it down more carefully. Let's think about the addition process. The first number is 2, which can be thought of as 2. The second number is also 2. So, adding them together would be 2 + 2. Since both numbers are the same, the result should be 4. That makes sense.\n\nIs there any chance that I might be confusing addition with another operation? Like, maybe multiplying or something else? But no, the question is clearly asking for addition. So 2 + 2 is straightforward.\n\nLet me check with another example to be sure. If I add 2 and 2, and I use a different method, like breaking them into smaller parts. For instance, 2 can be thought of as 1 + 1, and then adding 2 would be 1 + 1 + 2. That still gives me 1 + 1 + 2 = 4. Yep, same result.\n\nAlternatively, using the standard algorithm for addition. Adding the units digits first: 2 + 2 is 4. Then, adding the tens digits, which are both 0, so 0 + 0 = 0. So the total is 4. That confirms it again.\n\nI think I've covered all the possibilities here. There's no trick or hidden detail in the question. It's a simple addition problem. So, the answer should be 4.\n"
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false,
+      "temperature": 0.3
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-65e49b01786a",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\nThe final conclusion is that 2 + 2 equals 4.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, let's see. The user is asking what 2 + 2 equals. The reasoning starts by confirming that addition is a basic arithmetic operation. Then, they break it down into smaller parts, like 2 as 1+1, which adds up to 4. They also check using different methods like the standard algorithm, which confirms the result. The final conclusion is that the sum is 4.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 103
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 103,
+          "prompt_tokens": 503,
+          "total_tokens": 606,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 87,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 87
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

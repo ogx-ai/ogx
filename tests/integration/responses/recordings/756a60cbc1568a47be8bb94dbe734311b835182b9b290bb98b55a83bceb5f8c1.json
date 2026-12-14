@@ -1,0 +1,90 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_response_is_retrievable[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Hello there!"
+        },
+        {
+          "role": "assistant",
+          "content": "Hi! How can I help?"
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-756a60cbc156",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n- **Current progress**: Completed analysis of the dataset, identified relevant features, and prioritized models for high-throughput processing.  \n- **Key decisions**: Prioritized models for real-time inference due to constraints on latency.  \n- **Context**: User\u2019s focus on real-time processing.  \n- **Next steps**: Testing on a validation set and refining hyperparameters.  \n- **Critical data**: Reference the dataset from the original prompt for contextual examples.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user wants me to create a handoff summary for another LLM that's performing a context checkpoint. Let me start by understanding what a handoff summary typically includes. It needs to capture current progress, key decisions, important context, constraints, user preferences, next steps, and any necessary data.\n\nFirst, current progress and key decisions. I should mention what the LLM has already done and what's been made. Maybe something like \"completed analysis of the dataset, identified relevant features, and prioritized the most impactful models.\"\n\nNext, important context, constraints, or user preferences. I need to highlight any specific requirements or limitations. For example, \"considering the user's focus on real-time data processing, we prioritized models that support high-throughput operations.\"\n\nThen, what remains to be done. Clear next steps. Maybe \"the next phase will involve testing the model on a validation set and refining hyperparameters for improved performance.\"\n\nCritical data, examples, or references. I should include any specific data or examples needed. Like \"reference the dataset provided in the original prompt for additional context.\"\n\nWait, the user wants it concise and structured. Let me check if I missed anything. Also, make sure it's focused on helping the next LLM continue seamlessly. Avoid jargon, keep it straightforward. Let me put this all together now.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 367
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 367,
+          "prompt_tokens": 116,
+          "total_tokens": 483,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 275,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 275
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

@@ -12,12 +12,14 @@ from langchain_openai import ChatOpenAI
 from ..helpers import (
     assert_text_contains,
     blanket_reasoning_effort,
+    is_weak_model,
     normalize_text,
     provider_from_model,
 )
 
 __all__ = [
     "assert_text_contains",
+    "is_weak_model",
     "normalize_text",
     "new_vector_store",
     "provider_from_model",

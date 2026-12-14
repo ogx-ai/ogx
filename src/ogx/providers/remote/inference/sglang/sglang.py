@@ -30,6 +30,7 @@ from ogx_api import (
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionRequestWithExtraBody,
     OpenAIChatCompletionWithReasoning,
+    OpenAIResponseFormatJSONSchema,
     RerankData,
     RerankResponse,
     SystemOneRequest,
@@ -112,6 +113,7 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
         params = params.model_copy()
         if params.max_tokens is None and self.config.max_tokens:
             params.max_tokens = self.config.max_tokens
+        self._apply_strict_output_thinking_policy(params)
         result = await super().openai_chat_completion(params)
         if params.parallel_tool_calls is False:
             return self._enforce_single_tool_call(params, result)
@@ -152,6 +154,32 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
                     kept_index = tool_calls[0].index
                 choice.delta.tool_calls = [tc for tc in tool_calls if tc.index == kept_index]
             yield chunk
+
+    def _apply_strict_output_thinking_policy(self, params: OpenAIChatCompletionRequestWithExtraBody) -> None:
+        """Honor strict structured output by running the request without thinking.
+
+        SGLang applies the schema grammar to every generated token, including
+        the thinking phase of reasoning models. In that mode the model
+        degenerate-loops inside the grammar (repeated digits, padding, in-string
+        rambling) and routinely fails to close the JSON before the token budget
+        runs out, while without thinking it completes the schema reliably. So a
+        strict json_schema request runs with thinking disabled; an explicitly
+        requested thinking effort is a conflict the caller must resolve.
+        """
+        response_format = params.response_format
+        if not isinstance(response_format, OpenAIResponseFormatJSONSchema):
+            return
+        if response_format.json_schema.strict is not True:
+            return
+        if params.reasoning_effort is None:
+            params.reasoning_effort = "none"
+            log.info("Disabled thinking for strict structured output request", model=params.model)
+            return
+        if params.reasoning_effort != "none":
+            raise ValueError(
+                f"Failed to apply strict structured output: reasoning_effort '{params.reasoning_effort}' "
+                "conflicts with a strict json_schema response format; omit reasoning or set effort to 'none'"
+            )
 
     async def openai_chat_completions_with_reasoning(
         self,

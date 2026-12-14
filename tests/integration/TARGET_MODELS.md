@@ -12,16 +12,23 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `responses` | `gpt` | `responses` only; Responses coverage: 120/124 (97%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 120/138 (87%) |
 | `inference` | `azure` | `inference` only |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 120/124 (97%) |
+| `responses` | `anthropic` | `responses` only |
+| `responses` | `ollama` | `responses` only; Responses coverage: 6/138 (4%) |
+| `responses` | `vllm` | `responses` only; Responses coverage: 2/138 (1%) |
+| `responses` | `sglang` | `responses` only; Responses coverage: 117/138 (85%) |
+| `responses` | `llama-cpp-server` | `responses` only |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 120/138 (87%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/124 (2%) |
-| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/124 (5%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/138 (1%) |
+| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/138 (4%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
+| `messages` | `sglang` | `messages` only |
+| `messages` | `llama-cpp-server` | `messages` only |
 | `messages` | `fireworks` | `messages` only |
 | `messages` | `anthropic` | `messages` only |
 | `messages` | `meta` | `messages` only |
@@ -46,23 +53,23 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 
 | Setup | Text Model | Vision Model | Embedding Model | Safety Model | Default CI | Scheduled CI |
 |-------|------------|--------------|-----------------|--------------|------------|--------------|
-| `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `messages`, `inference` | — |
+| `anthropic` | anthropic/claude-haiku-5-5 | — | — | — | `responses`, `messages`, `inference` | — |
 | `azure` | azure/gpt-4o | azure/gpt-4o | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `deepseek` | deepseek/deepseek-flash | — | — | — | `messages`, `inference` | — |
 | `fireworks` | fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `messages`, `inference` | — |
 | `gemini` | gemini/gemini-2.5-flash-lite | — | gemini/text-embedding-004 | — | `interactions` | — |
 | `gpt` | openai/gpt-5.4-nano | openai/gpt-5.4-nano | openai/text-embedding-3-small | — | `responses`, `reasoning`, `messages`, `inference` | — |
-| `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
+| `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `responses`, `messages`, `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
 | `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages`, `inference` | — |
-| `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
+| `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `responses`, `reasoning`, `messages` | — |
 | `ollama-postgres` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base` | — |
 | `ollama-systemone` | — | — | — | — | `systemone` | — |
-| `sglang` | sglang/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
+| `sglang` | sglang/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `responses`, `inference`, `messages` | — |
 | `sglang-systemone` | — | — | — | — | `systemone` | — |
 | `text-embeddings-inference` | — | — | text-embeddings-inference/nomic-ai/nomic-embed-text-v1.5 | — | `text-embeddings-inference` | — |
 | `typesafe` | — | — | — | — | `systemone` | — |
-| `vllm` | vllm/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference`, `reasoning`, `messages` | — |
+| `vllm` | vllm/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `responses`, `inference`, `reasoning`, `messages` | — |
 | `vllm-systemone` | — | — | — | — | `systemone` | — |
 | `web-search-placeholder` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `web_search` | — |
 | `web-search-tavily` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `web_search` | — |
@@ -95,8 +102,10 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 120 | 120 | 97% |
-| Ollama | 6 | 6 | 5% |
-| vLLM | 2 | 2 | 2% |
+| OpenAI | 120 | 120 | 87% |
+| SGLang | 117 | 117 | 85% |
+| Ollama | 6 | 6 | 4% |
+| Azure | 2 | 2 | 1% |
+| vLLM | 2 | 2 | 1% |
 
-Total Responses features counted: 124.
+Total Responses features counted: 138.

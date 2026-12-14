@@ -1,0 +1,87 @@
+{
+  "test_id": "tests/integration/responses/test_reasoning.py::test_reasoning_summary_streaming[txt=sglang/Qwen/Qwen3-0.6B-detailed]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant that summarizes reasoning traces."
+        },
+        {
+          "role": "user",
+          "content": "Summarize the following chain-of-thought reasoning. Preserve the key logical steps, decisions, and conclusions. Be thorough but remove redundancy.\n\nReasoning:\n\nOkay, so I need to figure out what 2 plus 2 is. Let me start by recalling the basic addition facts. I know that 2 plus 2 equals 4. But wait, maybe I should break it down step by step to make sure I don't make a mistake. \n\nFirst, I can think of 2 as a single unit. So if I have two of those units, adding them together should give me two more. That makes sense. So if I have 2 and another 2, adding them together would be 2 + 2. \n\nAlternatively, I can think of it as 2 + 2. Let me visualize this. Imagine two apples in a basket. If I take one apple from the basket, there's still one apple left. Then, another apple would add to that one, making it two apples. So that's another way to think about it. \n\nIs there another way to approach this? Maybe using addition properties. The associative property of addition allows me to add 2 and 2 in any order. So adding 2 + 2 is the same as 2 + 2. That's the same result. \n\nWait, but what if I use subtraction? For example, if I subtract 2 from 4, I get 2. But that seems like it's going the opposite direction. But the question is just asking for the sum, so subtraction isn't necessary here. \n\nLet me check if there's any chance I'm missing something. Sometimes numbers can be tricky, especially when they have a different meaning. But 2 and 2 are both whole numbers, so adding them straightforwardly should be simple. \n\nI think I'm confident that 2 + 2 is 4. I can't see any reason to doubt this. Each step makes sense: adding one unit, adding another unit, totaling two units. So the answer should be 4.\n"
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false,
+      "temperature": 0.3
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-5cc383cf5b97",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n1. **Start with the fact**: 2 + 2 = 4.  \n2. **Break down**: 2 + 2 = (2 + 1) + 1 = 3 + 1 = 4.  \n3. **Use associative property**: 2 + 2 = 2 + 2.  \n4. **Verify**: No alternative method leads to a different result.  \n5. **Conclusion**: 2 + 2 = 4.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, let's break down the reasoning step by step. The user wants me to summarize the key logical steps, decisions, and conclusions without redundancy.\n\nFirst, the problem is to find the sum of 2 plus 2. I start by recalling the basic addition fact that 2 plus 2 equals 4. This is a straightforward fact, so the initial conclusion is clear.\n\nNext, I consider breaking down the addition into smaller parts. I can think of 2 as a single unit, so adding two of those units would result in 2 plus 2. This approach confirms the result by focusing on individual components.\n\nI also verify the result using the associative property of addition, which allows me to add 2 and 2 in either order. This ensures the result is consistent regardless of the order.\n\nI check for any alternative methods, such as using subtraction or visualizing the apples. However, since the question is about addition, subtraction isn't necessary here. The key is to ensure the result is correct.\n\nFinally, I confirm that the answer is 4 by verifying each step logically and ensuring there's no redundancy in the reasoning. All steps lead to the conclusion that 2 plus 2 equals 4.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 350
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 350,
+          "prompt_tokens": 449,
+          "total_tokens": 799,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 249,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 249
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

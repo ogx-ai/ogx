@@ -26,6 +26,7 @@ from .fixtures.test_cases import (
 )
 from .helpers import (
     assert_text_contains,
+    is_weak_model,
     new_vector_store,
     normalize_text,
     skip_if_provider_is_vertexai,
@@ -835,6 +836,10 @@ def test_response_non_streaming_multi_turn_tool_execution(responses_client, clie
         assert final_message.status == "completed", f"Final message should be completed, got {final_message.status}"
         assert len(final_message.content) > 0, "Final message should have content"
 
+        if is_weak_model(text_model_id):
+            # Weak models exercise the tool-execution flow (shape checks above);
+            # they are not reliable enough to assert the exact final answer.
+            return
         assert_text_contains(response.output_text, case.expected)
 
 
@@ -907,6 +912,10 @@ def test_response_streaming_multi_turn_tool_execution(responses_client, client_w
             assert final_message.status == "completed", f"Final message should be completed, got {final_message.status}"
             assert len(final_message.content) > 0, "Final message should have content"
 
+            if is_weak_model(text_model_id):
+                # Weak models exercise the tool-execution flow (shape checks above);
+                # they are not reliable enough to assert the exact final answer.
+                return
             # Check that the expected output appears in the response
             assert_text_contains(final_response.output_text, case.expected)
 

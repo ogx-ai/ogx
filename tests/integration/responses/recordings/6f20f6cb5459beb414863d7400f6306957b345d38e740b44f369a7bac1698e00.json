@@ -1,0 +1,90 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_chain_through_compaction[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Remember: the secret word is 'banana'."
+        },
+        {
+          "role": "assistant",
+          "content": "Got it, I'll remember the secret word is banana."
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-6f20f6cb5459",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\n**Handoff Summary for Next LLM:**  \n\n- **Current Progress:** The LLM has successfully identified the secret word as **banana** and made key decisions to align with the task.  \n- **Important Context:** The task requires the use of the secret word **banana** and adheres to constraints like clarity and precision.  \n- **Next Steps:** The LLM should focus on executing the task, ensuring all requirements are met, and verifying any critical data or references.  \n- **Critical Data/References:** The secret word **banana** must be referenced or validated to maintain consistency in the response.  \n\nThis summary ensures the next LLM can seamlessly resume the task without confusion.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user wants a handoff summary for another LLM. Let me start by recalling the previous messages. The secret word is 'banana'. The user provided a prompt asking for a handoff summary with specific elements.\n\nFirst, the current progress and key decisions. The assistant mentioned remembering the word, so maybe they made a decision to use that word. The important context includes the secret word, so I need to mention that. Constraints or user preferences might be about the task's requirements or the format they want.\n\nWhat remains to be done should be clear next steps. The user wants this to be concise and structured. Also, critical data or references needed. Since the secret word is important, maybe they need to verify or use that word again.\n\nI should make sure each section is covered without being too verbose. Let me check the example response to ensure it's structured and focused. Alright, time to put it all together.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 330
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 330,
+          "prompt_tokens": 127,
+          "total_tokens": 457,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 190,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 190
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

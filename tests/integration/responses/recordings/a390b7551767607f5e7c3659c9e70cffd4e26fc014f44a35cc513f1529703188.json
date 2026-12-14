@@ -1,0 +1,98 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_basic_conversation[openai_client-txt=sglang/Qwen/Qwen3-0.6B]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:30000/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "Qwen/Qwen3-0.6B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Help me plan a Python web app."
+        },
+        {
+          "role": "assistant",
+          "content": "I suggest FastAPI with SQLite."
+        },
+        {
+          "role": "user",
+          "content": "Add authentication too."
+        },
+        {
+          "role": "assistant",
+          "content": "Use OAuth2 with JWT tokens."
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "max_tokens": 4096,
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "Qwen/Qwen3-0.6B",
+    "provider_metadata": {
+      "openai_sdk_version": "3.57.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-a390b7551767",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "\n\nHere's a concise handoff summary for the next LLM to resume your task:\n\n**Current Progress:**  \n- Completed **X** tasks using FastAPI and SQLite.  \n- Key decisions: **[List key choices, e.g., \"Decided to implement [feature] due to [context]\"]**.  \n\n**Important Context:**  \n- **Constraints:** [e.g., \"Followed user preferences for [specific constraint]\"].  \n- **User Preferences:** [e.g., \"Used [context] to guide the response\"].  \n\n**Next Steps:**  \n- Clear next actions: **[List next steps, e.g., \"Continue with [task] and reference [data]\"]**.  \n- Critical data: **[Include a reference or example, e.g., \"Use the following data: [example] to ensure accuracy\"]**.  \n\n**Summary:**  \nThis handoff ensures the next LLM can seamlessly resume your task with the necessary context, data, and prioritized steps.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "\nOkay, the user wants to create a handoff summary for another LLM that will resume the task. They mentioned adding authentication and using FastAPI with SQLite. Let me break down the requirements.\n\nFirst, the summary needs to be concise, structured, and focused. The user wants to highlight key decisions, context, constraints, next steps, and any critical info. So I should structure it into sections like progress, decisions, context, next steps, and required info.\n\nWait, the user already mentioned adding authentication using OAuth2 and JWT. But maybe they want to ensure that the next LLM can access the necessary data. So in the summary, I should mention that the context is secured, and the data is accessible.\n\nAlso, the user wants to include important context, constraints, and user preferences. I should make sure those are clearly presented. Next steps need to be clear, and critical data, examples, or references should be highlighted.\n\nI need to check if the previous response covered all these points. The user might be new to this, so keeping it straightforward is important. Let me draft a sample structure with bullet points and ensure each section is covered without being too verbose.\n"
+            },
+            "matched_stop": 151645
+          }
+        ],
+        "created": 0,
+        "model": "Qwen/Qwen3-0.6B",
+        "object": "chat.completion",
+        "metadata": {
+          "weight_version": "default",
+          "weight_versions": [
+            {
+              "version": "default",
+              "start": 0,
+              "end": 446
+            }
+          ]
+        },
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 446,
+          "prompt_tokens": 142,
+          "total_tokens": 588,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 240,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": null,
+          "reasoning_tokens": 240
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

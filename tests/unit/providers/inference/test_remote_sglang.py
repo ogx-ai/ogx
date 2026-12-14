@@ -19,6 +19,9 @@ from ogx_api import (
     OpenAIChatCompletion,
     OpenAIChatCompletionChunk,
     OpenAIChatCompletionRequestWithExtraBody,
+    OpenAIJSONSchema,
+    OpenAIResponseFormatJSONObject,
+    OpenAIResponseFormatJSONSchema,
     OpenAIUserMessageParam,
     SystemOneRequest,
     SystemOneResponse,
@@ -117,6 +120,97 @@ async def test_chat_completion_applies_configured_max_tokens():
         )
 
     assert captured["params"].max_tokens == 512
+
+
+def _strict_schema_params(reasoning_effort=None, strict=True) -> OpenAIChatCompletionRequestWithExtraBody:
+    return OpenAIChatCompletionRequestWithExtraBody(
+        model="m",
+        messages=[OpenAIUserMessageParam(role="user", content="hi")],
+        response_format=OpenAIResponseFormatJSONSchema(
+            json_schema=OpenAIJSONSchema(name="P", strict=strict, schema={"type": "object"})
+        ),
+        reasoning_effort=reasoning_effort,
+    )
+
+
+async def test_strict_output_disables_thinking_when_not_requested():
+    """A strict json_schema request without a requested effort must run with thinking off."""
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(_strict_schema_params())
+
+    assert captured["params"].reasoning_effort == "none"
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+async def test_strict_output_rejects_explicit_thinking_effort(effort):
+    """Requesting thinking alongside strict structured output is a caller conflict, not a coin-flip."""
+    adapter = _adapter()
+    with pytest.raises(ValueError, match="conflicts with a strict json_schema"):
+        await adapter.openai_chat_completion(_strict_schema_params(reasoning_effort=effort))
+
+
+async def test_strict_output_keeps_an_explicit_none_effort():
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(_strict_schema_params(reasoning_effort="none"))
+
+    assert captured["params"].reasoning_effort == "none"
+
+
+@pytest.mark.parametrize("strict", [None, False])
+async def test_non_strict_output_leaves_reasoning_untouched(strict):
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(_strict_schema_params(strict=strict))
+
+    assert captured["params"].reasoning_effort is None
+
+
+async def test_json_object_output_leaves_reasoning_untouched():
+    adapter = _adapter()
+    captured = {}
+
+    async def fake_super(params):
+        captured["params"] = params
+        return MagicMock()
+
+    with patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    ):
+        await adapter.openai_chat_completion(
+            OpenAIChatCompletionRequestWithExtraBody(
+                model="m",
+                messages=[OpenAIUserMessageParam(role="user", content="hi")],
+                response_format=OpenAIResponseFormatJSONObject(),
+            )
+        )
+
+    assert captured["params"].reasoning_effort is None
 
 
 def _tool_call(index: int, name: str) -> dict:
