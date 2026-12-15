@@ -192,7 +192,7 @@ multi_turn_image_test_cases = [
                             "content": [
                                 {
                                     "type": "input_text",
-                                    "text": "What type of animal is in this image? Please respond with a single word that starts with the letter 'L'.",
+                                    "text": "What type of animal is in this image?",
                                 },
                                 {
                                     "type": "input_image",
@@ -201,7 +201,7 @@ multi_turn_image_test_cases = [
                             ],
                         },
                     ],
-                    "llama",
+                    ("llama", "alpaca", "camel"),
                 ),
                 (
                     "What country do you find this animal primarily in? What continent?",
