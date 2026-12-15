@@ -19,6 +19,10 @@ wire protocol for OGX's remote::llama-cpp-server provider:
 
 Every chat completion replies with the same fixed SENTINEL string, which
 tests assert on to prove the request round-tripped mock -> OGX -> client.
+When the request carries system messages, their content is appended after
+the sentinel, so tests can assert on what OGX actually sent to the model
+(e.g. that a Responses-API prompt template was expanded into a system
+message) without any model in the loop.
 The chat and embedding model ids are models.dev-known names so the
 llama-cpp-server adapter classifies them (and picks up the embedding
 dimension) without extra configuration.
@@ -48,6 +52,34 @@ _log_lock = threading.Lock()
 def log_request(line: str) -> None:
     with _log_lock:
         print(f"mock-backend: {time.strftime('%Y-%m-%dT%H:%M:%S')} {line}", flush=True)
+
+
+def system_message_contents(body: dict) -> list[str]:
+    """The text content of every system message in a chat-completions request.
+
+    Content may be a plain string or a list of typed parts (text parts only
+    are echoed; media parts are ignored for the purposes of the echo).
+    """
+    contents: list[str] = []
+    for message in body.get("messages") or []:
+        if not isinstance(message, dict) or message.get("role") != "system":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            contents.append(content)
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
+                    contents.append(str(part["text"]))
+    return contents
+
+
+def completion_content(body: dict) -> str:
+    """The fixed sentinel, plus the echoed system content when the request has any."""
+    systems = system_message_contents(body)
+    if not systems:
+        return SENTINEL
+    return SENTINEL + "\n" + "\n".join(systems)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -95,6 +127,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         log_request(f"POST {self.path} model={body.get('model')} stream={body.get('stream')}")
         if path == "/v1/chat/completions":
             model = body.get("model") or CHAT_MODEL
+            content = completion_content(body)
             if body.get("stream"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -102,7 +135,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": model}
                 self.wfile.write(
-                    f"data: {json.dumps({**chunk, 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': SENTINEL}, 'finish_reason': None}]})}\n\n".encode()
+                    f"data: {json.dumps({**chunk, 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': content}, 'finish_reason': None}]})}\n\n".encode()
                 )
                 self.wfile.write(
                     f"data: {json.dumps({**chunk, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]})}\n\n".encode()
@@ -118,7 +151,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "created": 1,
                         "model": model,
                         "choices": [
-                            {"index": 0, "message": {"role": "assistant", "content": SENTINEL}, "finish_reason": "stop"}
+                            {"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}
                         ],
                         "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
                     }

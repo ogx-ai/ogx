@@ -12,13 +12,14 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `responses` | `gpt` | `responses` only; Responses coverage: 120/124 (97%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 114/118 (97%) |
+| `prompts` | `mock` | `prompts` only |
 | `inference` | `azure` | `inference` only |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 120/124 (97%) |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 114/118 (97%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/124 (2%) |
-| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/124 (5%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/118 (2%) |
+| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/118 (5%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -55,6 +56,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
 | `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages`, `inference` | — |
+| `mock` | llama-cpp-server/Llama-3.1-8B-Instruct | — | llama-cpp-server/text-embedding-3-small | — | `prompts` | — |
 | `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
 | `ollama-postgres` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base` | — |
 | `ollama-systemone` | — | — | — | — | `systemone` | — |
@@ -77,7 +79,6 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `databricks` | databricks/databricks-meta-llama-3-3-70b-instruct | — | databricks/databricks-bge-large-en | — | — | — |
 | `groq` | groq/llama-3.3-70b-versatile | — | — | — | — | — |
 | `llama-api` | llama_openai_compat/Llama-3.3-8B-Instruct | — | — | — | — | — |
-| `mock` | llama-cpp-server/Llama-3.1-8B-Instruct | — | llama-cpp-server/text-embedding-3-small | — | — | — |
 | `tgi` | tgi/Qwen/Qwen3.5-0.8B | — | — | — | — | — |
 | `together` | together/meta-llama/Llama-3.3-70B-Instruct-Turbo-Free | — | together/togethercomputer/m2-bert-80M-32k-retrieval | — | — | — |
 | `vertexai` | vertexai/publishers/google/models/gemini-2.0-flash | vertexai/publishers/google/models/gemini-2.0-flash | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
@@ -95,8 +96,8 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 120 | 120 | 97% |
+| OpenAI | 114 | 114 | 97% |
 | Ollama | 6 | 6 | 5% |
 | vLLM | 2 | 2 | 2% |
 
-Total Responses features counted: 124.
+Total Responses features counted: 118.
