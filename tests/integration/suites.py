@@ -322,8 +322,9 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "for a text model and an embedding model behind the llama-cpp-server provider. "
             "scripts/integration-tests.sh starts the backend on the setup's port when this "
             "setup is selected. Every chat completion replies with the fixed 'sentinel' "
-            "default, which tests assert on to prove a round-trip; keep it in sync with "
-            "scripts/mock_backend.py."
+            "default, which tests assert on to prove a round-trip; when the request carries "
+            "system messages, their content is echoed after the sentinel so tests can "
+            "assert on what OGX sent to the model; keep in sync with scripts/mock_backend.py."
         ),
         env={
             "LLAMA_CPP_SERVER_URL": "http://127.0.0.1:8090/v1",
@@ -516,6 +517,7 @@ base_roots = [
         "test_cases",
         "recordings",
         "responses",
+        "prompts",
         "messages",
         "interactions",
         "connect_cli",
@@ -557,6 +559,16 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
         name="responses",
         roots=["tests/integration/responses"],
         default_setup="gpt",
+    ),
+    # Prompt template expansion against the mock echo backend: the mock setup's
+    # backend echoes the system message it receives, so the tests assert on the
+    # wire-level expansion deterministically (sentinel plus expanded template in
+    # the reply, no unexpanded markers). The ci_matrix entry runs this suite
+    # live (inference_mode), so no recordings are ever needed.
+    "prompts": Suite(
+        name="prompts",
+        roots=["tests/integration/prompts"],
+        default_setup="mock",
     ),
     # Web search backend suite. Each web-search-* setup targets one search backend
     # via the ci-tests web-search.yaml config (see the setups above); the default
