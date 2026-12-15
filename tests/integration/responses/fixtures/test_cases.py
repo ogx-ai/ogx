@@ -18,8 +18,9 @@ class ResponsesTestCase(BaseModel):
     expected: str | tuple[str, ...]
     # Tools as flexible dict structure (gets validated at runtime by the API)
     tools: list[dict[str, Any]] | None = None
-    # Multi-turn conversations with input/output pairs
-    turns: list[tuple[str | list[dict[str, Any]], str]] | None = None
+    # Multi-turn conversations with input/output pairs (expected may be a
+    # tuple of alternatives, same as the single-turn expected field)
+    turns: list[tuple[str | list[dict[str, Any]], str | tuple[str, ...]]] | None = None
     # File search specific fields
     file_content: str | None = None
     file_path: str | None = None
