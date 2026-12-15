@@ -15,6 +15,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `responses` | `gpt` | `responses` only; Responses coverage: 120/124 (97%) |
 | `inference` | `azure` | `inference` only |
 | `reasoning` | `gpt` | 4 roots; Responses coverage: 120/124 (97%) |
+| `thegrid` | `thegrid` | `test_openai_completion.py` only |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
 | `reasoning` | `vllm` | 4 roots; Responses coverage: 2/124 (2%) |
@@ -61,6 +62,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `sglang` | sglang/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `sglang-systemone` | — | — | — | — | `systemone` | — |
 | `text-embeddings-inference` | — | — | text-embeddings-inference/nomic-ai/nomic-embed-text-v1.5 | — | `text-embeddings-inference` | — |
+| `thegrid` | thegrid/text-standard | — | — | — | `thegrid` | — |
 | `typesafe` | — | — | — | — | `systemone` | — |
 | `vllm` | vllm/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference`, `reasoning`, `messages` | — |
 | `vllm-systemone` | — | — | — | — | `systemone` | — |
