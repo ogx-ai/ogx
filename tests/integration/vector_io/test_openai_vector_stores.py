@@ -13,10 +13,10 @@ from ogx_client import BadRequestError
 from openai import BadRequestError as OpenAIBadRequestError
 from openai import OpenAI
 
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx.log import get_logger
 from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
 from ogx_api import ChunkMetadata, EmbeddedChunk
+from tests.integration.fixtures.thinking_off import is_library_client
 
 from ..conftest import vector_provider_wrapper
 
@@ -1475,7 +1475,7 @@ def test_openai_vector_store_list_files_invalid_vector_store(
     skip_if_provider_doesnt_support_openai_vector_stores(client_with_models)
 
     compat_client = compat_client_with_empty_stores
-    if isinstance(compat_client, OGXAsLibraryClient):
+    if is_library_client(compat_client):
         errors = ValueError
     else:
         errors = (BadRequestError, OpenAIBadRequestError)
@@ -2163,7 +2163,7 @@ def test_openai_vector_store_file_batch_error_handling(
     assert batch.file_counts.failed >= 0  # Implementation may vary
 
     # Test retrieving non-existent batch (returns BadRequestError)
-    if isinstance(compat_client, OGXAsLibraryClient):
+    if is_library_client(compat_client):
         batch_errors = ValueError
     else:
         batch_errors = (BadRequestError, OpenAIBadRequestError)
@@ -2175,7 +2175,7 @@ def test_openai_vector_store_file_batch_error_handling(
         )
 
     # Test operations on non-existent vector store (returns BadRequestError)
-    if isinstance(compat_client, OGXAsLibraryClient):
+    if is_library_client(compat_client):
         vector_store_errors = ValueError
     else:
         vector_store_errors = (BadRequestError, OpenAIBadRequestError)

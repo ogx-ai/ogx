@@ -1,0 +1,53 @@
+{
+  "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=deepseek/deepseek-flash]",
+  "request": {
+    "test_id": "tests/integration/messages/test_message_batches.py::test_messages_batch_cancel_after_end_fails[txt=deepseek/deepseek-flash]",
+    "url": "https://api.deepseek.com/anthropic/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Say 'done' and nothing else."
+        }
+      ],
+      "max_tokens": 32,
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "d5272c9a-c3cd-4a46-b13e-35636d318abc",
+      "type": "message",
+      "role": "assistant",
+      "model": "deepseek-flash",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "We need answer exactly done nothing else. Need comply.",
+          "signature": "d5272c9a-c3cd-4a46-b13e-35636d318abc"
+        },
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ],
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "usage": {
+        "input_tokens": 38,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 13,
+        "service_tier": "standard",
+        "output_tokens_details": {
+          "thinking_tokens": 11
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

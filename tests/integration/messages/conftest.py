@@ -11,15 +11,14 @@ from typing import Any
 import httpx2
 import pytest
 
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.testing_context import get_test_context
 
 # Import fixtures from common module to make them available in this test directory
 from tests.integration.fixtures.common import (  # noqa: F401
     mock_sentinel,
     openai_client,
-    require_server,
 )
+from tests.integration.fixtures.thinking_off import is_library_client
 
 
 def pytest_configure(config):
@@ -30,7 +29,7 @@ def pytest_configure(config):
 @pytest.fixture(scope="session")
 def messages_base_url(ogx_client):
     """Provide the base URL for the Messages API, skipping library client mode."""
-    if isinstance(ogx_client, OGXAsLibraryClient):
+    if is_library_client(ogx_client):
         pytest.skip("Messages API tests are not supported in library client mode")
     return ogx_client.base_url
 
@@ -107,9 +106,10 @@ _TEMP_LOCKED_SETUPS = frozenset({"anthropic"})
 # Models known to restrict sampling parameters in chat completions:
 # non-default temperature values are rejected ("Only the default (1) value
 # is supported") and the stop parameter is rejected entirely ("Unsupported
-# parameter: 'stop'"). Verified against gpt-5-nano; add models here as
-# their restrictions are verified.
-_LIMITED_SAMPLING_MODELS = frozenset({"gpt-5-nano"})
+# parameter: 'stop'"). Verified against gpt-5-nano; gpt-5.4-nano is the
+# current nano-tier model and inherits the same restrictions. Add models
+# here as their restrictions are verified.
+_LIMITED_SAMPLING_MODELS = frozenset({"gpt-5-nano", "gpt-5.4-nano"})
 
 
 def _model_name(model_id: str) -> str:
