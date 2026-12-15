@@ -168,8 +168,10 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         name="gpt",
         description="OpenAI GPT models for high-quality responses, tool calling, and reasoning effort tests",
         defaults={
-            "text_model": "openai/gpt-5-nano",
-            "vision_model": "openai/gpt-5-nano",
+            # gpt-5-nano was retired from the live model list; gpt-5.4-nano is
+            # the current nano-tier model.
+            "text_model": "openai/gpt-5.4-nano",
+            "vision_model": "openai/gpt-5.4-nano",
             "embedding_model": "openai/text-embedding-3-small",
             "embedding_dimension": 1536,
             "rerank_model": "sentence-transformers/Qwen/Qwen3-Reranker-0.6B",
@@ -287,7 +289,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "DEEPSEEK_ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
         },
         defaults={
-            "text_model": "deepseek/deepseek-chat",
+            "text_model": "deepseek/deepseek-flash",
         },
     ),
     "llama-api": Setup(

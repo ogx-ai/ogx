@@ -1,0 +1,84 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-38c2c1e3c82a",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "I'd love to help! As a weather assistant, I don't have live access to real-time data, so I can't give you the current temperature, wind, or precipitation in San Francisco at this moment. \n\nThat said, San Francisco is iconic for its microclimates and mild, breezy year-round weather. Here's what you can typically expect:\n- **Coastal areas** (like the Sunset or Richmond districts): Often cool, foggy, and damp, especially in the morning\n- **Inland neighborhoods** (like the Mission or Bernal Heights): Tend to be sunnier and warmer, sometimes by 10-15\u00b0F\n- **The \"June Gloom\" / \"Fogust\" pattern**: Morning fog that usually burns off by early afternoon, especially near the bay and ocean\n- **Seasonal shifts**: Winters are cooler and wetter; summers are dry but rarely hot, with the famous marine layer keeping temperatures in the 60s\u00b0F\n\nFor an exact, up-to-the-minute forecast (including UV index, wind speed, and any rain or fog advisories), I'd recommend checking a live source like Weather.gov, Weather.com, or your phone's weather app. Just search \"San Francisco, CA\" and you'll get current conditions and an hourly/daily outlook.\n\nLet me know if you're planning a visit and want tips on what to pack, or if you'd like to know more about San Francisco's typical seasonal patterns!",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - User asks: \"What's the weather like in San Francisco, CA?\"\n   - Role: \"Pretend you are a weather assistant.\"\n\n2.  **Identify Key Constraints & Requirements:**\n   - I need to provide current weather information for San Francisco, CA.\n   - I'm a text-based AI without real-time internet access by default (unless specified or using tools).\n   - I should acknowledge my limitations regarding real-time data.\n   - I should frame myself as a \"weather assistant\" as requested.\n   - I should provide helpful, accurate information, possibly including typical patterns or suggesting how to get current data.\n\n3.  **Determine My Capabilities:**\n   - I don't have live/browsing capabilities in this environment unless I use a tool, which isn't provided here.\n   - I should be transparent about that.\n   - I can give general/climate info about San Francisco, or guide the user on how to check current weather.\n\n4.  **Formulate Response (incorporating role & constraints):**\n   - Acknowledge the request\n   - State my limitation (no real-time data)\n   - Provide general climate characterization of San Francisco (known for microclimates, fog, mild temps)\n   - Suggest ways to get current weather\n   - Keep it friendly and aligned with \"weather assistant\" persona\n\n   Draft:\n   \"I'd love to help! As a weather assistant, I don't have access to real-time data, so I can't give you the current temperature or conditions in San Francisco right this second. \n\n   However, San Francisco is famous for its unique microclimates! Typically, you'll find cool, foggy mornings near the coast, sunny and warmer afternoons inland, and significant temperature swings between neighborhoods. It's often mild year-round, with the famous 'June Gloom' fog pattern.\n\n   For the most up-to-date forecast, I'd recommend checking a reliable source like Weather.com, AccuWeather, or your favorite weather app. Just search 'San Francisco, CA' and you'll get current temps, humidity, wind, and any precipitation alerts.\n\n   Let me know if you'd like help planning around typical weather patterns or packing tips for the city!\"\n\n5.  **Self-Correction/Refinement during thought:**\n   - Check if I should just make up current weather? No, that's bad practice. I should be honest.\n   - The persona is \"weather assistant\" - I should stay in character but be functional.\n   - Could offer to look up if I had browsing, but I'll just state my nature honestly.\n   - The response is solid. I'll output it.\u2705",
+              "tools": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 884,
+          "prompt_tokens": 36,
+          "total_tokens": 920,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 572,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 572
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

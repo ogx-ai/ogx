@@ -1,0 +1,96 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_double_compaction[openai_client-txt=openai/gpt-5.4-nano]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.openai.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Topic A discussion"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "Another language model started to solve this problem and produced a summary of its thinking process. You also have access to the state of the tools that were used by that language model. Use this to build on the work that has already been done and avoid duplicating work. Here is the summary produced by the other language model, use the information in this summary to assist with your own analysis:\n## Handoff Summary (Context Checkpoint Compaction)\n\n### Current Progress & Key Decisions\n- No substantive task was completed yet.\n- The conversation so far:\n  - User: \u201cTopic A discussion\u201d\n  - Assistant: responded incorrectly/too briefly with \u201cResponse about A\u201d\n  - User then requested a \u201cCONTEXT CHECKPOINT COMPACTION\u201d handoff summary.\n- Key decision made: None beyond acknowledging that the prior content is insufficient and the task needs clarification.\n\n### Important Context, Constraints, User Preferences\n- The intended topic appears to be **\u201cTopic A\u201d**, but the user has not provided:\n  - what \u201cTopic A\u201d specifically refers to,\n  - the desired output format (e.g., essay, discussion guide, outline, debate points),\n  - target audience, length, or tone.\n- No explicit constraints or preferences were stated other than the request for a handoff summary format.\n\n### What Remains To Be Done (Next Steps)\n1. **Clarify the task**: Ask what \u201cTopic A\u201d is and what kind of \u201cdiscussion\u201d is expected.\n2. **Confirm output requirements**: format, length, tone, and audience.\n3. Once clarified, produce the requested \u201cTopic A\u201d discussion content.\n\n### Critical Data / Examples / References Needed\n- Definition/scope of **Topic A** (what it is and any subtopics).\n- Any user-provided materials, examples, or required references (none provided yet).\n- Desired structure (e.g., pros/cons, Q&A, argument + counterargument, outline + bullets).\n\n--- \n\nIf you share what \u201cTopic A\u201d specifically is and what format you want, I can continue immediately."
+        },
+        {
+          "role": "user",
+          "content": "Topic B discussion"
+        },
+        {
+          "role": "assistant",
+          "content": "Response about B"
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "gpt-5.4-nano",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-b89f712663af",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "## Handoff Summary (Context Checkpoint Compaction)\n\n### Current Progress & Key Decisions\n- **No substantive content was produced** yet for either topic.\n- Conversation so far:\n  1. User: \u201cTopic A discussion\u201d\n  2. Assistant: responded incorrectly/too briefly (\u201cResponse about A\u201d) and did not follow the requested \u201cdiscussion\u201d intent.\n  3. User: requested a \u201cCONTEXT CHECKPOINT COMPACTION\u201d handoff summary.\n  4. Assistant: produced a clarification-focused summary (nothing completed).\n  5. User: \u201cTopic B discussion\u201d\n  6. Assistant: replied \u201cResponse about B\u201d (still not a real discussion; no structure/requirements provided).\n- **Key decisions made:** None. The assistant has not implemented any actual discussion content yet.\n\n### Important Context, Constraints, User Preferences\n- The user\u2019s only concrete requests are:\n  - \u201cTopic A discussion\u201d\n  - \u201cTopic B discussion\u201d\n- **No definition/scope** of \u201cTopic A\u201d or \u201cTopic B\u201d is provided.\n- **No required output format** (essay, debate, outline, Q&A, etc.), length, audience, or tone is specified.\n- No constraints (e.g., citation requirements, stance neutrality, grade level) are provided.\n\n### What Remains to Be Done (Next Steps)\n1. **Clarify Topic B**:\n   - Ask what \u201cTopic B\u201d refers to (include any specifics/subtopics).\n2. **Clarify discussion format**:\n   - Determine whether the user wants an outline, guided discussion questions, pros/cons, argument-counterargument, or a full narrative.\n3. **Clarify target audience and length/tone**:\n   - e.g., classroom discussion vs. professional meeting; concise vs. detailed.\n4. **Then generate the Topic B discussion content** following the chosen structure.\n\n### Critical Data / Examples / References Needed\n- A concrete description of **Topic B** (keywords, scenario, domain).\n- Any preferences: whether to be **balanced/neutral**, whether to include **arguments for/against**, and whether to **include examples** or **references**.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": [],
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "gpt-5.4-nano-2026-03-17",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 444,
+          "prompt_tokens": 544,
+          "total_tokens": 988,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": 0,
+            "audio_tokens": 0,
+            "reasoning_tokens": 0,
+            "rejected_prediction_tokens": 0,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": 0,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

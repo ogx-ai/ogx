@@ -106,9 +106,10 @@ _TEMP_LOCKED_SETUPS = frozenset({"anthropic"})
 # Models known to restrict sampling parameters in chat completions:
 # non-default temperature values are rejected ("Only the default (1) value
 # is supported") and the stop parameter is rejected entirely ("Unsupported
-# parameter: 'stop'"). Verified against gpt-5-nano; add models here as
-# their restrictions are verified.
-_LIMITED_SAMPLING_MODELS = frozenset({"gpt-5-nano"})
+# parameter: 'stop'"). Verified against gpt-5-nano; gpt-5.4-nano is the
+# current nano-tier model and inherits the same restrictions. Add models
+# here as their restrictions are verified.
+_LIMITED_SAMPLING_MODELS = frozenset({"gpt-5-nano", "gpt-5.4-nano"})
 
 
 def _model_name(model_id: str) -> str:
