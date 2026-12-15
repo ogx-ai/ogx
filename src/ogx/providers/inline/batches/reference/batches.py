@@ -644,12 +644,14 @@ class ReferenceBatchesImpl(Batches):
                 chunk_results = await asyncio.gather(*chunk_tasks, return_exceptions=True)
 
             for result in chunk_results:
-                if isinstance(result, dict) and result.get("error") is not None:  # error response from inference
-                    failed_count += 1
-                    error_results.append(result)
-                elif isinstance(result, dict) and result.get("response") is not None:  # successful inference
-                    completed_count += 1
-                    success_results.append(result)
+                if isinstance(result, dict) and result.get("response") is not None:
+                    status_code = result["response"].get("status_code", 200)
+                    if status_code >= 400:  # error response from inference (error file)
+                        failed_count += 1
+                        error_results.append(result)
+                    else:  # successful inference
+                        completed_count += 1
+                        success_results.append(result)
                 else:  # unexpected result
                     failed_count += 1
                     errors.append(BatchError(code="internal_error", message=f"Unexpected result: {result}"))
@@ -718,6 +720,7 @@ class ReferenceBatchesImpl(Batches):
                         "request_id": request_id,  # TODO: should this be different?
                         "body": chat_response.model_dump(mode="json"),
                     },
+                    "error": None,
                 }
             elif request.url == "/v1/completions":
                 completion_params = OpenAICompletionRequestWithExtraBody(**request.body)
@@ -730,9 +733,10 @@ class ReferenceBatchesImpl(Batches):
                     "custom_id": request.custom_id,
                     "response": {
                         "status_code": 200,
-                        "request_id": request_id,
+                        "request_id": request_id,  # TODO: should this be different?
                         "body": completion_response.model_dump(mode="json"),
                     },
+                    "error": None,
                 }
             else:  # /v1/embeddings
                 embeddings_response = await self.inference_api.openai_embeddings(
@@ -747,15 +751,33 @@ class ReferenceBatchesImpl(Batches):
                         "request_id": request_id,  # TODO: should this be different?
                         "body": embeddings_response.model_dump(mode="json"),
                     },
+                    "error": None,
                 }
         except Exception as e:
             logger.info(
                 "Error processing request in batch", custom_id=request.custom_id, batch_id=batch_id, error=str(e)
             )
+            # OpenAI's error file lines mirror the output-line shape: {id, custom_id,
+            # response: {status_code, request_id, body: {error: {message, type, param,
+            # code}}}, error: null} (live-verified 2026-12-08). Only runtime failures
+            # reach this path: like OpenAI, invalid input lines fail the whole batch
+            # upfront at create time (live-verified).
             return {
                 "id": request_id,
                 "custom_id": request.custom_id,
-                "error": {"type": "request_failed", "message": str(e)},
+                "response": {
+                    "status_code": 500,
+                    "request_id": request_id,
+                    "body": {
+                        "error": {
+                            "message": str(e),
+                            "type": "api_error",
+                            "param": None,
+                            "code": "internal_error",
+                        }
+                    },
+                },
+                "error": None,
             }
 
     async def _create_output_file(self, batch_id: str, results: list[dict], file_type: str) -> str:

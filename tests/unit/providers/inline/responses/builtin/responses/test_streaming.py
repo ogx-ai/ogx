@@ -491,6 +491,18 @@ class TestBuildSummaryPrompt:
         assert prompt_auto == prompt_concise
 
 
+class _ValueRejectionError(Exception):
+    """Mock of a provider 4xx rejecting a request parameter value."""
+
+    def __init__(self, message: str, status: int | None = 400):
+        super().__init__(message)
+        self.status_code = status
+
+
+def _effort_rejection(value: str) -> _ValueRejectionError:
+    return _ValueRejectionError(f"Error code: 400 - Invalid value for 'reasoning_effort': {value}.")
+
+
 def _make_completion(content: str, usage: OpenAIChatCompletionUsage | None = None) -> OpenAIChatCompletion:
     """Build a mock non-streaming chat completion response."""
     return OpenAIChatCompletion(
@@ -535,6 +547,111 @@ class TestSummarizeReasoning:
         )
 
         assert result is None
+
+    async def test_first_attempt_sends_reasoning_effort_none(self):
+        """The summarizer call must prefer no thinking over the model's default."""
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.return_value = _make_completion("summary")
+
+        await summarize_reasoning(
+            inference_api=mock_inference,
+            model="test-model",
+            reasoning_text="reasoning",
+            summary_mode="concise",
+        )
+
+        mock_inference.openai_chat_completion.assert_awaited_once()
+        sent = mock_inference.openai_chat_completion.call_args.args[0]
+        assert sent.reasoning_effort == "none"
+
+    async def test_steps_down_to_minimal_when_none_rejected(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = [
+            _effort_rejection("none"),
+            _make_completion("summary"),
+        ]
+
+        result = await summarize_reasoning(
+            inference_api=mock_inference,
+            model="test-model",
+            reasoning_text="reasoning",
+            summary_mode="concise",
+        )
+
+        assert result == "summary"
+        sent = [c.args[0].reasoning_effort for c in mock_inference.openai_chat_completion.call_args_list]
+        assert sent == ["none", "minimal"]
+
+    async def test_steps_down_through_minimal_and_low_to_default(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = [
+            _effort_rejection("none"),
+            _effort_rejection("minimal"),
+            _effort_rejection("low"),
+            _make_completion("summary"),
+        ]
+
+        result = await summarize_reasoning(
+            inference_api=mock_inference,
+            model="test-model",
+            reasoning_text="reasoning",
+            summary_mode="concise",
+        )
+
+        assert result == "summary"
+        sent = [c.args[0].reasoning_effort for c in mock_inference.openai_chat_completion.call_args_list]
+        assert sent == ["none", "minimal", "low", None]
+
+    async def test_non_rejection_error_propagates_without_retry(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = RuntimeError("connection reset")
+
+        with pytest.raises(RuntimeError, match="connection reset"):
+            await summarize_reasoning(
+                inference_api=mock_inference,
+                model="test-model",
+                reasoning_text="reasoning",
+                summary_mode="concise",
+            )
+
+        mock_inference.openai_chat_completion.assert_awaited_once()
+
+    async def test_rejection_not_naming_the_parameter_propagates(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = _ValueRejectionError(
+            "Error code: 400 - unknown parameter 'max_tokens' rejected"
+        )
+
+        with pytest.raises(_ValueRejectionError):
+            await summarize_reasoning(
+                inference_api=mock_inference,
+                model="test-model",
+                reasoning_text="reasoning",
+                summary_mode="concise",
+            )
+
+        mock_inference.openai_chat_completion.assert_awaited_once()
+
+    async def test_rejection_on_final_attempt_propagates(self):
+        """The final ladder rung sends no reasoning_effort, so a rejection-like
+        error there is a real failure, not a value to step down from."""
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = [
+            _effort_rejection("none"),
+            _effort_rejection("minimal"),
+            _effort_rejection("low"),
+            _ValueRejectionError("Error code: 400 - reasoning_effort not accepted"),
+        ]
+
+        with pytest.raises(_ValueRejectionError):
+            await summarize_reasoning(
+                inference_api=mock_inference,
+                model="test-model",
+                reasoning_text="reasoning",
+                summary_mode="concise",
+            )
+
+        assert len(mock_inference.openai_chat_completion.call_args_list) == 4
 
     async def test_collects_usage(self):
         usage_data = OpenAIChatCompletionUsage(

@@ -255,16 +255,18 @@ class TestBatchesIntegration:
 
         error_lines = error_text.strip().split("\n")
 
+        # OpenAI's error file lines mirror the output-line shape:
+        # {id, custom_id, response: {status_code>=400, request_id, body.error}, error}
         for line in error_lines:
             result = json.loads(line)
-
             assert "id" in result
             assert "custom_id" in result
             assert result["custom_id"] == "error-1"
-            assert "error" in result
-            error = result["error"]
-            assert error is not None
-            assert "code" in error or "message" in error, "Error should have code or message"
+            resp = result["response"]
+            assert resp["status_code"] >= 400
+            assert "request_id" in resp
+            assert "error" in resp["body"]
+            assert "message" in resp["body"]["error"]
 
         deleted_output_file = openai_client.files.delete(final_batch.output_file_id)
         assert deleted_output_file.deleted, f"Output file {final_batch.output_file_id} was not deleted successfully"

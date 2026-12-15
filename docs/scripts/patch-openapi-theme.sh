@@ -7,85 +7,115 @@
 
 # Patches for docusaurus-theme-openapi-docs to support multiple SDK code
 # samples (OpenAI, Anthropic, Google) as separate language tabs.
+#
+# Each patch rewrites the compiled theme JS (postinstall). Patches 1-4 are
+# REQUIRED: the shipped site crashes without them (most notably patch 1 —
+# without the variants guard, endpoints that only carry SDK code samples
+# crash with "can't access property 'map', e.variants is undefined").
+# Patches 5-6 target an older code shape (the defaultLang logic) that the
+# 5.2.0 theme replaced with resolveOuterLanguageFromPersistedTab, which
+# already falls back safely; they apply only if that older shape is present.
+#
+# The script exits non-zero when a required patch cannot be applied, so a
+# future theme bump that changes the anchor text fails the build instead of
+# silently shipping an unpatched theme (the old script printed "Patched"
+# even when its string replace matched nothing).
 
 SNIPPETS="node_modules/docusaurus-theme-openapi-docs/lib/theme/ApiExplorer/CodeSnippets/index.js"
 TABS="node_modules/docusaurus-theme-openapi-docs/lib/theme/ApiExplorer/CodeTabs/index.js"
 [ ! -f "$SNIPPETS" ] && exit 0
 
-# 1. Guard the variants section: skip when x-codeSamples exist OR when
-#    the language has no postman variants (custom SDK tabs).
-python3 -c "
-with open('$SNIPPETS') as f:
-    c = f.read()
-old = '          react_1.default.createElement(\n            CodeTabs_1.default,\n            {\n              className: \"openapi-tabs__code-container-inner\",\n              action: {\n                setLanguage: setLanguage,\n                setSelectedVariant: setSelectedVariant,\n              },\n              includeVariant: true,'
-new = '          !lang.samples && lang.variants && react_1.default.createElement(\n            CodeTabs_1.default,\n            {\n              className: \"openapi-tabs__code-container-inner\",\n              action: {\n                setLanguage: setLanguage,\n                setSelectedVariant: setSelectedVariant,\n              },\n              includeVariant: true,'
-if 'lang.variants &&' not in c:
-    c = c.replace(old, new)
-    with open('$SNIPPETS', 'w') as f:
-        f.write(c)
-    print('Patched: guard variants rendering')
-else:
-    print('Already patched (variants guard)')
-"
+SNIPPETS="$SNIPPETS" TABS="$TABS" python3 << 'PYEOF'
+import os
+import sys
 
-# 2. Hide language tabs that have no content (no x-codeSamples and no
-#    postman variants). Custom SDK tabs only appear on endpoints that
+snippets_path = os.environ["SNIPPETS"]
+tabs_path = os.environ["TABS"]
+
+def load(path):
+    with open(path) as f:
+        return f.read()
+
+def save(path, content):
+    with open(path, "w") as f:
+        f.write(content)
+
+def patch(path, name, old, new, marker, required):
+    content = load(path)
+    if marker in content:
+        print(f"already patched: {name}")
+        return
+    if old not in content:
+        msg = f"anchor not found: {name}"
+        if required:
+            print(f"ERROR: {msg} (required patch) — theme code shape changed?")
+            sys.exit(1)
+        print(f"SKIP: {msg} (optional, older code shape)")
+        return
+    content = content.replace(old, new)
+    if marker not in content:
+        print(f"ERROR: {name} applied but marker missing")
+        sys.exit(1)
+    save(path, content)
+    print(f"patched: {name}")
+
+S = snippets_path
+T = tabs_path
+
+# 1. REQUIRED. Guard the generated-snippets (variants) section: skip when the
+#    language has no postman variants (custom SDK tabs only). Without this,
+#    lang.variants.map crashes on endpoints that only have SDK code samples.
+patch(S, "variants guard",
+"""          !(hideGeneratedSnippets && lang.samples?.length) &&
+            react_1.default.createElement(
+              CodeTabs_1.default,""",
+"""          !(hideGeneratedSnippets && lang.samples?.length) &&
+            !!lang.variants &&
+            react_1.default.createElement(
+              CodeTabs_1.default,""",
+"!!lang.variants &&",
+required=True)
+
+# 2. REQUIRED. Hide language tabs that have no content (no x-codeSamples and
+#    no postman variants). Custom SDK tabs only appear on endpoints that
 #    include their code samples.
-python3 -c "
-with open('$SNIPPETS') as f:
-    c = f.read()
-old = '      mergedLangs.map((lang) => {'
-new = '      mergedLangs.filter((lang) => lang.samples || (lang.variants && lang.variants.length > 0)).map((lang) => {'
-if '.filter((lang) => lang.samples' not in c:
-    c = c.replace(old, new)
-    with open('$SNIPPETS', 'w') as f:
-        f.write(c)
-    print('Patched: hide empty language tabs')
-else:
-    print('Already patched (empty tab filter)')
-"
+patch(S, "hide empty language tabs",
+"      mergedLangs.map((lang) => {",
+"      mergedLangs.filter((lang) => lang.samples || (lang.variants && lang.variants.length > 0)).map((lang) => {",
+".filter((lang) => lang.samples",
+required=True)
 
-# 3. Fix CodeTabs crash when clicking a language tab without postman
-#    variants (custom SDK tabs). The click handler assumes all languages
-#    have a variants array, which is not true for custom entries.
-python3 -c "
-with open('$TABS') as f:
-    c = f.read()
-old = '''        newLanguage = languageSet.filter(
+# 3. REQUIRED. Fix CodeTabs crash when clicking a language tab without
+#    postman variants. The click handler assumes all languages have a
+#    variants array, which is not true for custom entries.
+patch(T, "tab click guard",
+"""        newLanguage = languageSet.filter(
           (lang) => lang.language === newTabValue
         )[0];
         action.setSelectedVariant(newLanguage.variants[0].toLowerCase());
-        action.setSelectedSample(newLanguage.sample);'''
-new = '''        newLanguage = languageSet.filter(
+        action.setSelectedSample(newLanguage.sample);""",
+"""        newLanguage = languageSet.filter(
           (lang) => lang.language === newTabValue
         )[0];
         if (newLanguage.variants) { action.setSelectedVariant(newLanguage.variants[0].toLowerCase()); }
-        action.setSelectedSample(newLanguage.sample);'''
-if 'if (newLanguage.variants)' not in c:
-    c = c.replace(old, new)
-    with open('$TABS', 'w') as f:
-        f.write(c)
-    print('Patched: guard variants access in tab click handler')
-else:
-    print('Already patched (tab click guard)')
-"
+        action.setSelectedSample(newLanguage.sample);""",
+"if (newLanguage.variants)",
+required=True)
 
-# 4. When a language tab has exactly one code sample, render the code
-#    block directly instead of wrapping it in a redundant inner tab.
-python3 -c "
-with open('$SNIPPETS') as f:
-    c = f.read()
-old = '''          lang.samples &&
+# 4. REQUIRED. When a language tab has exactly one code sample, render the
+#    code block directly instead of wrapping it in a redundant inner tab.
+patch(S, "single sample shortcut",
+"""          lang.samples &&
             react_1.default.createElement(
               CodeTabs_1.default,
               {
-                className: \"openapi-tabs__code-container-inner\",'''
-new = '''          lang.samples && lang.samples.length === 1 &&
+                className: "openapi-tabs__code-container-inner",""",
+"""          lang.samples && lang.samples.length === 1 &&
             react_1.default.createElement(
               ApiCodeBlock_1.default,
               {
                 language: lang.highlight,
-                className: \"openapi-explorer__code-block\",
+                className: "openapi-explorer__code-block",
                 showLineNumbers: true,
               },
               codeSampleCodeText
@@ -94,48 +124,31 @@ new = '''          lang.samples && lang.samples.length === 1 &&
             react_1.default.createElement(
               CodeTabs_1.default,
               {
-                className: \"openapi-tabs__code-container-inner\",'''
-if 'lang.samples.length === 1' not in c:
-    c = c.replace(old, new)
-    with open('$SNIPPETS', 'w') as f:
-        f.write(c)
-    print('Patched: skip inner tab for single code sample')
-else:
-    print('Already patched (single sample shortcut)')
-"
+                className: "openapi-tabs__code-container-inner",""",
+"lang.samples.length === 1",
+required=True)
 
-# 5. Fix defaultValue crash on endpoints without SDK code samples.
-#    The default picks the first entry in mergedLangs (e.g. "OpenAI"),
-#    but after filtering only "curl" may remain, causing a mismatch.
-python3 -c "
-with open('$SNIPPETS') as f:
-    c = f.read()
-old = 'defaultValue: defaultLang[0]?.language ?? mergedLangs[0].language,'
-new = 'defaultValue: defaultLang[0]?.language ?? (mergedLangs.find((l) => l.samples || (l.variants && l.variants.length > 0)) || mergedLangs[0])?.language,'
-if 'mergedLangs.find' not in c:
-    c = c.replace(old, new)
-    with open('$SNIPPETS', 'w') as f:
-        f.write(c)
-    print('Patched: defaultValue picks first visible tab')
-else:
-    print('Already patched (defaultValue)')
-"
+# 5. OPTIONAL. defaultValue picks the first visible tab. The 5.2.0 theme
+#    replaced the defaultLang logic with resolveOuterLanguageFromPersistedTab
+#    (safe fallback to langs[0]), so the anchor is normally absent.
+patch(S, "defaultValue first visible tab (optional)",
+"defaultValue: defaultLang[0]?.language ?? mergedLangs[0].language,",
+"defaultValue: defaultLang[0]?.language ?? (mergedLangs.find((l) => l.samples || (l.variants && l.variants.length > 0)) || mergedLangs[0])?.language,",
+"mergedLangs.find((l) => l.samples",
+required=False)
 
-# 6. Fix initial language state on endpoints without SDK code samples.
-#    The language state defaults to mergedLangs[0] (e.g. "OpenAI") but
-#    only "curl" may be visible, so curl code never gets generated.
-python3 -c "
-with open('$SNIPPETS') as f:
-    c = f.read()
-old = '''  const [language, setLanguage] = (0, react_1.useState)(() => {
+# 6. OPTIONAL. Initial language state picks the first visible language.
+#    Same situation as patch 5 in the 5.2.0 theme.
+patch(S, "initial language first visible tab (optional)",
+"""  const [language, setLanguage] = (0, react_1.useState)(() => {
     // Return first index if only 1 user-defined language exists
     if (mergedLangs.length === 1) {
       return mergedLangs[0];
     }
     // Fall back to language in localStorage or first user-defined language
     return defaultLang[0] ?? mergedLangs[0];
-  });'''
-new = '''  const _firstVisible = mergedLangs.find((l) => l.samples || (l.variants && l.variants.length > 0)) || mergedLangs[0];
+  });""",
+"""  const _firstVisible = mergedLangs.find((l) => l.samples || (l.variants && l.variants.length > 0)) || mergedLangs[0];
   const [language, setLanguage] = (0, react_1.useState)(() => {
     // Return first index if only 1 user-defined language exists
     if (mergedLangs.length === 1) {
@@ -143,12 +156,9 @@ new = '''  const _firstVisible = mergedLangs.find((l) => l.samples || (l.variant
     }
     // Fall back to language in localStorage or first visible language
     return defaultLang[0] ?? _firstVisible;
-  });'''
-if '_firstVisible' not in c:
-    c = c.replace(old, new)
-    with open('$SNIPPETS', 'w') as f:
-        f.write(c)
-    print('Patched: initial language picks first visible tab')
-else:
-    print('Already patched (initial language)')
-"
+  });""",
+"_firstVisible",
+required=False)
+
+print("patch-openapi-theme: done")
+PYEOF

@@ -8,8 +8,6 @@ import time
 import pytest
 from openai import APIStatusError, NotFoundError, OpenAI
 
-from ogx.core.library_client import OGXAsLibraryClient
-
 
 def _create_guardrailed_response_or_skip(compat_client: OpenAI, **kwargs):
     """Create a guardrailed response or skip if moderation isn't configured."""
@@ -47,14 +45,11 @@ def _create_guardrailed_response_or_skip(compat_client: OpenAI, **kwargs):
         ],
     ],
 )
-def test_responses_store(compat_client, text_model_id, stream, tools):
-    if not isinstance(compat_client, OpenAI):
-        pytest.skip("OpenAI client is required until responses.delete() exists in ogx-client")
-
-    message = "What's the weather in Tokyo?" + (
-        " YOU MUST USE THE get_weather function to get the weather." if tools else ""
-    )
-    response = compat_client.responses.create(
+def test_responses_store(openai_client, text_model_id, stream, tools):
+    # The OpenAI client is required (not the OGX client) until
+    # responses.delete() exists in ogx-client.
+    message = "What's the weather in Tokyo?"
+    response = openai_client.responses.create(
         model=text_model_id,
         input=[
             {
@@ -64,6 +59,9 @@ def test_responses_store(compat_client, text_model_id, stream, tools):
         ],
         stream=stream,
         tools=tools,
+        # Pin the call instead of prompting for it: the suite tests tool
+        # handling with the choice always required.
+        **({"tool_choice": "required"} if tools else {}),
     )
     if stream:
         # accumulate the streamed content
@@ -84,7 +82,7 @@ def test_responses_store(compat_client, text_model_id, stream, tools):
             content = response.output[0].content[0].text
 
     # test retrieve response
-    retrieved_response = compat_client.responses.retrieve(response_id)
+    retrieved_response = openai_client.responses.retrieve(response_id)
     assert retrieved_response.id == response_id
     assert retrieved_response.model == text_model_id
     assert retrieved_response.output[0].type == output_type, retrieved_response
@@ -92,11 +90,11 @@ def test_responses_store(compat_client, text_model_id, stream, tools):
         assert retrieved_response.output[0].content[0].text == content
 
     # Delete the response
-    delete_response = compat_client.responses.delete(response_id)
+    delete_response = openai_client.responses.delete(response_id)
     assert delete_response is None
 
     with pytest.raises(NotFoundError):
-        compat_client.responses.retrieve(response_id)
+        openai_client.responses.retrieve(response_id)
 
 
 def test_list_response_input_items(compat_client, text_model_id):
@@ -133,11 +131,8 @@ def test_list_response_input_items(compat_client, text_model_id):
     assert message in str(input_item.content)
 
 
-def test_list_response_input_items_with_limit_and_order(openai_client, client_with_models, text_model_id):
+def test_list_response_input_items_with_limit_and_order(openai_client, text_model_id):
     """Test the list input items endpoint with limit and order parameters."""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     # Create a response with multiple input messages to test limit and order
@@ -236,12 +231,9 @@ _ID7057_INPUT = [
 ]
 
 
-def test_stored_input_items_have_ids(openai_client, client_with_models, text_model_id):
+def test_stored_input_items_have_ids(openai_client, text_model_id):
     """Every stored input item must have a non-null id — the OpenAI spec makes
     ResponseInputMessageItem.id a required string. (#7057)"""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False)
@@ -254,15 +246,12 @@ def test_stored_input_items_have_ids(openai_client, client_with_models, text_mod
         )
 
 
-def test_stored_input_items_work_as_pagination_cursors(openai_client, client_with_models, text_model_id):
+def test_stored_input_items_work_as_pagination_cursors(openai_client, text_model_id):
     """Stored input item ids must work as after/before pagination cursors on the input_items list. (#7057)
 
     before= is passed via extra_query: the server exposes the parameter, but the OpenAI SDK
     does not yet have a typed keyword for it.
     """
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False)
@@ -281,12 +270,9 @@ def test_stored_input_items_work_as_pagination_cursors(openai_client, client_wit
     assert all(i.id != last_id for i in before.data), "cursor item must be excluded from the before= result"
 
 
-def test_stored_input_items_round_trip_with_unique_ids(openai_client, client_with_models, text_model_id):
+def test_stored_input_items_round_trip_with_unique_ids(openai_client, text_model_id):
     """Stored input item ids must be unique (unambiguous references), and they must be preserved
     when the stored items are passed back as input for the next turn. (#7057)"""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False)
@@ -325,11 +311,8 @@ def _wait_for_background_response(client: OpenAI, response_id: str, timeout: flo
     return status
 
 
-def test_background_stored_input_items_have_ids(openai_client, client_with_models, text_model_id):
+def test_background_stored_input_items_have_ids(openai_client, text_model_id):
     """Background responses must store input items with ids, like foreground ones. (#7057)"""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False, background=True)
@@ -343,11 +326,8 @@ def test_background_stored_input_items_have_ids(openai_client, client_with_model
         )
 
 
-def test_background_stored_input_items_work_as_pagination_cursors(openai_client, client_with_models, text_model_id):
+def test_background_stored_input_items_work_as_pagination_cursors(openai_client, text_model_id):
     """Stored input item ids from background responses must work as after/before pagination cursors. (#7057)"""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False, background=True)
@@ -366,11 +346,8 @@ def test_background_stored_input_items_work_as_pagination_cursors(openai_client,
     assert all(i.id != last_id for i in before.data), "cursor item must be excluded from the before= result"
 
 
-def test_background_stored_input_items_round_trip_with_unique_ids(openai_client, client_with_models, text_model_id):
+def test_background_stored_input_items_round_trip_with_unique_ids(openai_client, text_model_id):
     """Stored input item ids from background responses must be unique and preserved on round-trip. (#7057)"""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     response = client.responses.create(model=text_model_id, input=_ID7057_INPUT, stream=False, background=True)
@@ -389,11 +366,8 @@ def test_background_stored_input_items_round_trip_with_unique_ids(openai_client,
 
 
 @pytest.mark.skip(reason="Tool calling is not reliable.")
-def test_function_call_output_response(openai_client, client_with_models, text_model_id):
+def test_function_call_output_response(openai_client, text_model_id):
     """Test handling of function call outputs in responses."""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     # First create a response that triggers a function call
@@ -441,11 +415,8 @@ def test_function_call_output_response(openai_client, client_with_models, text_m
     )
 
 
-def test_function_call_output_response_with_none_arguments(openai_client, client_with_models, text_model_id):
+def test_function_call_output_response_with_none_arguments(openai_client, text_model_id):
     """Test handling of function call outputs in responses when function does not accept arguments."""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     # First create a response that triggers a function call
@@ -647,11 +618,8 @@ def test_guardrails_with_tools(compat_client, text_model_id):
     assert output_type in ["function_call", "message"]
 
 
-def test_response_with_instructions(openai_client, client_with_models, text_model_id):
+def test_response_with_instructions(openai_client, text_model_id):
     """Test instructions parameter in the responses object."""
-    if isinstance(client_with_models, OGXAsLibraryClient):
-        pytest.skip("OpenAI responses are not supported when testing with library client yet.")
-
     client = openai_client
 
     messages = [

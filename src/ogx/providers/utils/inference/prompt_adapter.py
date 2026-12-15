@@ -19,6 +19,7 @@ from ogx_api import (
     OpenAIFile,
     TextContentItem,
 )
+from ogx_api.common.errors import ImageFetchError
 
 log = get_logger(name=__name__, category="providers::utils")
 
@@ -71,15 +72,39 @@ async def localize_image_content(uri: str) -> tuple[bytes, str] | None:
         # between the check and the connect cannot redirect the fetch to a
         # private address (GHSA-hxrg-29j5-8xxg, GHSA-9c9j-hmr4-rfvm).
         pins = pin_url(uri)
+        # A descriptive User-Agent: hosts like Wikimedia reject requests with
+        # a library default (403) and the policy asks for an identifying one.
         async with httpx2.AsyncClient(
             timeout=httpx2.Timeout(30.0, connect=10.0),
             transport=PinnedIPTransport(pins),
+            headers={"User-Agent": "ogx/2.0 (image fetch; +https://github.com/ogx-ai/ogx)"},
         ) as client:
-            r = await client.get(uri)
+            try:
+                r = await client.get(uri)
+            except httpx2.HTTPError as e:
+                # A fetch failure is the client's URL problem, not a server
+                # fault: surface it with a machine-readable code so the
+                # caller (client or responses loop) can remediate it.
+                raise ImageFetchError(f"Failed to fetch image: {e} for {uri[:80]}") from e
+            # Validate the response before treating its body as image data:
+            # an error page (403/404/5xx) must not become a base64 "image".
+            if r.status_code == 404:
+                raise ImageFetchError(f"Failed to fetch image: HTTP 404 for {uri[:80]}", code="image_file_not_found")
+            if r.status_code >= 400:
+                raise ImageFetchError(f"Failed to fetch image: HTTP {r.status_code} for {uri[:80]}")
             content = r.content
+            if not content:
+                raise ImageFetchError(
+                    f"Failed to fetch image: empty response body for {uri[:80]}", code="empty_image_file"
+                )
             content_type = r.headers.get("content-type")
             if content_type:
                 format = content_type.split("/")[-1]
+                if not content_type.startswith("image/"):
+                    raise ImageFetchError(
+                        f"Failed to fetch image: response was {content_type!r}, not an image, for {uri[:80]}",
+                        code="invalid_image_format",
+                    )
             else:
                 format = "png"
 
@@ -88,7 +113,7 @@ async def localize_image_content(uri: str) -> tuple[bytes, str] | None:
         # data:image/{format};base64,{data}
         match = re.match(r"data:image/(\w+);base64,(.+)", uri)
         if not match:
-            raise ValueError(f"Invalid data URL format, {uri[:40]}...")
+            raise ImageFetchError(f"Failed to parse image data URL: {uri[:40]}...", code="invalid_base64_image")
         fmt, image_data = match.groups()
         content = base64.b64decode(image_data)
         return content, fmt

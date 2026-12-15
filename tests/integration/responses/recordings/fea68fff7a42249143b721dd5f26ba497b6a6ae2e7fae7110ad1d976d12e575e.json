@@ -1,0 +1,91 @@
+{
+  "test_id": "tests/integration/responses/test_compact_responses.py::TestCompactResponses::test_compact_roundtrip[openai_client-txt=openai/gpt-5.4-nano]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.openai.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "user",
+          "content": "We're building a book tracker app with FastAPI."
+        },
+        {
+          "role": "assistant",
+          "content": "Great choice! Use SQLite for the database."
+        },
+        {
+          "role": "user",
+          "content": "What tables do we need?"
+        },
+        {
+          "role": "assistant",
+          "content": "Users, Books, and ReadingStatus tables."
+        },
+        {
+          "role": "user",
+          "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work."
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "gpt-5.4-nano",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-fea68fff7a42",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "## Handoff Summary (Context Checkpoint Compaction)\n\n### Current Progress & Decisions\n- Project: **Book tracker app** using **FastAPI**.\n- Database choice decision: **Use SQLite**.\n- Initial table design decision: **three core tables** identified:\n  1. **Users**\n  2. **Books**\n  3. **ReadingStatus**\n\n### Key Context / Constraints / Preferences\n- Keep the scope aligned with a simple but functional book-tracking backend.\n- No further schema details (columns/relationships) have been defined yet beyond table names.\n- There are currently **no user preferences** recorded besides the tech stack direction (FastAPI + SQLite).\n\n### What Remains to Be Done (Next Steps)\n1. Define **schema details** for each table:\n   - Columns, types, primary keys, required fields\n2. Define **relationships**:\n   - How `Users` relates to `Books`\n   - How `ReadingStatus` links to both (likely many-to-many via a per-user status per book)\n3. Decide on `ReadingStatus` structure:\n   - Whether it stores current state (e.g., reading/finished) and/or history (timestamps)\n4. Implement in FastAPI:\n   - Create SQLAlchemy models (or chosen ORM approach)\n   - Add database initialization/migrations strategy for SQLite\n5. (Optionally) Define API endpoints and request/response models for:\n   - Creating users/books\n   - Updating and retrieving reading status\n\n### Critical Data / Examples / References\n- None provided yet (no column specs, no sample payloads, no endpoint requirements).\n- The only concrete reference is: **Tables = Users, Books, ReadingStatus** and **DB = SQLite**.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": [],
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "gpt-5.4-nano-2026-03-17",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 357,
+          "prompt_tokens": 149,
+          "total_tokens": 506,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": 0,
+            "audio_tokens": 0,
+            "reasoning_tokens": 0,
+            "rejected_prediction_tokens": 0,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": 0,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
