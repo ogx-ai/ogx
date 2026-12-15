@@ -235,13 +235,16 @@ def is_thinking_requested(thinking: AnthropicThinkingConfig | None) -> bool:
     return thinking is not None and thinking.type in ("enabled", "adaptive")
 
 
-def thinking_to_reasoning_effort(thinking: AnthropicThinkingConfig) -> Literal["low", "medium", "high"] | None:
+def thinking_to_reasoning_effort(thinking: AnthropicThinkingConfig) -> Literal["none", "low", "medium", "high"] | None:
     """Map an Anthropic thinking config to an OpenAI ``reasoning_effort``.
 
-    ``enabled`` is sized by ``budget_tokens`` (medium when absent). ``adaptive`` lets the
-    model decide how much to think, so it maps to no explicit effort and the backend's
-    own default applies. Returns None when no effort should be sent.
+    ``disabled`` maps to ``none`` (an explicit off on the wire). ``enabled`` is sized by
+    ``budget_tokens`` (medium when absent). ``adaptive`` lets the model decide how much to
+    think, so it maps to no explicit effort and the backend's own default applies. Returns
+    None when no effort should be sent.
     """
+    if thinking.type == "disabled":
+        return "none"
     if thinking.type != "enabled":
         return None
     budget = thinking.budget_tokens
@@ -272,15 +275,22 @@ def anthropic_request_to_openai(
     model is ``reasoning_capable`` and rejected otherwise, rather than silently dropped.
     """
     thinking = request.thinking
-    reasoning_effort: Literal["low", "medium", "high"] | None = None
-    if thinking is not None and is_thinking_requested(thinking):
-        if not reasoning_capable:
-            raise ValueError(
-                "Failed to process thinking request: extended thinking requires a native "
-                "Anthropic-compatible provider or a reasoning-capable model, and model "
-                f"'{request.model}' is not known to support reasoning"
-            )
-        reasoning_effort = thinking_to_reasoning_effort(thinking)
+    reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
+    if thinking is not None:
+        if is_thinking_requested(thinking):
+            if not reasoning_capable:
+                raise ValueError(
+                    "Failed to process thinking request: extended thinking requires a native "
+                    "Anthropic-compatible provider or a reasoning-capable model, and model "
+                    f"'{request.model}' is not known to support reasoning"
+                )
+            reasoning_effort = thinking_to_reasoning_effort(thinking)
+        elif reasoning_capable:
+            # thinking.type is "disabled" here: the explicit off must reach the
+            # wire, or a backend that thinks by default ignores the client's
+            # request. Non-reasoning models do not think anyway (and would
+            # reject the parameter), so the off is dropped for them.
+            reasoning_effort = thinking_to_reasoning_effort(thinking)
 
     messages = convert_messages_to_openai(request.system, request.messages)
     tools = convert_tools_to_openai(request.tools) if request.tools else None

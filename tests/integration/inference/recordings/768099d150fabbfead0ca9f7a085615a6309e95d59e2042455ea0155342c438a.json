@@ -1,0 +1,79 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=meta/muse-spark-1.3-contributor-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.meta.ai/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "muse-spark-1.3-contributor",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "muse-spark-1.3-contributor",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-768099d150fa",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "Hi! I'm your weather assistant.\n\nI don't have access to live radar right now, but I can tell you what to expect in **San Francisco, CA in mid-December:**\n\nIt's winter-cool, breezy, and layered-jacket weather:\n\n* **Highs:** Around 55-58\u00b0F / 13-14\u00b0C\n* **Lows:** Around 45-48\u00b0F / 7-9\u00b0C\n* **Conditions:** Mix of sun, clouds, and morning fog, with a good chance of light rain showers. December is one of SF's wetter months.\n* **Wind:** Often breezy, especially near the Golden Gate and the coast, which makes it feel cooler.\n\nTip for SF: Dress in layers - downtown, the Mission, and the coast can feel very different in the same hour.\n\nWant a more specific forecast for today, tomorrow, or for a trip? Let me know the day and what you're planning and I'll break it down for you!",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "muse-spark-1.3-contributor",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": "default",
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 1187,
+          "prompt_tokens": 31,
+          "total_tokens": 1218,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 979,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

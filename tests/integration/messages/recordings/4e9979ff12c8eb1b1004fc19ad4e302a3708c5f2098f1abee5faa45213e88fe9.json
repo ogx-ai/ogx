@@ -1,0 +1,72 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_tool_use_round_trip[txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_tool_use_round_trip[txt=vllm/Qwen/Qwen3.5-0.8B]",
+    "url": "http://localhost:8000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Use the calculator tool to compute 15 * 7."
+        }
+      ],
+      "max_tokens": 2048,
+      "tools": [
+        {
+          "type": "custom",
+          "name": "calculator",
+          "description": "Perform basic arithmetic. Use this for any math question.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "expression": {
+                "type": "string",
+                "description": "The math expression to evaluate"
+              }
+            },
+            "required": [
+              "expression"
+            ]
+          }
+        }
+      ],
+      "tool_choice": {
+        "type": "any"
+      },
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-a8258344a0708432",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The user is asking me to use the calculator tool to compute 15 * 7. I can see there's a calculator tool available with the \"calculator\" function. I need to call this function with the expression \"15 * 7\".\n",
+          "signature": "65ae7ffdbc4045f3ba816137f4846af0"
+        },
+        {
+          "type": "tool_use",
+          "id": "chatcmpl-tool-a763d78bfd481a35",
+          "name": "calculator",
+          "input": {
+            "expression": "15 * 7"
+          }
+        }
+      ],
+      "model": "Qwen/Qwen3.5-0.8B",
+      "stop_reason": "tool_use",
+      "usage": {
+        "input_tokens": 294,
+        "output_tokens": 83
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

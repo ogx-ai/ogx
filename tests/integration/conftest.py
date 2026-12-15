@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from ogx.core.stack import run_config_from_dynamic_config_spec
 from ogx.log import get_logger
 from ogx.testing.api_recorder import patch_httpx_for_test_id
+from tests.integration.fixtures.thinking_off import check_for_isinstance_library_client
 
 from .stack_config import LIBRARY_CLIENT_ONLY_TEST_PATHS, SERVER_ONLY_TEST_PATHS, is_server_stack_config
 from .suites import SETUP_DEFINITIONS, SUITE_DEFINITIONS
@@ -48,6 +49,7 @@ def pytest_sessionstart(session):
         logger.info(f"Setting SQLITE_STORE_DIR: {os.environ['SQLITE_STORE_DIR']}")
 
     patch_httpx_for_test_id()
+    check_for_isinstance_library_client()
 
 
 @pytest.fixture(autouse=True)

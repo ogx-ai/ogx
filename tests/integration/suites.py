@@ -89,7 +89,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "VLLM_URL": "http://localhost:8000/v1",
         },
         defaults={
-            "text_model": "vllm/Qwen/Qwen3-0.6B",
+            "text_model": "vllm/Qwen/Qwen3.5-0.8B",
             "embedding_model": "sentence-transformers/nomic-ai/nomic-embed-text-v1.5",
         },
     ),
@@ -119,7 +119,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "SGLANG_URL": "http://localhost:30000/v1",
         },
         defaults={
-            "text_model": "sglang/Qwen/Qwen3-0.6B",
+            "text_model": "sglang/Qwen/Qwen3.5-0.8B",
             "embedding_model": "sentence-transformers/nomic-ai/nomic-embed-text-v1.5",
         },
     ),
@@ -168,8 +168,10 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         name="gpt",
         description="OpenAI GPT models for high-quality responses, tool calling, and reasoning effort tests",
         defaults={
-            "text_model": "openai/gpt-5-nano",
-            "vision_model": "openai/gpt-5-nano",
+            # gpt-5-nano was retired from the live model list; gpt-5.4-nano is
+            # the current nano-tier model.
+            "text_model": "openai/gpt-5.4-nano",
+            "vision_model": "openai/gpt-5.4-nano",
             "embedding_model": "openai/text-embedding-3-small",
             "embedding_dimension": 1536,
             "rerank_model": "sentence-transformers/Qwen/Qwen3-Reranker-0.6B",
@@ -228,7 +230,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "TGI_URL": "http://localhost:8080",
         },
         defaults={
-            "text_model": "tgi/Qwen/Qwen3-0.6B",
+            "text_model": "tgi/Qwen/Qwen3.5-0.8B",
         },
     ),
     "together": Setup(
@@ -287,7 +289,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "DEEPSEEK_ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
         },
         defaults={
-            "text_model": "deepseek/deepseek-chat",
+            "text_model": "deepseek/deepseek-flash",
         },
     ),
     "llama-api": Setup(
@@ -347,7 +349,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         defaults={
             # Model IDs are the router's INI section names; the provider strips the
             # "llama-cpp-server/" prefix and sends the section name as the model.
-            "text_model": "llama-cpp-server/qwen3-0.6b",
+            "text_model": "llama-cpp-server/qwen3.5-0.8b",
             "embedding_model": "llama-cpp-server/nomic-embed-text-v1.5",
             "embedding_dimension": 768,
             "rerank_model": "llama-cpp-server/bge-reranker-v2-m3",
