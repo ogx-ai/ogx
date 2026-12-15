@@ -64,6 +64,25 @@ class OGXError(Exception):
         super().__init__(message)
 
 
+class ImageFetchError(OGXError):
+    """Raised when a remote image fetch fails or the response fails validation.
+
+    Maps to HTTP 400 Bad Request because the URL is client-supplied and the
+    client can remediate (fix or replace the image URL). Carries an OpenAI
+    machine-readable code in ``code`` (e.g. "failed_to_download_image") so
+    the responses loop surfaces the specific failure in ``response.failed``
+    instead of falling into the generic unexpected-error branch.
+    """
+
+    status_code: httpx2.codes = httpx2.codes.BAD_REQUEST
+    code: str | None = "failed_to_download_image"
+
+    def __init__(self, message: str, *, code: str | None = None):
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+
+
 class ClientListCommand:
     """
     A formatted client list command string.

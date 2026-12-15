@@ -1,0 +1,80 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_non_streaming[openai_client-txt=fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b-inference:chat_completion:non_streaming_02]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Which planet has rings around it with a name starting with letter S?"
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-9e1743ea56dd",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "Saturn is the planet in our solar system with rings whose name starts with the letter **S**. It's also the most famous for its bright, extensive ring system. While Jupiter, Uranus, and Neptune also have rings, theirs are much fainter and their names don't start with S.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - Question: \"Which planet has rings around it with a name starting with letter S?\"\n   - Key elements: Planet, has rings, name starts with 'S'\n\n2.  **Identify Planets with Rings:**\n   - In our solar system, the gas giants have rings: Jupiter, Saturn, Uranus, Neptune.\n   - Saturn is the most famous for its prominent rings.\n   - Jupiter, Uranus, and Neptune also have rings, but they're much fainter.\n\n3.  **Check Names Starting with 'S':**\n   - Saturn: starts with 'S'\n   - Jupiter: J\n   - Uranus: U\n   - Neptune: N\n   - Among the major ringed planets, only Saturn starts with 'S'.\n\n4.  **Consider Exoplanets or Other Contexts:**\n   - The question likely refers to our solar system.\n   - There might be exoplanets with rings starting with S, but without specification, the standard answer is Saturn.\n   - Could there be any other \"planet\" named with S? Maybe in fiction or hypothetical, but typically these questions expect the real solar system answer.\n\n5.  **Formulate Response:**\n   - Direct answer: Saturn\n   - Optional: Mention that Saturn is the most famous ringed planet, and its name starts with S.\n   - Keep it concise.\n   - Check: \"Which planet has rings around it with a name starting with letter S?\" -> Saturn\n   - Verify spelling/prefix: Saturn starts with S. Yes.\n   - No trick answers needed. I'll just state Saturn.\n\n   Response: Saturn is the planet in our solar system with rings whose name starts with the letter S. (It's also the most well-known for its prominent ring system.)\u2705",
+              "tools": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 448,
+          "prompt_tokens": 30,
+          "total_tokens": 478,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 384,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 384
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
