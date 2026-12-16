@@ -314,7 +314,14 @@ fi
 # remote::llama-cpp-server probe at the mock backend, whose model ids let it
 # auto-detect the embedding model. Tests then connect via an http:// stack
 # config, so this script owns the server's lifetime.
-if [[ "$TEST_SETUP" == mock* && "$COLLECT_ONLY" == false ]]; then
+#
+# Exception: when the job supplies its own `server:` stack config, the
+# generic server block below starts that stack and the test clients point at
+# it. Starting `ogx go` in addition would leave an idle second stack sharing
+# the same SQLITE_STORE_DIR, and its job workers lease the shared jobs table,
+# failing file-processing jobs whose files live in the other stack's storage
+# directory ("File path does not resolve to a valid storage location").
+if [[ "$TEST_SETUP" == mock* && "$COLLECT_ONLY" == false && "$STACK_CONFIG" != *"server:"* ]]; then
     OGX_GO_PORT="${OGX_GO_PORT:-8321}"
     # --insecure --no-auth: plain http without auth, so the test clients need
     # no certificate or key handling (the secure-by-default modes are covered
