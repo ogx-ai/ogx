@@ -20,7 +20,7 @@ inference provider, based on integration test results.
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
 | ollama | 6 | 6 | 0 | 5% |
-| openai | 120 | 120 | 0 | 97% |
+| openai | 114 | 114 | 0 | 97% |
 | vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
@@ -141,17 +141,6 @@ Models, endpoints, and versions used during test recordings.
 | with truncation auto | ⏭️ | ✅ | ⏭️ |
 | with truncation disabled | ⏭️ | ✅ | ⏭️ |
 | with truncation disabled streaming | ⏭️ | ✅ | ⏭️ |
-
-## Prompt Templates
-
-| Feature | ollama | openai | vllm |
-| --- | --- | --- | --- |
-| basic prompt template | — | ✅ | — |
-| multi variable prompt template | — | ✅ | — |
-| multi version prompt template | — | ✅ | — |
-| prompt template no variables | — | ✅ | — |
-| prompt template with multi turn | — | ✅ | — |
-| prompt template with streaming | — | ✅ | — |
 
 ## Reasoning
 
