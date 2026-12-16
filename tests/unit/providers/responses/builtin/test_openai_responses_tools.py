@@ -2094,6 +2094,11 @@ WEATHER_TOOL = OpenAIResponseInputToolFunction(
     parameters={"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
 )
 
+TIME_TOOL = OpenAIResponseInputToolFunction(
+    name="get_time",
+    parameters={"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+)
+
 
 @pytest.mark.parametrize(
     "content,expected_types",
@@ -2193,4 +2198,74 @@ async def test_streamed_reasoning_and_answer_in_one_chunk(openai_responses_impl,
     final = chunks[-1].response
     assert [item.type for item in final.output] == ["reasoning", "message"]
     assert final.output[1].content[0].text == "Hi!"
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+
+async def test_streamed_interleaved_parallel_call_deltas_route_to_correct_items(
+    openai_responses_impl, mock_inference_api
+):
+    """When two parallel tool calls stream their argument chunks interleaved
+    (index 0 and index 1 alternated mid-arguments), each delta must route to its
+    own call's item: reconstructing arguments from the delta stream alone must
+    yield each call's exact JSON, and every event's output_index must match the
+    call's final position."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+
+    def _tc(index, call_id=None, name=None, arguments=None):
+        return ChoiceDeltaToolCall(
+            index=index,
+            id=call_id,
+            function=ChoiceDeltaToolCallFunction(name=name, arguments=arguments),
+            type="function" if name else None,
+        )
+
+    def _chunk(*tool_calls):
+        return ChatCompletionChunk(
+            id="123",
+            choices=[Choice(index=0, delta=ChoiceDelta(tool_calls=list(tool_calls)))],
+            created=1,
+            model=model,
+            object="chat.completion.chunk",
+        )
+
+    async def fake_stream_interleaved():
+        # Both calls are announced first...
+        yield _chunk(_tc(0, call_id="call_paris", name="get_weather"))
+        yield _chunk(_tc(1, call_id="call_london", name="get_time"))
+        # ...then their argument chunks are alternated between the two calls.
+        yield _chunk(_tc(0, arguments='{"city": "P'))
+        yield _chunk(_tc(1, arguments='{"city": "Lon'))
+        yield _chunk(_tc(0, arguments='aris"}'))
+        yield _chunk(_tc(1, arguments='don"}'))
+        yield _chunk()
+
+    mock_inference_api.openai_chat_completion.return_value = fake_stream_interleaved()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Weather in Paris and London?",
+            model=model,
+            stream=True,
+            tools=[WEATHER_TOOL, TIME_TOOL],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["function_call", "function_call"]
+
+    # Reconstruct each call's arguments from the delta stream alone, routing
+    # purely by the item_id each delta carries.
+    added = {c.item.call_id: c.item.id for c in chunks if c.type == "response.output_item.added"}
+    call_by_item_id = {v: k for k, v in added.items()}
+    reconstructed = {}
+    for c in chunks:
+        if c.type == "response.function_call_arguments.delta":
+            call = call_by_item_id[c.item_id]
+            reconstructed[call] = reconstructed.get(call, "") + c.delta
+    import json
+
+    assert json.loads(reconstructed["call_paris"]) == {"city": "Paris"}
+    assert json.loads(reconstructed["call_london"]) == {"city": "London"}
+
     _assert_stream_output_indexes_match_final_output(chunks)
