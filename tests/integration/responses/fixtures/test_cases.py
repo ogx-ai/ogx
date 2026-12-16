@@ -21,9 +21,6 @@ class ResponsesTestCase(BaseModel):
     # Multi-turn conversations with input/output pairs (expected may be a
     # tuple of alternatives, same as the single-turn expected field)
     turns: list[tuple[str | list[dict[str, Any]], str | tuple[str, ...]]] | None = None
-    # File search specific fields
-    file_content: str | None = None
-    file_path: str | None = None
     # Streaming flag
     stream: bool | None = None
 
@@ -85,28 +82,6 @@ multi_turn_test_cases = [
             ],
         ),
         id="earth",
-    ),
-]
-
-# File search test cases
-file_search_test_cases = [
-    pytest.param(
-        ResponsesTestCase(
-            input="How many experts does the Llama 4 Maverick model have?",
-            tools=[{"type": "file_search"}],
-            expected="128",
-            file_content="Llama 4 Maverick has 128 experts",
-        ),
-        id="llama_experts",
-    ),
-    pytest.param(
-        ResponsesTestCase(
-            input="How many experts does the Llama 4 Maverick model have?",
-            tools=[{"type": "file_search"}],
-            expected="128",
-            file_path="pdfs/ogx_and_models.pdf",
-        ),
-        id="llama_experts_pdf",
     ),
 ]
 

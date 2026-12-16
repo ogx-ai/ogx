@@ -19,8 +19,8 @@ inference provider, based on integration test results.
 
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
-| ollama | 6 | 6 | 0 | 5% |
-| openai | 114 | 114 | 0 | 97% |
+| ollama | 6 | 6 | 0 | 6% |
+| openai | 104 | 104 | 0 | 96% |
 | vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
@@ -30,7 +30,7 @@ Models, endpoints, and versions used during test recordings.
 | Provider | Model(s) | Endpoint | Version Info |
 |----------|----------|----------|--------------|
 | ollama | qwen3.5:0.8b | — | openai sdk: 3.57.0 |
-| openai | gpt-5-nano, gpt-5.4-nano, text-embedding-3-small | api.openai.com | openai sdk: 3.63.0 |
+| openai | gpt-5-nano, gpt-5.4-nano | api.openai.com | openai sdk: 3.63.0 |
 | vllm | Qwen/Qwen3-0.6B, Qwen/Qwen3.5-0.8B | — | openai sdk: 3.57.0, vllm server: 0.34.0 |
 
 ## Basic Responses
@@ -69,18 +69,6 @@ Models, endpoints, and versions used during test recordings.
 | conversation basic workflow | — | ✅ | — |
 | conversation context loading | — | ✅ | — |
 | conversation multi turn and streaming | — | ✅ | — |
-
-## File Search
-
-| Feature | ollama | openai | vllm |
-| --- | --- | --- | --- |
-| file search filter by category | — | ✅ | — |
-| file search filter by date range | — | ✅ | — |
-| file search filter by region | — | ✅ | — |
-| file search filter compound and | — | ✅ | — |
-| file search filter compound or | — | ✅ | — |
-| file search streaming events | — | ✅ | — |
-| text format | — | ✅ | — |
 
 ## Item Id Semantics
 
@@ -201,13 +189,10 @@ Models, endpoints, and versions used during test recordings.
 | max tool calls with mcp tools | — | ✅ | — |
 | mcp tool approval | — | ✅ | — |
 | non streaming custom tool | — | ✅ | — |
-| non streaming file search | — | ✅ | — |
-| non streaming file search empty vector store | — | ✅ | — |
 | non streaming mcp tool | — | ✅ | — |
 | non streaming multi turn tool execution | — | ✅ | — |
 | parallel tool calls with function tools | — | ✅ | — |
 | parallel tool calls with mcp tools | — | ✅ | — |
-| sequential file search | — | ✅ | — |
 | sequential mcp tool | — | ✅ | — |
 | streaming multi turn tool execution | — | ✅ | — |
 
