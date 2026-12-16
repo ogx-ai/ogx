@@ -23,11 +23,17 @@ def normalize_text(text: str) -> str:
     return unicodedata.normalize("NFD", text).encode("ascii", "ignore").decode("ascii").lower()
 
 
-def assert_text_contains(text: str, expected: str, msg: str | None = None):
-    """Assert that *expected* appears in *text* after Unicode normalisation."""
+def assert_text_contains(text: str, expected: str | tuple[str, ...], msg: str | None = None):
+    """Assert that *expected* (a string, or any of several alternatives) appears in *text*.
+
+    Alternatives pass when any one of them is found, after Unicode
+    normalisation.
+    """
     normalized = normalize_text(text)
-    normalized_expected = normalize_text(expected)
-    assert normalized_expected in normalized, msg or f"Expected '{expected}' in text: {text}"
+    alternatives = (expected,) if isinstance(expected, str) else tuple(expected)
+    found = any(normalize_text(candidate) in normalized for candidate in alternatives)
+    expected_names = " or ".join(f"'{candidate}'" for candidate in alternatives)
+    assert found, msg or f"Expected {expected_names} in text: {text}"
 
 
 def provider_from_model(client_with_models: OgxClient, model_id: str) -> ProviderInfo:

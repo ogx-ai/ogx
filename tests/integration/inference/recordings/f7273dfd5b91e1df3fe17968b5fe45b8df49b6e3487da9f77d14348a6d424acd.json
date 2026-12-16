@@ -1,0 +1,53 @@
+{
+  "test_id": "tests/integration/inference/test_provider_error_recording.py::TestProviderErrorRecording::test_provider_rejects_invalid_base64_image[txt=deepseek/deepseek-flash]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What is in this image?"
+            },
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,not_valid_base64_data!!!"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "deepseek-flash",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": null,
+    "is_streaming": false,
+    "is_exception": true,
+    "exception_data": {
+      "category": "provider_sdk",
+      "provider": "openai",
+      "type": "BadRequestError",
+      "message": "Error code: 400 - .messages[0].content[1]: Invalid base64 data (request_id: 8e606af6-cb11-4457-b13d-f89e18c4bcfb)",
+      "status_code": 400,
+      "body": {
+        "message": ".messages[0].content[1]: Invalid base64 data (request_id: 8e606af6-cb11-4457-b13d-f89e18c4bcfb)",
+        "type": "invalid_request_error",
+        "param": null,
+        "code": "invalid_request_error"
+      }
+    },
+    "exception_message": "Error code: 400 - .messages[0].content[1]: Invalid base64 data (request_id: 8e606af6-cb11-4457-b13d-f89e18c4bcfb)"
+  },
+  "id_normalization_mapping": {}
+}

@@ -4,8 +4,6 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-import time
-
 import pytest
 from langchain_openai import ChatOpenAI
 
@@ -24,7 +22,6 @@ __all__ = [
     "skip_if_provider_is_vertexai",
     "skip_if_text_model_prefix",
     "upload_file",
-    "wait_for_file_attachment",
     "extract_text_content",
     "langchain_chat",
 ]
@@ -39,13 +36,16 @@ def skip_if_provider_is_vertexai(client_with_models, model_id, reason=""):
         pytest.skip(msg)
 
 
-def is_gpt_5_nano(model_id) -> bool:
-    return bool(model_id) and model_id.rsplit("/", 1)[-1] == "gpt-5-nano"
+def is_gpt_5_nano(model_id: str | None) -> bool:
+    """Whether the model is in the gpt-5 nano tier (gpt-5-nano, gpt-5.4-nano, ...)."""
+    base = model_id.rsplit("/", 1)[-1] if model_id else ""
+    return base.startswith("gpt-5") and base.endswith("-nano")
 
 
-# gpt-5-nano rejects the logprobs and top_p parameters in chat completions
-# ("You are not allowed to request logprobs from this model" / "Unsupported
-# parameter: 'top_p'"), so tests exercising those parameters skip for it.
+# The gpt-5 nano tier rejects the logprobs and top_p parameters in chat
+# completions ("You are not allowed to request logprobs from this model" /
+# "Unsupported parameter: 'top_p'"), so tests exercising those parameters
+# skip for it.
 def skip_if_gpt_nano_limited_params(model_id, param):
     if is_gpt_5_nano(model_id):
         pytest.skip(f"Model {model_id} does not support {param}.")
@@ -91,25 +91,6 @@ def upload_file(openai_client, name, file_path):
 
     # Upload a text file with our document content
     return openai_client.files.create(file=open(file_path, "rb"), purpose="assistants")
-
-
-def wait_for_file_attachment(compat_client, vector_store_id, file_id):
-    """Wait for a file to be attached to a vector store."""
-    file_attach_response = compat_client.vector_stores.files.retrieve(
-        vector_store_id=vector_store_id,
-        file_id=file_id,
-    )
-
-    while file_attach_response.status == "in_progress":
-        time.sleep(0.1)
-        file_attach_response = compat_client.vector_stores.files.retrieve(
-            vector_store_id=vector_store_id,
-            file_id=file_id,
-        )
-
-    assert file_attach_response.status == "completed", f"Expected file to be attached, got {file_attach_response}"
-    assert not file_attach_response.last_error
-    return file_attach_response
 
 
 def extract_text_content(content: str | list[str] | list[dict]):

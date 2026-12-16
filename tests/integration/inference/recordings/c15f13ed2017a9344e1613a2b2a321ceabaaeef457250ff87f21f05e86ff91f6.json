@@ -1,0 +1,113 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_structured_output[txt=fireworks/accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b-inference:chat_completion:structured_output]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fireworks.ai/inference/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant. Michael Jordan was born in 1963. His first name is \"Michael\", He played basketball for the Chicago Bulls for 15 seasons and was drafted in 1984"
+        },
+        {
+          "role": "user",
+          "content": "Please give me information about Michael Jordan."
+        }
+      ],
+      "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+          "name": "AnswerFormat",
+          "schema": {
+            "properties": {
+              "first_name": {
+                "title": "First Name",
+                "type": "string"
+              },
+              "last_name": {
+                "title": "Last Name",
+                "type": "string"
+              },
+              "year_of_birth": {
+                "title": "Year Of Birth",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "first_name",
+              "last_name",
+              "year_of_birth"
+            ],
+            "title": "AnswerFormat",
+            "type": "object"
+          }
+        }
+      },
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-c15f13ed2017",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "{ \"first_name\": \"Michael\", \"last_name\": \"Jordan\", \"year_of_birth\": 1963 }",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - User says: \"Michael Jordan was born in 1963. His first name is 'Michael', He played basketball for the Chicago Bulls for 15 seasons and was drafted in 1984\"\n   - Actually, the user is providing information/facts about Michael Jordan, and then asks: \"Please give me information about Michael Jordan.\"\n   - Wait, the user's message seems to be a mix of stating facts and then a request for information. Let me read carefully: \"Michael Jordan was born in 1963. His first name is \"Michael\", He played basketball for the Chicago Bulls for 15 seasons and was drafted in 1984 Please give me information about Michael Jordan.\"\n   - It looks like the user is prompting me with some known facts, and then asking for information. Maybe they want a summary or more details. I should respond with comprehensive information about Michael Jordan, acknowledging or incorporating the facts they mentioned, but primarily providing a thorough overview.\n\n2.  **Identify Key Elements from User Input:**\n   - Born: 1963 (actually February 17, 1963)\n   - First name: Michael\n   - Played for Chicago Bulls\n   - 15 seasons (actually his NBA career was 15 seasons: 1984-1993, 1995-1998, and 2001-2003 - total 15 seasons)\n   - Drafted: 1984 (drafted 3rd overall by Chicago Bulls)\n   - Request: \"Please give me information about Michael Jordan\"\n\n3.  **Determine Response Goal:**\n   - Provide a concise yet comprehensive overview of Michael Jordan's life, career, achievements, and legacy.\n   - Include the facts the user mentioned.\n   - Structure it logically: Early life, NBA career, achievements, legacy/post-retirement.\n\n4.  **Draft - Mental Reorganization of Knowledge:**\n   - Birth: February 17, 1963, Brooklyn, New York; grew up in Wilmington, North Carolina\n   - College: University of North Carolina at Chapel Hill, under Dean Smith; game-winning shot in 1982 NCAA championship\n   - NBA: Drafted 3rd overall by Chicago Bulls in 1984\n   - Career stats: 30.1 ppg, 6.2 rpg, 5.3 apg over 15 seasons\n   - Championships: 6 NBA titles (1991, 1992, 1993, 1996, 1997, 1998) with Bulls; 2 more with Washington Wizards? Actually no, he retired and came back for Wizards but didn't win rings there. He has 6 rings total.\n   - Awards: 5x MVP, 10x Scoring Champion, 14x All-Star, 2x Olympic Gold (1984, 1992)\n   - Impact: Global icon, \"Air Jordan\", brand partnership with Nike (Air Jordan line), Basketball Hall of Fame 2009\n   - Later years: Owner/Chairman of Charlotte Hornets, various business ventures\n   - Death/status: Still alive (as of 2024/2025), 61-62 years old\n\n   I'll verify exact details mentally:\n   - Born 1963: correct\n   - Drafted 1984: correct, 3rd overall\n   - 15 seasons: correct (1984-1993, 1995-1998, 2001-2003)\n   - Chicago Bulls: correct\n   - 6 championships: correct\n   - 5 MVPs: correct (1988, 1991, 1992, 1996, 1998)\n   - All-Star: 14 selections, 10 scoring titles\n   - Olympic: 1984 US team (before NBA rules changed), 1992 \"Dream Team\"\n\n   All facts align. I'll structure the response.\n\n5.  **Construct Response:**\n   - Start by acknowledging the facts they provided\n   - Give a well-rounded summary\n   - Cover key milestones\n   - Keep it factual, concise, engaging\n   - No need to overcomplicate; just standard biographical/career overview\n\n   I'll write it out carefully. I'll make sure to correct/verify gently where needed (e.g., \"15 seasons\" is accurate for his NBA career, though it spans three separate retirements/comebacks). I'll present it clearly.\n\n   Structure:\n   - Early life & college\n   - NBA career & Chicago Bulls dominance\n   - Accolades & achievements\n   - Post-playing career & legacy\n   - Quick facts summary\n\n   Ensure tone is informative and respectful. I'll draft it.\u2705",
+              "tools": null
+            }
+          }
+        ],
+        "created": 0,
+        "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": null,
+        "usage": {
+          "completion_tokens": 1129,
+          "prompt_tokens": 69,
+          "total_tokens": 1198,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 1097,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 1097
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

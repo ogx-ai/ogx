@@ -465,3 +465,63 @@ async def test_list_models_registers_decision_models_as_systemone():
     by_id = {m.identifier: m for m in models}
     assert by_id["laya:latest"].model_type == ModelType.systemone
     assert by_id["llama3.2:3b"].model_type == ModelType.llm
+
+
+class TestOutputBudgetMirroredToBothFields:
+    """Ollama releases differ on which budget field they honor (current releases
+    only accept max_tokens and silently drop max_completion_tokens, ollama/ollama#7125,
+    while the pending upstream fix #19168 prefers max_completion_tokens), so the
+    output budget must be sent as BOTH fields, with the canonical field winning."""
+
+    async def _captured_wire_params(self, **extra) -> dict:
+        """Call openai_chat_completion with a mocked client and return the params
+        prepare_openai_completion_params was asked to serialize (i.e. the wire)."""
+        adapter = _make_adapter()
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(return_value=_empty_stream())
+
+        captured: dict | None = None
+
+        async def _capture(**kwargs):
+            nonlocal captured
+            captured = kwargs
+            return await prepare_openai_completion_params(**kwargs)
+
+        with patch.object(type(adapter), "client", new_callable=PropertyMock, return_value=mock_client):
+            with patch(
+                "ogx.providers.utils.inference.openai_mixin.prepare_openai_completion_params",
+                new=AsyncMock(side_effect=_capture),
+            ):
+                await adapter.openai_chat_completion(
+                    OpenAIChatCompletionRequestWithExtraBody(
+                        model="test-model",
+                        messages=[{"role": "user", "content": "Hi"}],
+                        stream=True,
+                        **extra,
+                    )
+                )
+        assert captured is not None
+        return captured
+
+    async def test_max_completion_tokens_is_mirrored_to_max_tokens(self):
+        """Current Ollama only honors the legacy field; it must carry the budget."""
+        captured = await self._captured_wire_params(max_completion_tokens=16)
+        assert captured["max_tokens"] == 16
+        assert captured["max_completion_tokens"] == 16
+
+    async def test_max_tokens_is_mirrored_to_max_completion_tokens(self):
+        """Future Ollama prefers the canonical field; it must carry the budget too."""
+        captured = await self._captured_wire_params(max_tokens=32)
+        assert captured["max_tokens"] == 32
+        assert captured["max_completion_tokens"] == 32
+
+    async def test_max_completion_tokens_wins_when_both_set(self):
+        """Canonical field is the source of truth when a caller sends both."""
+        captured = await self._captured_wire_params(max_tokens=32, max_completion_tokens=16)
+        assert captured["max_tokens"] == 16
+        assert captured["max_completion_tokens"] == 16
+
+    async def test_no_budget_leaves_wire_clean(self):
+        captured = await self._captured_wire_params()
+        assert captured["max_tokens"] is None
+        assert captured["max_completion_tokens"] is None
