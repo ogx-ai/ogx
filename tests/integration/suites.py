@@ -574,6 +574,19 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
         roots=["tests/integration/prompts"],
         default_setup="mock",
     ),
+    # File search mechanics suite. The retrieval mechanics live in the ogx
+    # server (embedding, vector-store search, chunk assembly, feeding the
+    # results back), so the mock backend drives the tool loop deterministically
+    # and the tests assert on the wire: a completed file_search_call item with
+    # store-sourced results, and the sentinel plus the echoed retrieval in the
+    # reply. The ci_matrix entry runs this suite live (inference_mode), so no
+    # recordings are ever needed; the real-model file search coverage stays in
+    # the responses suite.
+    "file_search": Suite(
+        name="file_search",
+        roots=["tests/integration/file_search"],
+        default_setup="mock",
+    ),
     # Web search backend suite. Each web-search-* setup targets one search backend
     # via the ci-tests web-search.yaml config (see the setups above); the default
     # placeholder setup runs keyless against the placeholder backend, so the suite

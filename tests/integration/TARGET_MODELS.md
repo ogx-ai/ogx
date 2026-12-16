@@ -12,14 +12,15 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 |-------|-------|-------|
 | `base` | `ollama` |  |
 | `base` | `ollama-postgres` | server client only; Postgres store |
-| `responses` | `gpt` | `responses` only; Responses coverage: 114/118 (97%) |
+| `responses` | `gpt` | `responses` only; Responses coverage: 105/109 (96%) |
 | `prompts` | `mock` | `prompts` only |
+| `file_search` | `mock` | `file_search` only |
 | `inference` | `azure` | `inference` only |
-| `reasoning` | `gpt` | 4 roots; Responses coverage: 114/118 (97%) |
+| `reasoning` | `gpt` | 4 roots; Responses coverage: 105/109 (96%) |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
-| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/118 (2%) |
-| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/118 (5%) |
+| `reasoning` | `vllm` | 4 roots; Responses coverage: 2/109 (2%) |
+| `reasoning` | `ollama` | 4 roots; Responses coverage: 6/109 (6%) |
 | `messages` | `ollama` | `messages` only |
 | `messages` | `gpt` | `messages` only |
 | `messages` | `vllm` | `messages` only |
@@ -56,7 +57,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `llama-cpp-server` | llama-cpp-server/qwen3.5-0.8b | — | llama-cpp-server/nomic-embed-text-v1.5 | — | `inference` | — |
 | `llama-cpp-server-systemone` | — | — | — | — | `systemone` | — |
 | `meta` | meta/muse-spark-1.3-contributor | — | — | — | `messages`, `inference` | — |
-| `mock` | llama-cpp-server/Llama-3.1-8B-Instruct | — | llama-cpp-server/text-embedding-3-small | — | `prompts` | — |
+| `mock` | llama-cpp-server/Llama-3.1-8B-Instruct | — | llama-cpp-server/text-embedding-3-small | — | `prompts`, `file_search` | — |
 | `ollama` | ollama/qwen3.5:0.8b | ollama/qwen3.5:0.8b | ollama/nomic-embed-text:v1.5 | — | `base`, `reasoning`, `messages` | — |
 | `ollama-postgres` | ollama/qwen3.5:0.8b | — | ollama/nomic-embed-text:v1.5 | — | `base` | — |
 | `ollama-systemone` | — | — | — | — | `systemone` | — |
@@ -96,8 +97,8 @@ This section is derived from the same replay recordings used to generate `docs/d
 
 | Provider | Tested | Passing | Coverage |
 |----------|--------|---------|----------|
-| OpenAI | 114 | 114 | 97% |
-| Ollama | 6 | 6 | 5% |
+| OpenAI | 105 | 105 | 96% |
+| Ollama | 6 | 6 | 6% |
 | vLLM | 2 | 2 | 2% |
 
-Total Responses features counted: 118.
+Total Responses features counted: 109.
