@@ -21,6 +21,7 @@ TEST_PATTERN=""
 INFERENCE_MODE="replay"
 TEXT_MODEL=""
 VISION_MODEL=""
+NON_VISION_MODEL=""
 RERANK_MODEL=""
 EXTRA_PARAMS=""
 COLLECT_ONLY=false
@@ -39,6 +40,7 @@ Options:
     --setup STRING           Test setup (models, env) to use (e.g., 'ollama', 'gpt', 'vllm')
     --text-model STRING      Override text model (e.g. 'ollama/qwen3.5:0.8b', 'openai/gpt-4o')
     --vision-model STRING    Override vision model (e.g. 'ollama/qwen3-vl:2b')
+    --non-vision-model STRING    Override non-vision (text-only) model (e.g. 'ollama/phi:latest')
     --rerank-model STRING    Override rerank model (e.g. 'vllm/Qwen/Qwen3-Reranker-0.6B')
     --inference-mode STRING  Inference mode: replay, record-if-missing or record (default: replay)
     --subdirs STRING         Comma-separated list of test subdirectories to run (overrides suite)
@@ -100,6 +102,10 @@ while [[ $# -gt 0 ]]; do
         ;;
     --vision-model)
         VISION_MODEL="$2"
+        shift 2
+        ;;
+    --non-vision-model)
+        NON_VISION_MODEL="$2"
         shift 2
         ;;
     --rerank-model)
@@ -209,6 +215,9 @@ if [[ -n "$TEXT_MODEL" ]]; then
 fi
 if [[ -n "$VISION_MODEL" ]]; then
     EXTRA_PARAMS="$EXTRA_PARAMS --vision-model=$VISION_MODEL"
+fi
+if [[ -n "$NON_VISION_MODEL" ]]; then
+    EXTRA_PARAMS="$EXTRA_PARAMS --non-vision-model=$NON_VISION_MODEL"
 fi
 if [[ -n "$RERANK_MODEL" ]]; then
     EXTRA_PARAMS="$EXTRA_PARAMS --rerank-model=$RERANK_MODEL"

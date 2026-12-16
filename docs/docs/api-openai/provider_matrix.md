@@ -20,7 +20,7 @@ inference provider, based on integration test results.
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
 | ollama | 6 | 6 | 0 | 6% |
-| openai | 105 | 105 | 0 | 96% |
+| openai | 103 | 103 | 0 | 96% |
 | vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
@@ -155,10 +155,8 @@ Models, endpoints, and versions used during test recordings.
 | Feature | ollama | openai | vllm |
 | --- | --- | --- | --- |
 | completed response has no error | — | ✅ | — |
-| invalid base64 image returns image error | — | ✅ | — |
+| invalid base64 image returns structured error | — | ✅ | — |
 | invalid image url returns image error | — | ✅ | — |
-| non vision model returns error for image input | — | ✅ | — |
-| non vision model with base64 image returns server error | — | ✅ | — |
 
 ## Structured Output
 
