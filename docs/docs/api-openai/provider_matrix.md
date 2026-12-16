@@ -20,7 +20,7 @@ inference provider, based on integration test results.
 | Provider | Tested | Passing | Failing | Coverage |
 |----------|--------|---------|---------|----------|
 | ollama | 6 | 6 | 0 | 6% |
-| openai | 104 | 104 | 0 | 96% |
+| openai | 105 | 105 | 0 | 96% |
 | vllm | 2 | 2 | 0 | 2% |
 
 ## Provider Details
@@ -173,6 +173,7 @@ Models, endpoints, and versions used during test recordings.
 | json schema mixed types structures | — | ✅ | — |
 | json schema nested objects | — | ✅ | — |
 | json schema string types | — | ✅ | — |
+| text format plain and json schema | — | ✅ | — |
 
 ## Tool Responses
 
