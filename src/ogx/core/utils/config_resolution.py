@@ -48,7 +48,7 @@ def resolve_config_or_distro(
     # eg: starter::run-with-postgres-store.yaml
     # Use :: to avoid slash and confusion with a filesystem path
     if "::" in config_or_distro:
-        distro_name, config_name = config_or_distro.split("::")
+        distro_name, config_name = config_or_distro.split("::", 1)
         distro_config = _get_distro_config_path(distro_name, config_name)
         if distro_config.exists():
             logger.info("Using distribution", distro_config=distro_config)
@@ -71,7 +71,7 @@ def resolve_config_or_distro(
 
 def _get_distro_config_path(distro_name: str, path: str | None = None) -> Path:
     """Get the config file path for a distro."""
-    if not path or not path.endswith(".yaml"):
+    if not path:
         path = "config.yaml"
     return DISTRO_DIR / distro_name / path
 
