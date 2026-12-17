@@ -217,6 +217,7 @@ def skip_if_no_model(request):
     model_fixtures = [
         "text_model_id",
         "vision_model_id",
+        "non_vision_model_id",
         "embedding_model_id",
         "judge_model_id",
         "rerank_model_id",
