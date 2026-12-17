@@ -36,7 +36,7 @@ def drop_oldest_turn(messages: list[OpenAIMessageParam], groups: _TurnGroups) ->
     Returns ``messages`` unmodified when there are no droppable turns (all messages
     are protected or the list is empty).
     """
-    if not groups.turns_turns:
+    if len(groups.turns_turns) <= 1:
         return messages
     oldest_turn = groups.turns_turns.pop(0)
     dropped_indices: set[int] = set(oldest_turn)
@@ -74,17 +74,12 @@ def build_turn_groups(messages: list[OpenAIMessageParam]) -> _TurnGroups:
             protected.append(i)
             continue
         if role == "tool":
+            current_turn.append(i)
             continue
         if role == "user" and current_turn:
             turns_turns.append(current_turn)
             current_turn = []
         current_turn.append(i)
-        # If next message is a tool result, group it into this turn
-        if i + 1 < len(messages) and _msg_field(messages[i + 1], "role") == "tool":
-            j = i + 1
-            while j < len(messages) and _msg_field(messages[j], "role") == "tool":
-                current_turn.append(j)
-                j += 1
     if current_turn:
         turns_turns.append(current_turn)
     return _TurnGroups(protected, turns_turns)
