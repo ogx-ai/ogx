@@ -59,6 +59,8 @@ if no model is specified.
 - Available suites:
   - `base`: collects most tests (excludes responses)
   - `responses`: collects tests under `tests/integration/responses` (needs strong tool-calling models)
+  - `prompts`: collects tests under `tests/integration/prompts` (prompt template expansion against the mock echo backend; runs live on the `mock` setup, no recordings)
+  - `file_search`: collects tests under `tests/integration/file_search` (file search mechanics against the mock backend, which drives the tool loop deterministically; runs live on the `mock` setup, no recordings)
   - `vision`: collects only `tests/integration/inference/test_vision_inference.py`
   - `auth`: kubernetes-auth access-control tests. Its `auth` setup is `matrix_excluded`, so this suite only ever runs under the dedicated auth workflow (which stands up the k8s auth provider) and never in the standard CI matrix
   - `connect-cli`: drives the real agent CLIs (Claude Code, Codex, OpenCode) through `ogx connect <agent>` against the mock setup. The tests self-skip unless the CLIs are installed, so they only actually run under the dedicated connect-cli workflow
