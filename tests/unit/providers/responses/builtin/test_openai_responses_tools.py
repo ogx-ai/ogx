@@ -2278,12 +2278,12 @@ async def test_streamed_interleaved_parallel_call_deltas_route_to_correct_items(
 
 @patch("ogx.providers.utils.tools.mcp.invoke_mcp_tool")
 @patch("ogx.providers.inline.responses.builtin.responses.streaming.list_mcp_tools")
-async def test_mcp_tool_image_result_reaches_the_model_in_a_user_message(
+async def test_mcp_tool_image_result_does_not_fail_the_response(
     mock_list_mcp_tools, mock_invoke_mcp_tool, openai_responses_impl, mock_inference_api
 ):
     """An MCP tool returning an image (e.g. a screenshot) used to fail the whole response:
-    the image part was put into the text-only tool message. The image must reach the model
-    in a user message placed after all tool messages of the turn."""
+    the image part was put into the text-only tool message. The image data is carried as
+    a data URL string in the tool message, so the turn completes and the data survives."""
     model = "meta-llama/Llama-3.1-8B-Instruct"
     mock_list_mcp_tools.return_value = ListToolDefsResponse(
         data=[
@@ -2346,7 +2346,9 @@ async def test_mcp_tool_image_result_reaches_the_model_in_a_user_message(
 
     assert result.status == "completed"
     second_messages = mock_inference_api.openai_chat_completion.call_args_list[1].args[0].messages
-    assert [m.role for m in second_messages] == ["user", "assistant", "tool", "tool", "user"]
-    assert [part.text for part in second_messages[2].content] == ["screenshot taken", "[image]"]
-    image_parts = second_messages[4].content
-    assert [part.image_url.url for part in image_parts] == ["data:image/png;base64,iVBORw0="]
+    assert [m.role for m in second_messages] == ["user", "assistant", "tool", "tool"]
+    assert [part.text for part in second_messages[2].content] == [
+        "screenshot taken",
+        "data:image/png;base64,iVBORw0=",
+    ]
+    assert [part.text for part in second_messages[3].content] == ["page text"]

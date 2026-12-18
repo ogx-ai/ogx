@@ -17,12 +17,11 @@ from ogx.log import get_logger
 from ogx.web_search import WebSearch
 from ogx_api import (
     ImageContentItem,
+    InterleavedContent,
+    InterleavedContentItem,
     InvalidParameterError,
-    OpenAIChatCompletionContentPartImageParam,
-    OpenAIChatCompletionContentPartParam,
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionToolCall,
-    OpenAIImageURL,
     OpenAIResponseInputToolFileSearch,
     OpenAIResponseInputToolMCP,
     OpenAIResponseInputToolWebSearch,
@@ -35,11 +34,11 @@ from ogx_api import (
     OpenAIResponseObjectStreamResponseWebSearchCallCompleted,
     OpenAIResponseObjectStreamResponseWebSearchCallInProgress,
     OpenAIResponseObjectStreamResponseWebSearchCallSearching,
+    OpenAIResponseOutput,
     OpenAIResponseOutputMessageFileSearchToolCall,
     OpenAIResponseOutputMessageFileSearchToolCallResults,
     OpenAIResponseOutputMessageWebSearchToolCall,
     OpenAIToolMessageParam,
-    OpenAIUserMessageParam,
     TextContentItem,
     ToolInvocationResult,
     VectorIO,
@@ -113,6 +112,51 @@ def _wrap_untrusted_tool_output(msg_content: str | list[Any]) -> str | list[Any]
         else:
             wrapped.append(part)
     return wrapped
+
+
+def _image_data_url(item: ImageContentItem) -> str:
+    """The data URL of an image content item.
+
+    MCP results arrive from ``_parse_mcp_result`` as data URLs that carry the
+    base64 payload and the MIME type the server reported.
+    """
+    if item.image.url is None:
+        raise ValueError("Failed to render image content item: no data URL")
+    return item.image.url.uri
+
+
+def _content_item_as_text(item: InterleavedContentItem) -> str:
+    """Render one tool result content item as text.
+
+    Images are rendered as their data URL so the base64 payload and the MIME
+    type the server reported survive into text-only destinations.
+    """
+    if isinstance(item, TextContentItem):
+        return item.text
+    if isinstance(item, ImageContentItem):
+        return _image_data_url(item)
+    raise ValueError(f"Unknown result content type: {type(item)}")
+
+
+def _mcp_output_as_text(content: InterleavedContent) -> str | None:
+    """The single string the mcp_call output item carries for an MCP tool result.
+
+    The ``mcp_call`` output field is one string, but MCP results are
+    multi-item, so only the highest-priority item is carried: the first image
+    (as its data URL, keeping the payload and the MIME type the server
+    reported) when the result has one, otherwise the first text item.
+    Lower-priority items are dropped.
+    """
+    if isinstance(content, str):
+        return content
+    items = content if isinstance(content, list) else [content]
+    for item in items:
+        if isinstance(item, ImageContentItem):
+            return _image_data_url(item)
+    for item in items:
+        if isinstance(item, TextContentItem):
+            return item.text
+    return None
 
 
 class ToolExecutor:
@@ -214,7 +258,6 @@ class ToolExecutor:
             sequence_number=sequence_number,
             final_output_message=output_message,
             final_input_message=input_message,
-            final_image_message=self._build_image_message(result),
             citation_files=(
                 metadata.get("citation_files") if result and (metadata := getattr(result, "metadata", None)) else None
             ),
@@ -474,14 +517,10 @@ class ToolExecutor:
         result: Any,
         has_error: bool,
         mcp_tool_to_server: dict[str, OpenAIResponseInputToolMCP] | None = None,
-    ) -> tuple[Any, Any]:
+    ) -> tuple[OpenAIResponseOutput, OpenAIToolMessageParam]:
         """Build output and input messages from tool execution results."""
-        from ogx.providers.utils.inference.prompt_adapter import (
-            interleaved_content_as_str,
-        )
-
         # Build output message
-        message: Any
+        message: OpenAIResponseOutput
         if mcp_tool_to_server and function.name in mcp_tool_to_server:
             from ogx_api import (
                 OpenAIResponseOutputMessageMCPCall,
@@ -502,7 +541,7 @@ class ToolExecutor:
                 em = getattr(result, "error_message", "")
                 message.error = f"Error (code {ec}): {em}"
             elif result and (content := getattr(result, "content", None)):
-                message.output = interleaved_content_as_str(content)
+                message.output = _mcp_output_as_text(content)
         else:
             if function.name == "web_search":
                 message = OpenAIResponseOutputMessageWebSearchToolCall(
@@ -556,19 +595,14 @@ class ToolExecutor:
         # and treating that the same as "no result" produced a false "Tool
         # execution failed" message even when has_error is False.
         if result is not None and (result_content := getattr(result, "content", None)) is not None:
-            # all the mypy contortions here are still unsatisfactory with random Any typing
+            # result.content is untyped (tool results are a heterogeneous union), so it is
+            # narrowed explicitly; the tool message only accepts str or text parts.
             if isinstance(result_content, str):
-                msg_content: str | list[Any] = result_content
+                msg_content: str | list[OpenAIChatCompletionContentPartTextParam] = result_content
             elif isinstance(result_content, list):
-                content_list: list[Any] = []
+                content_list: list[OpenAIChatCompletionContentPartTextParam] = []
                 for item in result_content:
-                    if isinstance(item, TextContentItem):
-                        content_list.append(OpenAIChatCompletionContentPartTextParam(text=item.text))
-                    elif isinstance(item, ImageContentItem):
-                        # The image itself is sent in a follow-up user message, see _build_image_message
-                        content_list.append(OpenAIChatCompletionContentPartTextParam(text="[image]"))
-                    else:
-                        raise ValueError(f"Unknown result content type: {type(item)}")
+                    content_list.append(OpenAIChatCompletionContentPartTextParam(text=_content_item_as_text(item)))
                 msg_content = content_list
             else:
                 raise ValueError(f"Unknown result content type: {type(result_content)}")
@@ -580,29 +614,3 @@ class ToolExecutor:
             input_message = OpenAIToolMessageParam(content=text, tool_call_id=tool_call_id)
 
         return message, input_message
-
-    @staticmethod
-    def _build_image_message(result: Any) -> OpenAIUserMessageParam | None:
-        """Carry the images of a tool result in a user message.
-
-        Chat Completions tool messages only accept text, so images (e.g. an MCP
-        screenshot) are moved to a user message where vision models can see them,
-        the same way function_call_output images are handled.
-        """
-        result_content = getattr(result, "content", None) if result is not None else None
-        if not isinstance(result_content, list):
-            return None
-        image_parts: list[OpenAIChatCompletionContentPartParam] = []
-        for item in result_content:
-            if not isinstance(item, ImageContentItem):
-                continue
-            if item.image.url:
-                url_value = item.image.url.uri
-            elif item.image.data:
-                url_value = f"data:image/png;base64,{item.image.data}"
-            else:
-                continue
-            image_parts.append(OpenAIChatCompletionContentPartImageParam(image_url=OpenAIImageURL(url=url_value)))
-        if not image_parts:
-            return None
-        return OpenAIUserMessageParam(content=image_parts)
