@@ -1,0 +1,226 @@
+name: Record Missing on Replay Failure
+
+run-name: Triage failed replay runs and dispatch targeted record-if-missing runs
+
+# On-demand half of the targeted record-if-missing design.
+#
+# When the replay workflow fails, this workflow triages the failed jobs'
+# logs for the "Recording not found" signal (the typed
+# RecordingNotFoundError surfaces it on both the sync and background
+# paths), cross-checks each request hash against the PR branch's
+# recordings, and dispatches the record workflow for only the affected
+# providers and tests — instead of paying for a full-suite record run on
+# every PR.
+#
+# Flow:
+#   replay run fails
+#     -> triage (CPU-only): parse failed-job logs for the structured miss
+#        line, classify each miss (hash absent -> dispatch; present ->
+#        context-race flake -> no dispatch; no miss events -> bug/flake)
+#     -> dispatch: wait for any in-progress record run of the PR, then
+#        call the record workflow with providers=, pattern=,
+#        inference-mode=record-if-missing, commit-mode=pr
+#
+# Security model (matches record-integration-tests.yml):
+# - Only replay runs triggered by pull_request are processed (merge groups
+#   stay on the manual path; the companion commits to the PR branch, which
+#   does not exist for a merge branch).
+# - Only the secret-free provider set is ever dispatched (the same set the
+#   record workflow runs automatically on pull_request); key-bearing
+#   providers stay on the maintainer-dispatch path.
+# - Triage runs the base-repo's own script; the PR head is checked out to
+#   a separate path and only read (recordings inventory). No PR code is
+#   executed.
+# - Fork PRs: the token is read-only, so the dispatch API call is rejected.
+#   The dispatch job then reports the exact manual dispatch command in its
+#   summary and exits cleanly (a maintainer runs it).
+#
+# Cost model (steady state -> target): a PR with no backend change pays
+# zero record runs (replay is green, this workflow sees a green run). A
+# PR with a missing recording pays one record run for the affected
+# (provider, suite) lane(s), narrowed by pattern to the failed tests, and
+# record-if-missing ensures only the genuinely missing tests make live
+# calls.
+
+on:
+  workflow_run:
+    workflows: [Integration Tests (Replay)]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  # Needed for the dispatch job's workflow_dispatch API call. Fork-PR runs
+  # get a read-only token regardless (the dispatch degrades to a summary).
+  actions: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.pull_request.number || github.event.workflow_run.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_dispatch: ${{ steps.run-triage.outputs.should_dispatch }}
+      dispatch_json: ${{ steps.run-triage.outputs.dispatch_json }}
+      # The job gate (if:) already guarantees event == pull_request, so the
+      # pull_request context is populated.
+      pr_number: ${{ github.event.workflow_run.pull_request.number }}
+      pr_head_ref: ${{ github.event.workflow_run.pull_request.head.ref }}
+    steps:
+      # The triage script runs from the base repo (trusted code). The
+      # workflow_run event checks out the base repo's default branch by
+      # default, which is where this workflow and the script live.
+      - name: Checkout base repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The PR head is checked out separately and only read (the script
+      # globs its recordings directory). No code from it is executed.
+      - name: Checkout PR head (read-only recordings inventory)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.event.workflow_run.head_repository.full_name }}
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: pr-head
+
+      - name: Triage failed jobs
+        id: run-triage
+        env:
+          # Pass event values via env vars (not ${{ }} interpolation in the
+          # command) so that PR-controlled strings cannot inject shell code.
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.run_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_request.number }}
+          PR_HEAD_REF: ${{ github.event.workflow_run.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          REPO_ROOT: pr-head
+        run: |
+          # --no-project: the script only needs httpx2 (log fetch) and pydantic
+          # (the Setup model in suites.py), so use a throwaway env instead of a
+          # full project sync; triage is CPU-only.
+          uv run --no-project --with httpx2,pydantic python scripts/recording_triage.py > triage-output.json
+          PLAN=$(jq -c '.plan' triage-output.json)
+          SHOULD_DISPATCH=$(echo "$PLAN" | jq -r '.should_dispatch')
+          echo "should_dispatch=${SHOULD_DISPATCH}" >> "$GITHUB_OUTPUT"
+          echo "dispatch_json=${PLAN}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Recording-missing triage"
+            echo
+            echo "PR #${PR_NUMBER} | replay run ${RUN_ID}"
+            echo "Failed jobs: \`${PLAN | jq -r '.failed_jobs | join(", ")'}\`"
+            echo
+            echo "### Miss events classified as MISSING (dispatch):"
+            echo '```'
+            echo "$PLAN" | jq -r '.missing[] | "\(.recording_id)  \(.job_name)  \(.test_context // "unknown test")"'
+            echo '```'
+            echo
+            echo "### Miss events with a recording present on the branch (context-race flake, no dispatch):"
+            echo '```'
+            echo "$PLAN" | jq -r '.present[] | "\(.recording_id)  \(.job_name)"'
+            echo '```'
+            echo
+            echo "### Miss events on key-bearing lanes (maintainer dispatch required):"
+            echo '```'
+            echo "$PLAN" | jq -r '.maintainer_path[] | "\(.recording_id)  \(.job_name)"'
+            echo '```'
+            echo
+            echo "Dispatch decision: **${SHOULD_DISPATCH}**"
+            while IFS= read -r note; do echo "- ${note}"; done < <(echo "$PLAN" | jq -r '.notes[]')
+            if [ "${SHOULD_DISPATCH}" = "true" ]; then
+              echo
+              echo "Dispatch inputs: \`${PLAN | jq -c '.dispatch'}\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dispatch:
+    needs: triage
+    if: needs.triage.outputs.should_dispatch == 'true' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # The record workflow has per-PR cancel-in-progress concurrency:
+      # dispatching while an auto (pull_request) record run is in progress
+      # would cancel it. The in-progress run already covers the recording
+      # (it runs the affected lane with record-if-missing), so wait for it
+      # to finish; if it is still going after the wait, skip the dispatch.
+      - name: Wait for in-progress record runs of this PR
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REF: ${{ needs.triage.outputs.pr_head_ref }}
+        run: |
+          for i in $(seq 1 25); do
+            # per_page=50: an active repo can have >10 recent record runs, and
+            # missing the in-progress one would make the dispatch cancel it.
+            IN_PROGRESS=$(gh api "repos/${REPO}/actions/workflows/record-integration-tests.yml/runs?per_page=50" \
+              --jq '[.workflow_runs[] | select(.status == "in_progress" and .head_branch == "'"${PR_HEAD_REF}"'")] | length')
+            if [ "${IN_PROGRESS}" = "0" ]; then
+              echo "No in-progress record run after $((i - 1)) checks."
+              exit 0
+            fi
+            echo "In-progress record run detected (check ${i}/25); waiting 60s..."
+            sleep 60
+          done
+          echo "Record run still in progress after 25 minutes; skipping the on-demand dispatch (the in-progress run covers the recording)."
+          exit 0
+
+      - name: Dispatch targeted record run
+        id: do-dispatch
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_JSON: ${{ needs.triage.outputs.dispatch_json }}
+          PR_NUMBER: ${{ needs.triage.outputs.pr_number }}
+          PR_HEAD_REF: ${{ needs.triage.outputs.pr_head_ref }}
+        run: |
+          PROVIDERS=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.providers')
+          PATTERN=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.pattern')
+          INFER_MODE=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.inference_mode')
+          COMMIT_MODE=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.commit_mode')
+          # Sanity: providers are the intersection with the secret-free set
+          # (computed by the triage script); re-verify the charset so a
+          # malformed value can never reach the API call unquoted.
+          if ! echo "${PROVIDERS}" | grep -Eq '^[a-z0-9-]+(,[a-z0-9-]+)*$'; then
+            echo "::error::Unsafe providers value; aborting dispatch."
+            exit 1
+          fi
+
+          DISPATCH_ERR=$(gh api -X POST "repos/${REPO}/actions/workflows/record-integration-tests.yml/dispatches" \
+            -f "ref=${PR_HEAD_REF}" \
+            -F "inputs[pr_number]=${PR_NUMBER}" \
+            -F "inputs[providers]=${PROVIDERS}" \
+            -F "inputs[pattern]=${PATTERN}" \
+            -F "inputs[inference_mode]=${INFER_MODE}" \
+            -F "inputs[commit_mode]=${COMMIT_MODE}" 2>&1) || {
+            # Only a permission failure (fork PR: read-only token) degrades to
+            # a manual-dispatch summary; any other error is a real failure.
+            if echo "${DISPATCH_ERR}" | grep -qiE "403|forbidden|permission"; then
+              echo "Dispatch rejected (read-only token, e.g. fork PR): ${DISPATCH_ERR}"
+            else
+              echo "::error::Dispatch failed: ${DISPATCH_ERR}"
+              exit 1
+            fi
+          }
+          if [ -z "${DISPATCH_ERR}" ]; then
+            echo "Dispatched targeted record run for PR #${PR_NUMBER}: providers=${PROVIDERS}, pattern=${PATTERN}"
+          else
+            # Fork PRs get a read-only token; the dispatch is a maintainer
+            # action. Report the exact command and exit cleanly.
+            {
+              echo
+              echo "## Manual dispatch required (read-only token, e.g. fork PR)"
+              echo
+              echo "A maintainer can run:"
+              echo '```'
+              echo "gh workflow dispatch 'record-integration-tests.yml' --repo ${REPO} --ref ${PR_HEAD_REF} \\"
+              echo "  -f pr_number=${PR_NUMBER} -f providers=${PROVIDERS} -f pattern='${PATTERN}' \\"
+              echo "  -f inference_mode=${INFER_MODE} -f commit_mode=${COMMIT_MODE}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi

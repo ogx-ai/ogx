@@ -89,6 +89,17 @@ jobs:
       providers_to_run: ${{ steps.compute.outputs.providers_to_run }}
       commit_mode: ${{ steps.compute.outputs.commit_mode }}
     steps:
+      # suites.py (the source of the secret-free setup list) must come from the
+      # BASE repo: on a pull_request event the default checkout would be the PR
+      # merge ref, so fork-controlled code could never influence what is
+      # recorded.
+      - name: Checkout base repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+          fetch-depth: 1
+
       - name: Compute PR metadata
         id: compute
         env:
@@ -152,17 +163,19 @@ jobs:
           fi
 
           # Determine which providers to run
-          # Security: For pull_request, only run secret-free providers (ollama variants,
-          # llama-cpp-server, vllm, sglang and text-embeddings-inference, which record against
-          # locally-started servers)
+          # Security: For pull_request, only run secret-free providers (recorded against
+          # locally-started servers or a keyless backend). The secret-free set is derived
+          # from the Setup.secret_free flags in tests/integration/suites.py — the single
+          # source of truth, also used by scripts/recording_triage.py.
           # Manual workflow_dispatch uses input providers (defaults to API providers)
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             PROVIDERS="$INPUT_PROVIDERS"
           else
-            # Auto-trigger on PR: only secret-free providers (no secrets exposed to any PR).
-            # web-search-placeholder is keyless (the Tavily key is scoped to the
-            # web-search-tavily lane, which stays dispatch-only), so it runs here too.
-            PROVIDERS="ollama,ollama-systemone,llama-cpp-server,llama-cpp-server-systemone,vllm,vllm-systemone,sglang,sglang-systemone,text-embeddings-inference,web-search-placeholder"
+            # --no-project: this step only reads suites.py, so use a throwaway
+            # env with just pydantic (Setup is a BaseModel) instead of syncing
+            # the project.
+            PROVIDERS=$(uv run --no-project --with pydantic python -c 'from tests.integration.suites import SETUP_DEFINITIONS; print(",".join(sorted(k for k, v in SETUP_DEFINITIONS.items() if v.secret_free)))')
+            echo "Secret-free setups from suites.py: ${PROVIDERS}"
           fi
 
           {
