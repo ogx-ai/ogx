@@ -7,6 +7,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from openai.types.chat import ChatCompletion
 from pydantic import SecretStr
 
 from ogx.providers.inline.responses.builtin.responses.types import AssistantMessageWithReasoning
@@ -247,6 +248,177 @@ async def test_single_tool_call_is_left_alone_when_parallel_disabled():
         result = await adapter.openai_chat_completion(_params_with(False))
 
     assert [tc.function.name for tc in result.choices[0].message.tool_calls] == ["get_weather"]
+
+
+# ---------------------------------------------------------------------------
+# Thinking-off answer recovery (reasoning_effort="none")
+# ---------------------------------------------------------------------------
+
+
+def _none_effort_params(stream: bool = False) -> OpenAIChatCompletionRequestWithExtraBody:
+    return OpenAIChatCompletionRequestWithExtraBody(
+        model="m",
+        messages=[OpenAIUserMessageParam(role="user", content="hi")],
+        reasoning_effort="none",
+        stream=stream,
+    )
+
+
+def _misfiled_completion() -> ChatCompletion:
+    """The shape the qwen3 parser bug produces: answer in reasoning_content, content empty."""
+    return ChatCompletion.model_validate(
+        {
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "reasoning_content": "The capital of France is **Paris**.",
+                    },
+                }
+            ],
+        }
+    )
+
+
+def _fake_super(response):
+    async def fake_super(params):
+        return response
+
+    return patch.object(
+        SGLangInferenceAdapter.__mro__[2], "openai_chat_completion", new=AsyncMock(side_effect=fake_super)
+    )
+
+
+async def test_reasoning_effort_none_recovers_misfiled_answer_non_streaming():
+    adapter = _adapter()
+    with _fake_super(_misfiled_completion()):
+        result = await adapter.openai_chat_completion(_none_effort_params())
+
+    message = result.choices[0].message
+    assert message.content == "The capital of France is **Paris**."
+    assert "reasoning_content" not in (message.model_extra or {})
+
+
+async def test_reasoning_effort_none_leaves_answer_with_content_alone():
+    completion = ChatCompletion.model_validate(
+        {
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "Paris"}}],
+        }
+    )
+    adapter = _adapter()
+    with _fake_super(completion):
+        result = await adapter.openai_chat_completion(_none_effort_params())
+
+    assert result.choices[0].message.content == "Paris"
+
+
+async def test_reasoning_effort_none_recovers_misfiled_answer_streaming():
+    adapter = _adapter()
+
+    async def source():
+        for text in ("The capital of ", "France is **Paris**.", " (recovered)"):
+            yield OpenAIChatCompletionChunk.model_validate(
+                {
+                    "id": "c",
+                    "object": "chat.completion.chunk",
+                    "created": 0,
+                    "model": "m",
+                    "choices": [{"index": 0, "delta": {"role": "assistant", "reasoning_content": text}}],
+                }
+            )
+
+    with _fake_super(source()):
+        stream = await adapter.openai_chat_completion(_none_effort_params(stream=True))
+        chunks = [chunk async for chunk in stream]
+
+    # The held reasoning chunks are suppressed; the recovered answer is emitted once, in content.
+    assert len(chunks) == 1
+    assert chunks[0].choices[0].delta.content == "The capital of France is **Paris**. (recovered)"
+    assert chunks[0].choices[0].finish_reason == "stop"
+
+
+async def test_reasoning_effort_none_flushes_held_reasoning_when_content_arrives():
+    adapter = _adapter()
+
+    async def source():
+        yield OpenAIChatCompletionChunk.model_validate(
+            {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": "m",
+                "choices": [{"index": 0, "delta": {"role": "assistant", "reasoning_content": "thinking..."}}],
+            }
+        )
+        yield OpenAIChatCompletionChunk.model_validate(
+            {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": "m",
+                "choices": [{"index": 0, "delta": {"content": "Paris"}}],
+            }
+        )
+
+    with _fake_super(source()):
+        stream = await adapter.openai_chat_completion(_none_effort_params(stream=True))
+        chunks = [chunk async for chunk in stream]
+
+    assert len(chunks) == 2
+    assert chunks[0].choices[0].delta.reasoning_content == "thinking..."
+    assert chunks[1].choices[0].delta.content == "Paris"
+
+
+async def test_without_pinned_effort_the_reasoning_field_stays_passthrough_non_streaming():
+    adapter = _adapter()
+    with _fake_super(_misfiled_completion()):
+        result = await adapter.openai_chat_completion(
+            OpenAIChatCompletionRequestWithExtraBody(
+                model="m", messages=[OpenAIUserMessageParam(role="user", content="hi")]
+            )
+        )
+
+    message = result.choices[0].message
+    assert message.content == ""
+    assert message.model_extra["reasoning_content"] == "The capital of France is **Paris**."
+
+
+async def test_without_pinned_effort_the_reasoning_stream_stays_passthrough():
+    adapter = _adapter()
+
+    async def source():
+        yield OpenAIChatCompletionChunk.model_validate(
+            {
+                "id": "c",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": "m",
+                "choices": [{"index": 0, "delta": {"role": "assistant", "reasoning_content": "thinking..."}}],
+            }
+        )
+
+    with _fake_super(source()):
+        stream = await adapter.openai_chat_completion(
+            OpenAIChatCompletionRequestWithExtraBody(
+                model="m", stream=True, messages=[OpenAIUserMessageParam(role="user", content="hi")]
+            )
+        )
+        chunks = [chunk async for chunk in stream]
+
+    assert len(chunks) == 1
+    assert chunks[0].choices[0].delta.reasoning_content == "thinking..."
+    assert chunks[0].choices[0].delta.content is None
 
 
 async def test_reasoning_history_is_sent_as_reasoning_content():
