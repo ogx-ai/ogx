@@ -725,7 +725,10 @@ class VertexAIInferenceAdapter(NeedsRequestProviderData, BaseModel):
                     content_part.type == "image_url"
                     and content_part.image_url
                     and content_part.image_url.url
-                    and "http" in content_part.image_url.url
+                    and (
+                        content_part.image_url.url.startswith("http")
+                        or content_part.image_url.url.startswith("data:")
+                    )
                 ):
                     localize_result = await localize_image_content(content_part.image_url.url)
                     if localize_result is None:
