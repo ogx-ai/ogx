@@ -731,7 +731,8 @@ class StreamingResponseOrchestrator:
                             "Provider does not support reasoning in chat completions. "
                             "Falling back to regular chat completion."
                         )
-                        completion_result = await self.inference_api.openai_chat_completion(params)
+                        fallback_params = params.model_copy(update={"reasoning_effort": None})
+                        completion_result = await self.inference_api.openai_chat_completion(fallback_params)
                 else:
                     completion_result = await self.inference_api.openai_chat_completion(params)
 

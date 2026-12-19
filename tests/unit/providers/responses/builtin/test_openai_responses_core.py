@@ -1149,4 +1149,29 @@ async def test_create_openai_response_with_function_call_input_stores_ids(
     assert len({item.id for item in stored_input}) == 3
 
 
+async def test_create_openai_response_fallback_drops_reasoning_effort(
+    openai_responses_impl, mock_inference_api
+):
+    """Fallback to openai_chat_completion must drop reasoning_effort."""
+    from ogx_api.openai_responses import OpenAIResponseReasoning
+
+    mock_inference_api.openai_chat_completions_with_reasoning.side_effect = NotImplementedError(
+        "reasoning not supported"
+    )
+    mock_inference_api.openai_chat_completion.return_value = fake_stream()
+
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Say hello",
+            model="openai/gpt-4o-mini",
+            reasoning=OpenAIResponseReasoning(effort="low"),
+            stream=False,
+        )
+    )
+
+    mock_inference_api.openai_chat_completion.assert_called_once()
+    fallback_params = mock_inference_api.openai_chat_completion.call_args.args[0]
+    assert fallback_params.reasoning_effort is None
+
+
 # End of file
