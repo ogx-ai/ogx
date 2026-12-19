@@ -130,9 +130,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
     # Trade-off: SSL context changes require server restart
     shared_ssl_context: ssl.SSLContext | bool = Field(default_factory=ssl.create_default_context, exclude=True)
 
-    _cached_client: AsyncOpenAI | None = PrivateAttr(default=None)
-    _cached_client_key: tuple[str, str] | None = PrivateAttr(default=None)
-    _superseded_clients: list[AsyncOpenAI] = PrivateAttr(default_factory=list)
+    _clients: dict[tuple[str, str], AsyncOpenAI] = PrivateAttr(default_factory=dict)
 
     # these are injected by the distribution system at runtime to provide model registry functionality
     __provider_id__: str
@@ -233,22 +231,18 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
 
     async def shutdown(self) -> None:
         """Shutdown the OpenAI mixin, closing all cached HTTP clients."""
-        for old_client in self._superseded_clients:
-            await old_client.close()
-        self._superseded_clients.clear()
-        if self._cached_client is not None:
-            await self._cached_client.close()
-            self._cached_client = None
-            self._cached_client_key = None
+        for client in self._clients.values():
+            await client.close()
+        self._clients.clear()
 
     @property
     def client(self) -> AsyncOpenAI:
         """
         Get an AsyncOpenAI client instance.
 
-        Caches the client keyed by (api_key, base_url) for connection reuse.
-        When the key changes (e.g. per-request provider_data), a new client
-        is created and cached in its place.
+        Caches one client per (api_key, base_url) for connection reuse, so
+        requests that switch between keys (e.g. per-request provider_data)
+        reuse the client already built for their key.
         """
 
         api_key = self._get_api_key_from_config_or_provider_data()
@@ -264,11 +258,9 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         base_url = self.get_base_url()
         cache_key = (api_key, base_url)
 
-        if self._cached_client is not None and self._cached_client_key == cache_key:
-            return self._cached_client
-
-        if self._cached_client is not None:
-            self._superseded_clients.append(self._cached_client)
+        cached_client = self._clients.get(cache_key)
+        if cached_client is not None:
+            return cached_client
 
         extra_params = self.get_extra_client_params()
         network_kwargs = build_network_client_kwargs(self.config.network)
@@ -289,8 +281,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
             **extra_params,
         )
 
-        self._cached_client = client
-        self._cached_client_key = cache_key
+        self._clients[cache_key] = client
         return client
 
     def _build_httpx_client_kwargs(self, default_timeout: float | None = None) -> dict[str, Any]:
