@@ -17,7 +17,7 @@ from ogx.providers.utils.inference.model_registry import RemoteInferenceProvider
 class BedrockBaseConfig(RemoteInferenceProviderConfig):
     """Base configuration for AWS Bedrock providers with credential and connection settings."""
 
-    auth_credential: None = Field(default=None, exclude=True)
+    auth_credential: SecretStr | None = Field(default=None, exclude=True)
     aws_access_key_id: SecretStr | None = Field(
         default_factory=lambda: SecretStr(val) if (val := os.getenv("AWS_ACCESS_KEY_ID")) else None,
         description="The AWS access key to use. Default use environment variable: AWS_ACCESS_KEY_ID",

@@ -36,6 +36,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -465,6 +466,10 @@ class Neo4jIndex(EmbeddingIndex):
 
 class Neo4jVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtocolPrivate):
     """VectorIO adapter that stores chunks in Neo4j and supports graph expansion."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(
         self,

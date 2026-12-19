@@ -9,8 +9,9 @@ apis:
 - messages
 - responses
 - skills
-- tool_runtime
+- systemone
 - vector_io
+- web_search
 providers:
   inference:
   - provider_id: ${env.CEREBRAS_API_KEY:+cerebras}
@@ -31,6 +32,16 @@ providers:
       network:
         tls:
           verify: ${env.VLLM_TLS_VERIFY:=true}
+        timeout: ${env.VLLM_TIMEOUT:=300}
+  - provider_id: ${env.SGLANG_URL:+sglang}
+    provider_type: remote::sglang
+    config:
+      base_url: ${env.SGLANG_URL:=}
+      max_tokens: ${env.SGLANG_MAX_TOKENS:=4096}
+      api_token: ${env.SGLANG_API_TOKEN:=fake}
+      network:
+        tls:
+          verify: ${env.SGLANG_TLS_VERIFY:=true}
   - provider_id: fireworks
     provider_type: remote::fireworks
     config:
@@ -68,6 +79,7 @@ providers:
       api_key: ${env.GEMINI_API_KEY:=}
       access_token: ${env.GEMINI_ACCESS_TOKEN:=}
       project: ${env.GEMINI_AI_PROJECT:=}
+      base_url: ${env.GEMINI_BASE_URL:=https://generativelanguage.googleapis.com/v1beta/openai/}
   - provider_id: ${env.VERTEX_AI_PROJECT:+vertexai}
     provider_type: remote::vertexai
     config:
@@ -101,13 +113,27 @@ providers:
   - provider_id: sentence-transformers
     provider_type: inline::sentence-transformers
     config:
-      trust_remote_code: true
+      trust_remote_code: false
   - provider_id: ${env.WATSONX_API_KEY:+watsonx}
     provider_type: remote::watsonx
     config:
       base_url: ${env.WATSONX_BASE_URL:=https://us-south.ml.cloud.ibm.com}
       api_key: ${env.WATSONX_API_KEY:=}
       project_id: ${env.WATSONX_PROJECT_ID:=}
+  - provider_id: ${env.LLAMA_CPP_SERVER_URL:+llama-cpp-server}
+    provider_type: remote::llama-cpp-server
+    config:
+      base_url: ${env.LLAMA_CPP_SERVER_URL:=http://localhost:8080/v1}
+  - provider_id: ${env.TEI_URL:+text-embeddings-inference}
+    provider_type: remote::text-embeddings-inference
+    config:
+      base_url: ${env.TEI_URL:=http://localhost:8080/v1}
+  - provider_id: ${env.DEEPSEEK_API_KEY:+deepseek}
+    provider_type: remote::deepseek
+    config:
+      base_url: ${env.DEEPSEEK_BASE_URL:=https://api.deepseek.com/v1}
+      anthropic_base_url: ${env.DEEPSEEK_ANTHROPIC_BASE_URL:=https://api.deepseek.com/anthropic}
+      api_key: ${env.DEEPSEEK_API_KEY:=}
   vector_io:
   - provider_id: faiss
     provider_type: inline::faiss
@@ -210,6 +236,9 @@ providers:
   - provider_id: builtin
     provider_type: inline::builtin
     config:
+      sqlstore:
+        table_name: message_batches
+        backend: sql_default
       kvstore:
         namespace: message_batches
         backend: kv_default
@@ -229,30 +258,15 @@ providers:
   - provider_id: builtin
     provider_type: inline::builtin
     config:
+      sqlstore:
+        table_name: skills
+        backend: sql_default
       persistence:
         namespace: skills
         backend: kv_default
-  tool_runtime:
-  - provider_id: brave-search
-    provider_type: remote::brave-search
-    config:
-      api_key: ${env.BRAVE_SEARCH_API_KEY:=}
-      max_results: 3
-  - provider_id: tavily-search
-    provider_type: remote::tavily-search
-    config:
-      api_key: ${env.TAVILY_SEARCH_API_KEY:=}
-      max_results: 3
-  - provider_id: nimble-search
-    provider_type: remote::nimble-search
-    config:
-      api_key: ${env.NIMBLE_API_KEY:=}
-      max_results: 3
-      search_depth: lite
-  - provider_id: file-search
-    provider_type: inline::file-search
-  - provider_id: model-context-protocol
-    provider_type: remote::model-context-protocol
+  web_search:
+  - provider_id: placeholder
+    provider_type: inline::placeholder
   batches:
   - provider_id: reference
     provider_type: inline::reference
@@ -260,6 +274,12 @@ providers:
       sqlstore:
         table_name: batches
         backend: sql_default
+  systemone:
+  - provider_id: typesafe
+    provider_type: remote::typesafe
+    config:
+      base_url: ${env.TYPESAFE_BASE_URL:=https://api.typesafe.ai}
+      api_key: ${env.TYPESAFE_API_KEY:=}
 storage:
   backends:
     kv_default:
@@ -337,6 +357,11 @@ registered_resources:
     provider_id: ${env.AWS_DEFAULT_REGION:+bedrock}
     provider_model_id: openai.gpt-oss-20b-1:0
     model_type: llm
+  - metadata: {}
+    model_id: anthropic/claude-haiku-5-5
+    provider_id: ${env.ANTHROPIC_API_KEY:+anthropic}
+    provider_model_id: claude-haiku-5-5
+    model_type: llm
   vector_stores: []
 server:
   port: 8321
@@ -396,6 +421,7 @@ vector_stores:
   file_ingestion_params:
     default_chunk_size_tokens: 512
     default_chunk_overlap_tokens: 128
+    embedding_batch_size: 256
   chunk_retrieval_params:
     chunk_multiplier: 5
     max_tokens_in_context: 4000

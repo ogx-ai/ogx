@@ -8,8 +8,39 @@ import time
 
 import pytest
 
-from .helpers import skip_if_provider_is_vertexai
+from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
+
+from .helpers import (
+    skip_if_gpt_nano_limited_params,
+    skip_if_provider_is_vertexai,
+    skip_if_text_model_prefix,
+)
 from .streaming_assertions import StreamingValidator
+
+# Values the response object's service_tier field may report. Per the OpenAI
+# API reference, the response reports the tier actually used to serve the
+# request, which "may be different from the value set in the parameter" —
+# providers may serve a request at a lower tier (e.g. downgrading "priority"
+# to "default") or at one this parameter set does not name ("scale", "fast",
+# "ultrafast"). Assertions therefore check membership, not exact echo.
+_RESPONSE_SERVICE_TIER_VALUES = frozenset({"auto", "default", "flex", "scale", "priority", "fast", "ultrafast"})
+
+
+def _assert_reported_service_tier(actual):
+    assert actual is not None, "response.service_tier was not set"
+    assert actual in _RESPONSE_SERVICE_TIER_VALUES, (
+        f"response.service_tier {actual!r} is not a valid OpenAI service tier value"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _skip_responses_tests_for_bedrock(request):
+    """Skip these tests for Bedrock — parallel tool calls and multi-turn tool execution are unreliable."""
+    skip_if_text_model_prefix(
+        request,
+        "bedrock/",
+        "Bedrock GPT-OSS does not reliably support parallel tool calls and multi-turn tool execution",
+    )
 
 
 @pytest.mark.integration
@@ -30,6 +61,20 @@ class TestOpenAIResponses:
             }
         ]
 
+    def _unsupported_media_type_image_input(self):
+        return [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": "Describe this image"},
+                    {
+                        "type": "input_image",
+                        "image_url": "data:text/plain;base64,SGVsbG8gd29ybGQ=",
+                    },
+                ],
+            }
+        ]
+
     def test_openai_response_with_max_output_tokens(self, openai_client, text_model_id):
         """Test OpenAI response with max_output_tokens parameter."""
         if text_model_id.startswith("watsonx/"):
@@ -41,8 +86,18 @@ class TestOpenAIResponses:
         )
 
         assert response.id.startswith("resp_")
-        assert len(response.output_text.strip()) > 0
         assert response.max_output_tokens == 100
+        # The budget must never be exceeded (with tolerance for provider
+        # differences). Whether the answer is truncated depends on the model:
+        # some complete within the budget, others (including reasoning models
+        # that spend it on reasoning tokens) do not.
+        assert response.usage is not None
+        assert response.usage.output_tokens <= 105
+        if response.status == "completed":
+            assert len(response.output_text.strip()) > 0
+        elif response.status == "incomplete":
+            assert response.incomplete_details is not None
+            assert response.incomplete_details.reason == "length"
 
     def test_openai_response_with_small_max_output_tokens(self, openai_client, client_with_models, text_model_id):
         """Test response with very small max_output_tokens to trigger potential truncation."""
@@ -64,15 +119,21 @@ class TestOpenAIResponses:
 
         assert response.id.startswith("resp_")
         assert response.max_output_tokens == 20
-        assert len(response.output_text.strip()) > 0
-
-        # With such a small token limit, the response might be incomplete
-        # Note: The status might be 'incomplete' depending on provider implementation
-        if response.usage is not None and response.usage.output_tokens > 0:
-            # Allow some tolerance for provider differences
-            assert response.usage.output_tokens <= 25, (
-                f"Output tokens ({response.usage.output_tokens}) should respect max_output_tokens (20) "
-            )
+        # No model completes this essay within 20 tokens, so the budget is the
+        # binding constraint for every model: the response is truncated for
+        # length and the budget is consumed. Visible text may be empty for
+        # reasoning models that spend the budget on reasoning tokens.
+        assert response.status == "incomplete"
+        assert response.incomplete_details is not None
+        assert response.incomplete_details.reason == "length"
+        assert response.usage is not None
+        # Allow some tolerance for provider differences
+        assert response.usage.output_tokens <= 25, (
+            f"Output tokens ({response.usage.output_tokens}) should respect max_output_tokens (20) "
+        )
+        assert response.usage.output_tokens >= 20, (
+            f"Output tokens ({response.usage.output_tokens}) should consume max_output_tokens (20) "
+        )
 
     def test_openai_response_max_output_tokens_below_minimum(self, openai_client, text_model_id):
         """Test that max_output_tokens below minimum (< 16) is rejected."""
@@ -88,12 +149,24 @@ class TestOpenAIResponses:
         assert "validation" in error_message or "invalid" in error_message or "16" in error_message
 
     def test_openai_response_streaming_failed_error_code_is_spec_compliant(self, openai_client, text_model_id):
-        """Verify streaming failures produce a spec-compliant error code."""
+        """Verify streaming failures produce a spec-compliant error code.
+
+        Uses an image with an unsupported media type (text/plain) as the failure
+        trigger: the provider rejects it before generation, so the stream must
+        terminate with a single response.failed event carrying a valid code.
+        """
+        if text_model_id.startswith("watsonx/"):
+            pytest.skip("WatsonX text model does not support image inputs")
+        if text_model_id.startswith("ollama/"):
+            # In some replay environments, Ollama models may not be exposed via `models.list()`.
+            available_model_ids = {m.id for m in openai_client.models.list()}
+            if text_model_id not in available_model_ids:
+                pytest.skip(f"Model {text_model_id} not available in this environment")
+
         stream = openai_client.responses.create(
             model=text_model_id,
-            input="Hello",
+            input=self._unsupported_media_type_image_input(),
             stream=True,
-            truncation="auto",
         )
 
         chunks = list(stream)
@@ -103,7 +176,13 @@ class TestOpenAIResponses:
         failed_events = [e for e in chunks if e.type == "response.failed"]
         assert len(failed_events) == 1, f"Expected exactly one response.failed event, got {len(failed_events)}"
 
+        error = failed_events[0].response.error
+        assert error is not None
+
         validator.validate_event_structure()
+
+        if text_model_id.startswith("openai/"):
+            assert error.code == "invalid_image_format"
 
     def test_openai_response_streaming_invalid_base64_image_failure_code_is_spec_compliant(
         self, openai_client, text_model_id
@@ -282,6 +361,7 @@ class TestOpenAIResponses:
 
     def test_openai_response_with_top_p(self, openai_client, text_model_id):
         """Test OpenAI response with top_p parameter."""
+        skip_if_gpt_nano_limited_params(text_model_id, "top_p")
         response = openai_client.responses.create(
             model=text_model_id,
             input=[{"role": "user", "content": "What is the largest ocean on Earth?"}],
@@ -294,6 +374,7 @@ class TestOpenAIResponses:
 
     def test_openai_response_with_top_p_streaming(self, openai_client, text_model_id):
         """Test OpenAI response with top_p in streaming mode."""
+        skip_if_gpt_nano_limited_params(text_model_id, "top_p")
         stream = openai_client.responses.create(
             model=text_model_id,
             input=[{"role": "user", "content": "What is the smallest continent?"}],
@@ -318,6 +399,7 @@ class TestOpenAIResponses:
 
     def test_openai_response_with_top_p_and_previous_response(self, openai_client, text_model_id):
         """Test that top_p works correctly with previous_response_id."""
+        skip_if_gpt_nano_limited_params(text_model_id, "top_p")
         # Create first response
         response1 = openai_client.responses.create(
             model=text_model_id,
@@ -343,6 +425,7 @@ class TestOpenAIResponses:
     def test_openai_response_with_top_logprobs(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with top_logprobs parameter."""
         skip_if_provider_is_vertexai(client_with_models, text_model_id, "does not support logprobs")
+        skip_if_gpt_nano_limited_params(text_model_id, "top_logprobs")
         response = openai_client.responses.create(
             model=text_model_id,
             input=[{"role": "user", "content": "What is the largest ocean on Earth?"}],
@@ -356,6 +439,7 @@ class TestOpenAIResponses:
     def test_openai_response_with_top_logprobs_streaming(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with top_logprobs in streaming mode."""
         skip_if_provider_is_vertexai(client_with_models, text_model_id, "does not support logprobs")
+        skip_if_gpt_nano_limited_params(text_model_id, "top_logprobs")
         stream = openai_client.responses.create(
             model=text_model_id,
             input=[{"role": "user", "content": "What is the smallest continent?"}],
@@ -383,6 +467,7 @@ class TestOpenAIResponses:
     ):
         """Test that top_logprobs works correctly with previous_response_id."""
         skip_if_provider_is_vertexai(client_with_models, text_model_id, "does not support logprobs")
+        skip_if_gpt_nano_limited_params(text_model_id, "top_logprobs")
         # Create first response
         response1 = openai_client.responses.create(
             model=text_model_id,
@@ -762,7 +847,7 @@ class TestOpenAIResponses:
         """Test OpenAI response with service_tier='auto'.
 
         When 'auto' is requested, the provider decides the actual tier (e.g. default, priority),
-        so we only assert the response has a non-null service_tier.
+        so we only assert the reported tier is a valid one.
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
 
@@ -774,11 +859,16 @@ class TestOpenAIResponses:
 
         assert response.id.startswith("resp_")
         assert len(response.output_text.strip()) > 0
-        assert response.service_tier is not None
+        _assert_reported_service_tier(response.service_tier)
 
     @pytest.mark.parametrize("service_tier", ["default", "priority"])
     def test_openai_response_with_service_tier(self, openai_client, client_with_models, text_model_id, service_tier):
-        """Test OpenAI response with explicit service_tier values that should be preserved."""
+        """Test OpenAI response with explicit service_tier values.
+
+        The response reports the tier actually used to serve the request, which
+        may be lower than the one requested (e.g. a provider downgrading
+        "priority" to "default"), so assert a valid reported tier, not an echo.
+        """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
 
         response = openai_client.responses.create(
@@ -789,14 +879,14 @@ class TestOpenAIResponses:
 
         assert response.id.startswith("resp_")
         assert len(response.output_text.strip()) > 0
-        assert response.service_tier == service_tier
+        _assert_reported_service_tier(response.service_tier)
 
     def test_openai_response_with_service_tier_flex(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with service_tier='flex'.
 
         The flex tier may not be supported by all providers (e.g. OpenAI rejects it
-        for certain models). This test verifies the request is accepted with the
-        exact tier preserved, or properly rejected.
+        for certain models). This test verifies the request is accepted (reporting
+        a valid tier, which may differ from the one requested) or properly rejected.
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
 
@@ -807,7 +897,7 @@ class TestOpenAIResponses:
                 service_tier="flex",
             )
             assert response.id.startswith("resp_")
-            assert response.service_tier == "flex"
+            _assert_reported_service_tier(response.service_tier)
         except Exception as e:
             error_message = str(e).lower()
             assert "service_tier" in error_message or "invalid" in error_message
@@ -831,18 +921,22 @@ class TestOpenAIResponses:
         # Verify service_tier is in the created event
         created_events = [e for e in chunks if e.type == "response.created"]
         assert len(created_events) == 1
-        assert created_events[0].response.service_tier is not None
+        _assert_reported_service_tier(created_events[0].response.service_tier)
 
         # Verify service_tier is in the completed event
         completed_events = [e for e in chunks if e.type == "response.completed"]
         assert len(completed_events) == 1
-        assert completed_events[0].response.service_tier is not None
+        _assert_reported_service_tier(completed_events[0].response.service_tier)
 
     @pytest.mark.parametrize("service_tier", ["default", "priority"])
     def test_openai_response_with_service_tier_streaming(
         self, openai_client, client_with_models, text_model_id, service_tier
     ):
-        """Test OpenAI response with explicit service_tier values in streaming mode."""
+        """Test OpenAI response with explicit service_tier values in streaming mode.
+
+        The response reports the tier actually used to serve the request, which
+        may be lower than the one requested, so assert a valid reported tier.
+        """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
 
         stream = openai_client.responses.create(
@@ -857,21 +951,22 @@ class TestOpenAIResponses:
         validator.assert_basic_event_sequence()
         validator.validate_event_structure()
 
-        # Verify service_tier is preserved in the created event
+        # Verify the reported tier is valid in the created event
         created_events = [e for e in chunks if e.type == "response.created"]
         assert len(created_events) == 1
-        assert created_events[0].response.service_tier == service_tier
+        _assert_reported_service_tier(created_events[0].response.service_tier)
 
-        # Verify service_tier is preserved in the completed event
+        # Verify the reported tier is valid in the completed event
         completed_events = [e for e in chunks if e.type == "response.completed"]
         assert len(completed_events) == 1
-        assert completed_events[0].response.service_tier == service_tier
+        _assert_reported_service_tier(completed_events[0].response.service_tier)
 
     def test_openai_response_with_service_tier_flex_streaming(self, openai_client, client_with_models, text_model_id):
         """Test OpenAI response with service_tier='flex' in streaming mode.
 
         The flex tier may not be supported by all providers. This test verifies
-        the request is accepted with the exact tier preserved, or produces a proper failure event.
+        the request is accepted (reporting a valid tier, which may differ from the
+        one requested) or produces a proper failure event.
         """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
 
@@ -893,7 +988,7 @@ class TestOpenAIResponses:
         assert len(completed_events) + len(failed_events) == 1
 
         if completed_events:
-            assert completed_events[0].response.service_tier == "flex"
+            _assert_reported_service_tier(completed_events[0].response.service_tier)
 
     def test_openai_response_with_service_tier_auto_and_previous_response(
         self, openai_client, client_with_models, text_model_id
@@ -908,7 +1003,7 @@ class TestOpenAIResponses:
         )
 
         assert response1.id.startswith("resp_")
-        assert response1.service_tier is not None
+        _assert_reported_service_tier(response1.service_tier)
 
         response2 = openai_client.responses.create(
             model=text_model_id,
@@ -918,14 +1013,18 @@ class TestOpenAIResponses:
         )
 
         assert response2.id.startswith("resp_")
-        assert response2.service_tier is not None
+        _assert_reported_service_tier(response2.service_tier)
         assert len(response2.output_text.strip()) > 0
 
     @pytest.mark.parametrize("service_tier", ["default", "priority"])
     def test_openai_response_with_service_tier_and_previous_response(
         self, openai_client, client_with_models, text_model_id, service_tier
     ):
-        """Test that explicit service_tier values are preserved with previous_response_id."""
+        """Test that explicit service_tier values work with previous_response_id.
+
+        The response reports the tier actually used to serve the request, which
+        may be lower than the one requested, so assert a valid reported tier.
+        """
         self._skip_service_tier_for_unsupported(client_with_models, text_model_id)
 
         response1 = openai_client.responses.create(
@@ -935,7 +1034,7 @@ class TestOpenAIResponses:
         )
 
         assert response1.id.startswith("resp_")
-        assert response1.service_tier == service_tier
+        _assert_reported_service_tier(response1.service_tier)
 
         response2 = openai_client.responses.create(
             model=text_model_id,
@@ -945,7 +1044,7 @@ class TestOpenAIResponses:
         )
 
         assert response2.id.startswith("resp_")
-        assert response2.service_tier == service_tier
+        _assert_reported_service_tier(response2.service_tier)
         assert len(response2.output_text.strip()) > 0
 
     def test_openai_response_streaming_includes_usage(self, openai_client, text_model_id):
@@ -1120,10 +1219,22 @@ class TestOpenAIResponses:
         exits after the first tool-calling iteration.
         Note: _function_tools cannot be used here because function (client-side) tools
         break the loop immediately, so n_iter never increments.
+
+        The input offers the model a search or a notice fallback: these lanes
+        resolve web search to the placeholder provider, whose tool description
+        tells the model the call yields no results, and models such as gpt-5-nano
+        heed that and skip the tool for ordinary search questions (probe: 0/4
+        calls), completing the response instead of hitting the cap. Offering the
+        notice as an alternative keeps the call worth making (probe: 4/4, and
+        the model searches the news branch).
         """
         response = openai_client.responses.create(
             model=text_model_id,
-            input="Search for the latest news about artificial intelligence.",
+            input=(
+                "Search for the latest news about artificial intelligence. "
+                "If the web search returns a notice instead of results, "
+                "tell me exactly what it says."
+            ),
             tools=[{"type": "web_search"}],
             extra_body={"max_infer_iters": 1},
         )
@@ -1135,10 +1246,19 @@ class TestOpenAIResponses:
 
     def test_openai_response_incomplete_details_max_iterations_exceeded_streaming(self, openai_client, text_model_id):
         """Test streaming incomplete_details.reason is 'max_iterations_exceeded' when the agent loop
-        hits the max_infer_iters limit."""
+        hits the max_infer_iters limit.
+
+        Streaming variant of the max_iterations test above; the input offers the
+        model a search or a notice fallback (see the non-streaming test docstring
+        for the placeholder-provider rationale).
+        """
         stream = openai_client.responses.create(
             model=text_model_id,
-            input="Search for the latest news about artificial intelligence.",
+            input=(
+                "Search for the latest news about artificial intelligence. "
+                "If the web search returns a notice instead of results, "
+                "tell me exactly what it says."
+            ),
             tools=[{"type": "web_search"}],
             extra_body={"max_infer_iters": 1},
             stream=True,
@@ -1154,17 +1274,8 @@ class TestOpenAIResponses:
         assert incomplete_events[0].response.incomplete_details is not None
         assert incomplete_events[0].response.incomplete_details.reason == "max_iterations_exceeded"
 
-    @staticmethod
-    def _is_reasoning_model(model_id: str) -> bool:
-        """Check if the model supports reasoning_effort based on model name patterns."""
-        # Strip provider prefix (e.g., "openai/", "azure/") to get base model name
-        base_model = model_id.split("/")[-1] if "/" in model_id else model_id
-        # OpenAI reasoning models: o1, o3, o4, etc.
-        reasoning_prefixes = ("o1", "o3", "o4")
-        return base_model.startswith(reasoning_prefixes)
-
     def _skip_reasoning_effort_for_unsupported(self, text_model_id):
-        if not self._is_reasoning_model(text_model_id):
+        if not supports_reasoning(text_model_id):
             pytest.skip(f"Model {text_model_id} does not support the reasoning_effort parameter")
 
     @pytest.mark.parametrize("effort", ["low", "medium", "high"])

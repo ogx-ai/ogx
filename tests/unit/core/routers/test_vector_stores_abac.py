@@ -61,6 +61,8 @@ class MockDistRegistry:
 def mock_provider():
     """Create a mock provider that returns valid responses for all operations."""
     provider = Mock()
+    provider.__provider_spec__ = Mock()
+    provider.__provider_spec__.api = Api.vector_io
 
     provider.insert_chunks = AsyncMock()
     provider.query_chunks = AsyncMock(return_value=QueryChunksResponse(chunks=[], scores=[]))

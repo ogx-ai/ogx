@@ -7,7 +7,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.request_headers import RequestProviderDataContext, get_authenticated_user
 from ogx.providers.inline.responses.builtin.responses import openai_responses as openai_responses_module
 from ogx_api import ConversationItemList

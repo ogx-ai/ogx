@@ -54,7 +54,7 @@
     "endpoint": "/v1/chat/completions",
     "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
     "provider_metadata": {
-      "openai_sdk_version": "2.43.0"
+      "openai_sdk_version": "3.63.0"
     }
   },
   "response": {
@@ -76,7 +76,7 @@
               "function_call": null,
               "tool_calls": [
                 {
-                  "id": "chatcmpl-tool-923233dbceb4dd4b",
+                  "id": "chatcmpl-tool-bc0522b78d750c76",
                   "function": {
                     "arguments": "{\"x\": 5, \"y\": 3, \"operation\": \"add\"}",
                     "name": "calculate"
@@ -86,7 +86,7 @@
                   "name": null
                 }
               ],
-              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:** The user wants to calculate \"5 + 3\".\n2.  **Identify Required Function:** The `calculate` function is available.\n3.  **Map Parameters:**\n   - `x`: 5\n   - `y`: 3\n   - `operation`: \"add\" (since the user wants addition)\n4.  **Check Function Schema:** \n   - `calculate` takes `x` (number), `y` (number), `operation` (string: \"add\" | \"sub\" | \"mul\" | \"div\")\n   - All required parameters are provided.\n5.  **Execute Function Call:** Call `calculate` with x=5, y=3, operation=\"add\".\n6.  **Formulate Response:** Based on the function output, provide the result.\n\nLet's call the function.\u2705",
+              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:** The user wants to calculate \"5 + 3\".\n2.  **Identify Required Function:** The `calculate` function is available.\n3.  **Map Input to Function Parameters:**\n   - `x`: 5\n   - `y`: 3\n   - `operation`: \"add\" (since the user wants addition)\n4.  **Check Function Schema:** \n   - `calculate` requires `x`, `y`, `operation`\n   - `operation` enum: [\"add\", \"sub\", \"mul\", \"div\"]\n   - All match.\n5.  **Execute Function Call:** `calculate(x=5, y=3, operation=\"add\")`\n6.  **Formulate Response:** Call the function, then output the result.\n\nLet's do it.\u27f9",
               "tools": null
             }
           }
@@ -94,17 +94,30 @@
         "created": 0,
         "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
         "object": "chat.completion",
+        "metadata": null,
         "moderation": null,
         "service_tier": null,
         "system_fingerprint": null,
         "usage": {
-          "completion_tokens": 234,
+          "completion_tokens": 225,
           "prompt_tokens": 362,
-          "total_tokens": 596,
-          "completion_tokens_details": null,
+          "total_tokens": 587,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 181,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
           "prompt_tokens_details": {
             "audio_tokens": null,
-            "cached_tokens": 0
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 181
           }
         }
       }

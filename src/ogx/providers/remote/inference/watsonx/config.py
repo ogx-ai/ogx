@@ -28,7 +28,7 @@ class WatsonXConfig(RemoteInferenceProviderConfig):
     """Configuration for the IBM WatsonX inference provider."""
 
     base_url: HttpUrl | None = Field(
-        default_factory=lambda: os.getenv("WATSONX_BASE_URL", "https://us-south.ml.cloud.ibm.com"),
+        default_factory=lambda: HttpUrl(os.getenv("WATSONX_BASE_URL", "https://us-south.ml.cloud.ibm.com")),
         description="A base url for accessing the watsonx.ai",
     )
     project_id: str | None = Field(

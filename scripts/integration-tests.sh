@@ -21,6 +21,8 @@ TEST_PATTERN=""
 INFERENCE_MODE="replay"
 TEXT_MODEL=""
 VISION_MODEL=""
+NON_VISION_MODEL=""
+RERANK_MODEL=""
 EXTRA_PARAMS=""
 COLLECT_ONLY=false
 TYPESCRIPT_ONLY=false
@@ -35,9 +37,11 @@ Usage: $0 [OPTIONS]
 Options:
     --stack-config STRING    Stack configuration to use (required)
     --suite STRING           Test suite to run (default: 'base')
-    --setup STRING           Test setup (models, env) to use (e.g., 'ollama', 'ollama-vision', 'gpt', 'vllm')
-    --text-model STRING      Override text model (e.g. 'ollama/llama3.2:3b', 'openai/gpt-4o')
-    --vision-model STRING    Override vision model (e.g. 'ollama/llama3.2-vision:11b')
+    --setup STRING           Test setup (models, env) to use (e.g., 'ollama', 'gpt', 'vllm')
+    --text-model STRING      Override text model (e.g. 'ollama/qwen3.5:0.8b', 'openai/gpt-4o')
+    --vision-model STRING    Override vision model (e.g. 'ollama/qwen3-vl:2b')
+    --non-vision-model STRING    Override non-vision (text-only) model (e.g. 'ollama/phi:latest')
+    --rerank-model STRING    Override rerank model (e.g. 'vllm/Qwen/Qwen3-Reranker-0.6B')
     --inference-mode STRING  Inference mode: replay, record-if-missing or record (default: replay)
     --subdirs STRING         Comma-separated list of test subdirectories to run (overrides suite)
     --file PATH              Single test file to run (e.g. tests/integration/responses/test_foo.py)
@@ -67,9 +71,6 @@ Examples:
     # Multiple test directories with vllm
     $0 --stack-config server:ci-tests --subdirs 'inference,agents' --setup vllm
 
-    # Vision tests with ollama
-    $0 --stack-config server:ci-tests --suite vision  # default setup for this suite is ollama-vision
-
     # Record mode for updating test recordings
     $0 --stack-config server:ci-tests --suite base --inference-mode record
 
@@ -77,7 +78,7 @@ Examples:
     $0 --stack-config server:ci-tests --file tests/integration/responses/test_responses_access_control.py --setup gpt
 
     # Override model (setup still provides env, e.g. OLLAMA_URL)
-    $0 --stack-config server:ci-tests --suite base --setup ollama --text-model ollama/llama3.2:1b
+    $0 --stack-config server:ci-tests --suite base --setup ollama --text-model ollama/qwen3.5:0.8b
 
     # Test against the in-repo generated ogx-client (CI client-version=latest equivalent)
     $0 --stack-config server:ci-tests --suite base --setup gpt --client-version latest
@@ -101,6 +102,14 @@ while [[ $# -gt 0 ]]; do
         ;;
     --vision-model)
         VISION_MODEL="$2"
+        shift 2
+        ;;
+    --non-vision-model)
+        NON_VISION_MODEL="$2"
+        shift 2
+        ;;
+    --rerank-model)
+        RERANK_MODEL="$2"
         shift 2
         ;;
     --subdirs)
@@ -180,6 +189,7 @@ echo "Stack Config: $STACK_CONFIG"
 echo "Setup: $TEST_SETUP"
 echo "Text model: ${TEXT_MODEL:- (from setup)}"
 echo "Vision model: ${VISION_MODEL:- (from setup)}"
+echo "Rerank model: ${RERANK_MODEL:- (from setup)}"
 echo "Inference Mode: $INFERENCE_MODE"
 echo "Client Version: ${CLIENT_VERSION:- (none)}"
 echo "Test Suite: $TEST_SUITE"
@@ -191,7 +201,9 @@ echo "Checking ogx packages"
 uv pip list | grep ogx
 
 # Set environment variables
-export OGX_CLIENT_TIMEOUT=300
+# OGX_CLIENT_TIMEOUT is overridable per lane: the ollama base lane raises it in
+# the record workflow, since its thinking model takes minutes per completion.
+export OGX_CLIENT_TIMEOUT="${OGX_CLIENT_TIMEOUT:-300}"
 
 THIS_DIR=$(dirname "$0")
 
@@ -203,6 +215,12 @@ if [[ -n "$TEXT_MODEL" ]]; then
 fi
 if [[ -n "$VISION_MODEL" ]]; then
     EXTRA_PARAMS="$EXTRA_PARAMS --vision-model=$VISION_MODEL"
+fi
+if [[ -n "$NON_VISION_MODEL" ]]; then
+    EXTRA_PARAMS="$EXTRA_PARAMS --non-vision-model=$NON_VISION_MODEL"
+fi
+if [[ -n "$RERANK_MODEL" ]]; then
+    EXTRA_PARAMS="$EXTRA_PARAMS --rerank-model=$RERANK_MODEL"
 fi
 
 if [[ "$COLLECT_ONLY" == true ]]; then
@@ -217,16 +235,7 @@ export OGX_TEST_INFERENCE_MODE="$INFERENCE_MODE"
 export SQLITE_STORE_DIR=$(mktemp -d)
 echo "Setting SQLITE_STORE_DIR: $SQLITE_STORE_DIR"
 
-# Determine stack config type for api_recorder test isolation
 if [[ "$COLLECT_ONLY" == false ]]; then
-    if [[ "$STACK_CONFIG" == server:* ]] || [[ "$STACK_CONFIG" == docker:* ]] || [[ "$STACK_CONFIG" == http://* ]]; then
-        export OGX_TEST_STACK_CONFIG_TYPE="server"
-        echo "Setting stack config type: server"
-    else
-        export OGX_TEST_STACK_CONFIG_TYPE="library_client"
-        echo "Setting stack config type: library_client"
-    fi
-
     # Set MCP host for in-process MCP server tests
     # - For library client and server mode: localhost (both on same host)
     # - For docker mode on Linux: localhost (container uses host network, shares network namespace)
@@ -253,6 +262,42 @@ echo "$SETUP_ENV"
 eval "$SETUP_ENV"
 echo ""
 
+# The mock setup's models are served by the in-repo stub backend, and the
+# OGX server in front of it is a plain default `ogx go`. Start the backend
+# detached (skipped when one is already listening); ogx go starts later,
+# once ogx is known to be on PATH. Both are stopped on exit.
+MOCK_BACKEND_PID=""
+OGX_GO_PID=""
+cleanup_mock() {
+    if [[ -n "${MOCK_BACKEND_PID:-}" ]]; then
+        kill "$MOCK_BACKEND_PID" 2>/dev/null
+    elif [[ -n "${MOCK_MODEL_PORT:-}" ]]; then
+        # We reused a pre-existing listener, so we do not own its PID; free the
+        # port by address instead of leaking the process.
+        pids=$(lsof -ti :"$MOCK_MODEL_PORT" 2>/dev/null || true)
+        [[ -n "$pids" ]] && kill $pids 2>/dev/null
+    fi
+    [[ -n "${OGX_GO_PID:-}" ]] && kill "$OGX_GO_PID" 2>/dev/null
+}
+if [[ "$TEST_SETUP" == mock* && "$COLLECT_ONLY" == false ]]; then
+    MOCK_MODEL_PORT="${MOCK_MODEL_PORT:-8090}"
+    if ! curl -sf --max-time 2 "http://127.0.0.1:${MOCK_MODEL_PORT}/v1/models" >/dev/null 2>&1; then
+        nohup python3 "$THIS_DIR/mock_backend.py" --port "$MOCK_MODEL_PORT" >"mock-model-backend.log" 2>&1 &
+        MOCK_BACKEND_PID=$!
+    fi
+    for i in $(seq 1 30); do
+        if curl -sf --max-time 2 "http://127.0.0.1:${MOCK_MODEL_PORT}/v1/models" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+    if ! curl -sf --max-time 2 "http://127.0.0.1:${MOCK_MODEL_PORT}/v1/models" >/dev/null 2>&1; then
+        echo "Failed to start the mock model backend on port ${MOCK_MODEL_PORT}"
+        exit 1
+    fi
+    trap cleanup_mock EXIT
+fi
+
 # Export suite and setup names for TypeScript tests
 export OGX_TEST_SUITE="$TEST_SUITE"
 export OGX_TEST_SETUP="$TEST_SETUP"
@@ -271,6 +316,42 @@ fi
 if ! command -v pytest &>/dev/null; then
     echo "pytest could not be found, ensure pytest is installed"
     exit 1
+fi
+
+# For the mock setup, the OGX server is a plain default `ogx go`: the setup's
+# LLAMA_CPP_SERVER_URL environment (exported above) points its
+# remote::llama-cpp-server probe at the mock backend, whose model ids let it
+# auto-detect the embedding model. Tests then connect via an http:// stack
+# config, so this script owns the server's lifetime.
+#
+# Exception: when the job supplies its own `server:` stack config, the
+# generic server block below starts that stack and the test clients point at
+# it. Starting `ogx go` in addition would leave an idle second stack sharing
+# the same SQLITE_STORE_DIR, and its job workers lease the shared jobs table,
+# failing file-processing jobs whose files live in the other stack's storage
+# directory ("File path does not resolve to a valid storage location").
+if [[ "$TEST_SETUP" == mock* && "$COLLECT_ONLY" == false && "$STACK_CONFIG" != *"server:"* ]]; then
+    OGX_GO_PORT="${OGX_GO_PORT:-8321}"
+    # --insecure --no-auth: plain http without auth, so the test clients need
+    # no certificate or key handling (the secure-by-default modes are covered
+    # elsewhere).
+    nohup ogx go --port "$OGX_GO_PORT" --host 127.0.0.1 --insecure --no-auth --skip-install-deps >"ogx-go.log" 2>&1 &
+    OGX_GO_PID=$!
+    for i in $(seq 1 60); do
+        if curl -sf --max-time 2 "http://localhost:${OGX_GO_PORT}/v1/models" >/dev/null 2>&1; then
+            break
+        fi
+        if ! kill -0 "$OGX_GO_PID" 2>/dev/null; then
+            break
+        fi
+        sleep 2
+    done
+    if ! curl -sf --max-time 2 "http://localhost:${OGX_GO_PORT}/v1/models" >/dev/null 2>&1; then
+        echo "Failed to start ogx go on port ${OGX_GO_PORT}"
+        cat ogx-go.log
+        exit 1
+    fi
+    echo "ogx go is ready on port ${OGX_GO_PORT}"
 fi
 
 # Manage the ogx-client package to mirror CI's client-version input
@@ -575,7 +656,7 @@ if [[ "$STACK_CONFIG" == *"server:"* && "$COLLECT_ONLY" == false ]]; then
 
     # remove "server:" from STACK_CONFIG
     stack_config=$(echo "$STACK_CONFIG" | sed 's/^server://')
-    nohup ogx stack run $stack_config --insecure >server-main.log 2>&1 &
+    nohup ogx run $stack_config --insecure >server-main.log 2>&1 &
 
     echo "Waiting for OGX Server to start on port $OGX_PORT..."
     for i in {1..60}; do
@@ -682,7 +763,6 @@ if [[ "$STACK_CONFIG" == *"docker:"* && "$COLLECT_ONLY" == false ]]; then
     # Build environment variables for docker run
     DOCKER_ENV_VARS=""
     DOCKER_ENV_VARS="$DOCKER_ENV_VARS -e OGX_TEST_INFERENCE_MODE=$INFERENCE_MODE"
-    DOCKER_ENV_VARS="$DOCKER_ENV_VARS -e OGX_TEST_STACK_CONFIG_TYPE=server"
     DOCKER_ENV_VARS="$DOCKER_ENV_VARS -e OGX_TEST_MCP_HOST=${OGX_TEST_MCP_HOST:-host.docker.internal}"
     DOCKER_ENV_VARS="$DOCKER_ENV_VARS -e OTEL_SDK_DISABLED=true"
     # Disabled: https://github.com/ogx-ai/ogx/issues/4089
@@ -830,7 +910,9 @@ if [[ -n "$STACK_CONFIG" ]]; then
     STACK_CONFIG_ARG="--stack-config=$STACK_CONFIG"
 fi
 
-# Run Python tests unless typescript-only mode
+# Run Python tests unless typescript-only mode.
+# The embedding and rerank models come from the setup defaults (tests/integration/suites.py)
+# so setups with a remote provider can record/replay embedding and rerank calls.
 if [[ "$TYPESCRIPT_ONLY" == "false" ]]; then
     pytest -s -v $PYTEST_TARGET \
         $STACK_CONFIG_ARG \
@@ -838,8 +920,6 @@ if [[ "$TYPESCRIPT_ONLY" == "false" ]]; then
         -k "$PYTEST_PATTERN" \
         $EXTRA_PARAMS \
         --color=yes \
-        --embedding-model=sentence-transformers/nomic-ai/nomic-embed-text-v1.5 \
-        --rerank-model=sentence-transformers/Qwen/Qwen3-Reranker-0.6B \
         --capture=tee-sys
     exit_code=$?
 else
@@ -870,8 +950,9 @@ else
     exit 1
 fi
 
-# Run TypeScript client tests if TS_CLIENT_PATH is set
-if [[ $exit_code -eq 0 && -n "${TS_CLIENT_PATH:-}" && "${OGX_TEST_STACK_CONFIG_TYPE:-}" == "server" ]]; then
+# Run TypeScript client tests if TS_CLIENT_PATH is set (only meaningful against a real server)
+if [[ $exit_code -eq 0 && -n "${TS_CLIENT_PATH:-}" ]] \
+    && ([[ "$STACK_CONFIG" == server:* ]] || [[ "$STACK_CONFIG" == docker:* ]] || [[ "$STACK_CONFIG" == http://* ]]); then
     run_client_ts_tests
 fi
 

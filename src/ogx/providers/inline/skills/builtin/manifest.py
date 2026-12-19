@@ -20,7 +20,13 @@ def parse_skill_manifest(content: str) -> SkillManifest:
         description: Does something useful
         ---
         Instructions for the model go here.
+
+    Raises:
+        ValueError: If the frontmatter is not valid YAML.
     """
+    # A file saved with a UTF-8 byte order mark (e.g. by Windows PowerShell 5.1) decodes to a
+    # leading U+FEFF, which str.strip() does not remove, so the opening fence would be missed.
+    content = content.removeprefix("\ufeff")
     lines = content.split("\n")
 
     if not lines or lines[0].strip() != _FENCE:
@@ -38,7 +44,11 @@ def parse_skill_manifest(content: str) -> SkillManifest:
     frontmatter_text = "\n".join(lines[1:closing_idx])
     instructions = "\n".join(lines[closing_idx + 1 :]).strip()
 
-    frontmatter = yaml.safe_load(frontmatter_text)
+    try:
+        frontmatter = yaml.safe_load(frontmatter_text)
+    except yaml.YAMLError as e:
+        raise ValueError(f"Failed to parse SKILL.md frontmatter: {e}") from e
+
     if not isinstance(frontmatter, dict):
         return SkillManifest(instructions=instructions)
 

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.jobs.queue import JobQueue
 from ogx.core.storage.datatypes import SqliteSqlStoreConfig
 from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl

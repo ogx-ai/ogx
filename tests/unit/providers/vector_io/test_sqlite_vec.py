@@ -15,7 +15,8 @@ from ogx.providers.inline.vector_io.sqlite_vec.sqlite_vec import (
     SQLiteVecVectorIOAdapter,
     _create_sqlite_connection,
 )
-from ogx_api import Chunk, ChunkMetadata, EmbeddedChunk, QueryChunksResponse
+from ogx.providers.utils.memory.vector_store import make_overlapped_chunks
+from ogx_api import Chunk, ChunkForDeletion, ChunkMetadata, EmbeddedChunk, QueryChunksResponse
 
 # This test is a unit test for the SQLiteVecVectorIOAdapter class. This should only contain
 # tests which are specific to this class. More general (API-level) tests should be placed in
@@ -701,8 +702,8 @@ async def test_query_chunks_hybrid_tie_breaking(
     from ogx.providers.utils.vector_io.vector_utils import generate_chunk_id
 
     # Create two chunks with the same content and embedding
-    chunk1_id = generate_chunk_id("docA", "identical")
-    chunk2_id = generate_chunk_id("docB", "identical")
+    chunk1_id = generate_chunk_id(document_id="docA", chunk_text="identical")
+    chunk2_id = generate_chunk_id(document_id="docB", chunk_text="identical")
 
     chunk1 = Chunk(
         content="identical",
@@ -810,3 +811,158 @@ def test_create_sqlite_connection_sets_wal_pragmas(tmp_path):
 
     cur.close()
     connection.close()
+
+
+async def test_identical_files_keep_separate_chunks(sqlite_vec_index, embedding_dimension):
+    """Two documents with the same text must not share chunk ids, or deleting one deletes both."""
+    text = "The quick brown fox jumps over the lazy dog. " * 20
+    chunks_by_doc = {
+        doc_id: make_overlapped_chunks(doc_id, text, 32, 8, {"document_id": doc_id}) for doc_id in ("file-a", "file-b")
+    }
+    rng = np.random.default_rng(0)
+    embedded_chunks = [
+        EmbeddedChunk(
+            content=chunk.content,
+            chunk_id=chunk.chunk_id,
+            metadata=chunk.metadata,
+            chunk_metadata=chunk.chunk_metadata,
+            embedding=rng.random(embedding_dimension).astype(np.float32).tolist(),
+            embedding_model="test-embedding-model",
+            embedding_dimension=embedding_dimension,
+        )
+        for chunks in chunks_by_doc.values()
+        for chunk in chunks
+    ]
+    await sqlite_vec_index.add_chunks(embedded_chunks)
+
+    total = len(embedded_chunks)
+    response = await sqlite_vec_index.query_keyword(query_string="fox", k=total * 2, score_threshold=0.0)
+    assert len(response.chunks) == total
+
+    await sqlite_vec_index.delete_chunks(
+        [ChunkForDeletion(chunk_id=chunk.chunk_id, document_id="file-a") for chunk in chunks_by_doc["file-a"]]
+    )
+
+    response = await sqlite_vec_index.query_keyword(query_string="fox", k=total * 2, score_threshold=0.0)
+    assert len(response.chunks) == len(chunks_by_doc["file-b"])
+    assert {chunk.metadata["document_id"] for chunk in response.chunks} == {"file-b"}
+
+
+async def test_reinserting_chunk_replaces_vector_and_does_not_duplicate(sqlite_vec_index, embedding_dimension):
+    """Test that re-inserting a chunk replaces the vector row instead of duplicating it (#7059)."""
+    emb_a1 = [1.0] + [0.0] * (embedding_dimension - 1)
+    emb_b = [0.9, 0.1] + [0.0] * (embedding_dimension - 2)
+
+    chunk_a = EmbeddedChunk(
+        content="chunk a",
+        chunk_id="chunk-a",
+        metadata={"document_id": "doc"},
+        chunk_metadata=ChunkMetadata(chunk_id="chunk-a", document_id="doc"),
+        embedding=emb_a1,
+        embedding_model="test-embedding-model",
+        embedding_dimension=embedding_dimension,
+    )
+    chunk_b = EmbeddedChunk(
+        content="chunk b",
+        chunk_id="chunk-b",
+        metadata={"document_id": "doc"},
+        chunk_metadata=ChunkMetadata(chunk_id="chunk-b", document_id="doc"),
+        embedding=emb_b,
+        embedding_model="test-embedding-model",
+        embedding_dimension=embedding_dimension,
+    )
+
+    # Initial insertion
+    await sqlite_vec_index.add_chunks([chunk_a, chunk_b])
+
+    # Re-insert chunk_a
+    await sqlite_vec_index.add_chunks([chunk_a])
+
+    # Query nearest 2 chunks to query vector emb_a1
+    query_vector = np.array(emb_a1, dtype=np.float32)
+    response = await sqlite_vec_index.query_vector(embedding=query_vector, k=2, score_threshold=0.0)
+
+    # Must contain both distinct chunks ['chunk-a', 'chunk-b'], not duplicated ['chunk-a', 'chunk-a']
+    retrieved_ids = [c.chunk_id for c in response.chunks]
+    assert retrieved_ids == ["chunk-a", "chunk-b"]
+
+
+def _row_counts(index: SQLiteVecIndex, chunk_id: str) -> tuple[int, int, int]:
+    """Row counts for chunk_id in (metadata, vec0, fts) — the three tables must agree."""
+    import sqlite3
+
+    import sqlite_vec  # type: ignore[import-untyped]
+
+    connection = sqlite3.connect(index.db_path)
+    connection.enable_load_extension(True)
+    sqlite_vec.load(connection)
+    connection.enable_load_extension(False)
+    try:
+        meta = connection.execute(
+            f"SELECT count(*) FROM [{index.metadata_table}] WHERE id = ?", (chunk_id,)
+        ).fetchone()[0]
+        vec = connection.execute(f"SELECT count(*) FROM [{index.vector_table}] WHERE id = ?", (chunk_id,)).fetchone()[0]
+        fts = connection.execute(f"SELECT count(*) FROM [{index.fts_table}] WHERE id = ?", (chunk_id,)).fetchone()[0]
+    finally:
+        connection.close()
+    return meta, vec, fts
+
+
+async def test_duplicate_chunk_ids_in_one_batch_keep_single_last_wins_row(sqlite_vec_index, embedding_dimension):
+    """A chunk_id appearing twice in one add_chunks call must leave exactly one row per table (#7059)."""
+    dim = int(embedding_dimension)
+
+    def chunk(cid: str, content: str, value: float) -> EmbeddedChunk:
+        return EmbeddedChunk(
+            content=content,
+            chunk_id=cid,
+            metadata={"document_id": "doc"},
+            chunk_metadata=ChunkMetadata(chunk_id=cid, document_id="doc"),
+            embedding=[value] * dim,
+            embedding_model="test-embedding-model",
+            embedding_dimension=dim,
+        )
+
+    # "dup" appears twice in the same batch with different content and embeddings
+    await sqlite_vec_index.add_chunks(
+        [chunk("dup", "first version", 0.1), chunk("other", "other", 0.2), chunk("dup", "second version", 0.3)]
+    )
+
+    meta, vec, fts = _row_counts(sqlite_vec_index, "dup")
+    assert (meta, vec, fts) == (1, 1, 1), f"tables disagree for duplicated id: metadata={meta} vec0={vec} fts={fts}"
+
+    # Last occurrence wins, matching the metadata ON CONFLICT DO UPDATE semantics
+    response = await sqlite_vec_index.query_vector(embedding=np.zeros(dim, dtype=np.float32), k=2, score_threshold=0.0)
+    dup_chunks = [c for c in response.chunks if c.chunk_id == "dup"]
+    assert len(dup_chunks) == 1
+    assert dup_chunks[0].content == "second version"
+
+
+async def test_duplicate_chunk_ids_across_batches_keep_single_last_wins_row(sqlite_vec_index, embedding_dimension):
+    """A chunk_id appearing in two different batches of one add_chunks call must still leave one row per table (#7059)."""
+    dim = int(embedding_dimension)
+
+    def chunk(cid: str, content: str, value: float) -> EmbeddedChunk:
+        return EmbeddedChunk(
+            content=content,
+            chunk_id=cid,
+            metadata={"document_id": "doc"},
+            chunk_metadata=ChunkMetadata(chunk_id=cid, document_id="doc"),
+            embedding=[value] * dim,
+            embedding_model="test-embedding-model",
+            embedding_dimension=dim,
+        )
+
+    # batch_size=2 puts the two "dup" occurrences in different batches of one call
+    await sqlite_vec_index.add_chunks(
+        [chunk("dup", "first version", 0.1), chunk("other", "other", 0.2), chunk("dup", "second version", 0.3)],
+        batch_size=2,
+    )
+
+    meta, vec, fts = _row_counts(sqlite_vec_index, "dup")
+    assert (meta, vec, fts) == (1, 1, 1), f"tables disagree for duplicated id: metadata={meta} vec0={vec} fts={fts}"
+
+    response = await sqlite_vec_index.query_vector(embedding=np.zeros(dim, dtype=np.float32), k=2, score_threshold=0.0)
+    dup_chunks = [c for c in response.chunks if c.chunk_id == "dup"]
+    assert len(dup_chunks) == 1
+    assert dup_chunks[0].content == "second version"

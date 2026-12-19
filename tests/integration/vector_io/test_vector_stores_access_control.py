@@ -27,7 +27,7 @@ server with auth enabled:
 
 import os
 
-import httpx
+import httpx2
 import pytest
 
 
@@ -56,7 +56,7 @@ class VectorStoresClient:
         body: dict = {"name": name}
         if embedding_model:
             body["embedding_model"] = embedding_model
-        resp = httpx.post(
+        resp = httpx2.post(
             f"{self.base_url}/v1/vector_stores",
             headers=self._headers(),
             json=body,
@@ -65,30 +65,30 @@ class VectorStoresClient:
         resp.raise_for_status()
         return resp.json()
 
-    def retrieve(self, vector_store_id: str) -> httpx.Response:
-        return httpx.get(
+    def retrieve(self, vector_store_id: str) -> httpx2.Response:
+        return httpx2.get(
             f"{self.base_url}/v1/vector_stores/{vector_store_id}",
             headers=self._headers(),
             timeout=30.0,
         )
 
-    def update(self, vector_store_id: str, name: str) -> httpx.Response:
-        return httpx.post(
+    def update(self, vector_store_id: str, name: str) -> httpx2.Response:
+        return httpx2.post(
             f"{self.base_url}/v1/vector_stores/{vector_store_id}",
             headers=self._headers(),
             json={"name": name},
             timeout=30.0,
         )
 
-    def delete(self, vector_store_id: str) -> httpx.Response:
-        return httpx.delete(
+    def delete(self, vector_store_id: str) -> httpx2.Response:
+        return httpx2.delete(
             f"{self.base_url}/v1/vector_stores/{vector_store_id}",
             headers=self._headers(),
             timeout=30.0,
         )
 
-    def list_stores(self) -> httpx.Response:
-        return httpx.get(
+    def list_stores(self) -> httpx2.Response:
+        return httpx2.get(
             f"{self.base_url}/v1/vector_stores",
             headers=self._headers(),
             timeout=30.0,
@@ -122,7 +122,7 @@ class TestVectorStoresAccessControl:
         data = client.create(name, embedding_model=self.EMBEDDING_MODEL)
         return data["id"]
 
-    def test_user_cannot_retrieve_other_users_vector_store(self, alice, bob, require_server):
+    def test_user_cannot_retrieve_other_users_vector_store(self, alice, bob, server_client):
         """Alice's vector store is invisible to Bob — retrieval returns not-found."""
         store_id = self._create_store(alice, "alice-store")
 
@@ -138,7 +138,7 @@ class TestVectorStoresAccessControl:
         finally:
             alice.delete(store_id)
 
-    def test_user_cannot_delete_other_users_vector_store(self, alice, bob, require_server):
+    def test_user_cannot_delete_other_users_vector_store(self, alice, bob, server_client):
         """Bob cannot delete Alice's vector store, and it survives the attempt."""
         store_id = self._create_store(alice, "alice-store")
 
@@ -154,7 +154,7 @@ class TestVectorStoresAccessControl:
         finally:
             alice.delete(store_id)
 
-    def test_user_cannot_update_other_users_vector_store(self, alice, bob, require_server):
+    def test_user_cannot_update_other_users_vector_store(self, alice, bob, server_client):
         """Bob cannot rename Alice's vector store."""
         store_id = self._create_store(alice, "alice-store")
 
@@ -170,7 +170,7 @@ class TestVectorStoresAccessControl:
         finally:
             alice.delete(store_id)
 
-    def test_users_have_isolated_vector_store_listings(self, alice, bob, require_server):
+    def test_users_have_isolated_vector_store_listings(self, alice, bob, server_client):
         """Each user sees only their own vector stores in listings."""
         alice_id = self._create_store(alice, "alice-store")
         bob_id = self._create_store(bob, "bob-store")
@@ -192,7 +192,7 @@ class TestVectorStoresAccessControl:
             alice.delete(alice_id)
             bob.delete(bob_id)
 
-    def test_vector_store_access_after_cross_tenant_denial(self, alice, bob, require_server):
+    def test_vector_store_access_after_cross_tenant_denial(self, alice, bob, server_client):
         """Access control doesn't interfere with legitimate access after a denial."""
         alice_id = self._create_store(alice, "alice-store")
         bob_id = self._create_store(bob, "bob-store")

@@ -7,6 +7,7 @@
 import asyncio
 import atexit
 import concurrent.futures
+import contextlib
 import inspect
 import json
 import logging  # allow-direct-logging
@@ -15,13 +16,14 @@ import queue
 import sys
 import threading
 import typing
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Mapping
 from enum import Enum
 from io import BytesIO
 from pathlib import Path
+from types import TracebackType
 from typing import Any, TypeVar, Union, get_args, get_origin
 
-import httpx
+import httpx  # allow-direct-httpx: builds httpx responses consumed by the generated (httpx-based) ogx-client SDK
 import yaml
 from fastapi import Response as FastAPIResponse
 
@@ -45,10 +47,11 @@ from termcolor import cprint
 
 from ogx.core.build import print_pip_install_help
 from ogx.core.configure import parse_and_maybe_upgrade_config
-from ogx.core.request_headers import PROVIDER_DATA_VAR, request_provider_data_context
+from ogx.core.request_headers import PROVIDER_DATA_VAR, request_provider_data_context, stamp_test_id_into_headers
 from ogx.core.resolver import ProviderRegistry
 from ogx.core.server.routes import RouteImpls, find_matching_route, initialize_route_impls
 from ogx.core.stack import Stack, get_stack_run_config_from_distro, replace_env_vars
+from ogx.core.testing_context import TEST_CONTEXT, reset_test_context, sync_test_context_from_provider_data
 from ogx.core.utils.config import redact_sensitive_fields
 from ogx.core.utils.context import preserve_contexts_async_generator
 from ogx.core.utils.exec import in_notebook
@@ -181,7 +184,7 @@ class _SSEAsyncByteStream(httpx.AsyncByteStream):
     preserving time-to-first-token benefits instead of buffering the entire stream.
     """
 
-    def __init__(self, body_iterator: Any) -> None:
+    def __init__(self, body_iterator: AsyncIterator[str | bytes | memoryview]) -> None:
         self._body_iterator = body_iterator
 
     async def __aiter__(self):
@@ -198,6 +201,23 @@ class _SSEAsyncByteStream(httpx.AsyncByteStream):
             await self._body_iterator.aclose()
 
 
+@contextlib.contextmanager
+def _test_context_from_header_scope() -> Generator[None]:
+    """Derive TEST_CONTEXT from the request's provider data for the duration of the context.
+
+    Uses the same sync_test_context_from_provider_data() the server middleware uses (see
+    ProviderDataMiddleware in server.py), so both stack modes populate TEST_CONTEXT from the
+    request the same way. Must be entered after request_provider_data_context, since it reads
+    PROVIDER_DATA_VAR.
+    """
+    token = sync_test_context_from_provider_data()
+    try:
+        yield
+    finally:
+        if token is not None:
+            reset_test_context(token)
+
+
 async def _route_call_in_process(
     *,
     method: str,
@@ -207,8 +227,8 @@ async def _route_call_in_process(
     post_params: list | None,
     route_impls: RouteImpls,
     provider_data: dict[str, Any] | None,
-    sanitize_headers: Any,
-    convert_body: Any,
+    sanitize_headers: Callable[[dict[str, str] | None], dict[str, str]],
+    convert_body: Callable[..., dict[str, Any]],
     async_streaming: bool = False,
 ) -> Any:
     """Route an API call in-process instead of over HTTP.
@@ -247,8 +267,9 @@ async def _route_call_in_process(
         keys = ["X-OGX-Provider-Data", "x-ogx-provider-data"]
         if all(key not in request_headers for key in keys):
             request_headers["X-OGX-Provider-Data"] = json.dumps(provider_data)
+    stamp_test_id_into_headers(request_headers)
 
-    with request_provider_data_context(request_headers):
+    with request_provider_data_context(request_headers), _test_context_from_header_scope():
         # Build the body dict from JSON body and/or post_params
         request_body: Any = {}
         if body and isinstance(body, dict):
@@ -327,7 +348,9 @@ async def _route_call_in_process(
                 mock_response = httpx.Response(
                     status_code=result.status_code,
                     stream=_SSEAsyncByteStream(
-                        preserve_contexts_async_generator(aiter(result.body_iterator), [PROVIDER_DATA_VAR])
+                        preserve_contexts_async_generator(
+                            aiter(result.body_iterator), [PROVIDER_DATA_VAR, TEST_CONTEXT]
+                        )
                     ),
                     headers={"Content-Type": content_type},
                     request=httpx.Request(method=method, url=url),
@@ -500,7 +523,12 @@ class OGXAsLibraryClient(OgxClient):
         """
         return self
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Exit the context manager and shut down the client."""
         self.shutdown()
 
@@ -514,7 +542,7 @@ class OGXAsLibraryClient(OgxClient):
         # the giant timeout here is to prevent it from hanging forever:
         return future.result(timeout=_HANG_GUARD_TIMEOUT)
 
-    def _stream_request(self, *args: Any, **kwargs: Any) -> Generator[Any, None, None]:
+    def _stream_request(self, *args: Any, **kwargs: Any) -> Generator[Any]:
         """Thread-safe synchronous generator wrapper around an async generator."""
         # 32 chunks of buffering. LLM token rate makes OOM from unbounded queue unlikely
         # but a bound prevents runaway memory if the consumer stalls.
@@ -649,7 +677,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         super().__init__()
         # Initialize logging from environment variables first
         setup_logging()
-        if in_notebook():  # type: ignore[no-untyped-call]
+        if in_notebook():
             import nest_asyncio
 
             nest_asyncio.apply()
@@ -695,7 +723,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             self.route_impls = None
 
             self.stack = Stack(self.config, self.custom_provider_registry)
-            await self.stack.initialize()  # type: ignore[no-untyped-call]
+            await self.stack.initialize()
             self.impls = self.stack.impls
         except ModuleNotFoundError as _e:
             cprint(_e.msg, color="red", file=sys.stderr)
@@ -707,7 +735,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             if self.config_path_or_distro_name.endswith(".yaml"):
                 print_pip_install_help(self.config)
             else:
-                prefix = "!" if in_notebook() else ""  # type: ignore[no-untyped-call]
+                prefix = "!" if in_notebook() else ""
                 cprint(
                     f"Please run:\n\n{prefix}ogx stack list-deps {self.config_path_or_distro_name} | xargs -L1 uv pip install\n\n",
                     "yellow",
@@ -736,7 +764,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         # We intercept at call_api so the request never reaches the network.
         # Applies to the OpenAPI-generated ogx_client, which exposes api_client.call_api.
         if hasattr(self, "api_client") and hasattr(self.api_client, "call_api"):
-            self.api_client.call_api = self._in_process_call_api  # type: ignore[method-assign]
+            self.api_client.call_api = self._in_process_call_api
 
         return True
 
@@ -788,7 +816,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             await client.shutdown()
         """
         if self.stack:
-            await self.stack.shutdown()  # type: ignore[no-untyped-call]
+            await self.stack.shutdown()
             self.stack = None
 
     async def __aenter__(self) -> "AsyncOGXAsLibraryClient":
@@ -804,7 +832,12 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         await self.initialize()
         return self
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Exit the async context manager and shut down the client."""
         await self.shutdown()
 
@@ -825,9 +858,10 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
             keys = ["X-OGX-Provider-Data", "x-ogx-provider-data"]
             if all(key not in request_headers for key in keys):
                 request_headers["X-OGX-Provider-Data"] = json.dumps(self.provider_data)
+        stamp_test_id_into_headers(request_headers)
 
         # Use context manager for provider data
-        with request_provider_data_context(request_headers):
+        with request_provider_data_context(request_headers), _test_context_from_header_scope():
             if stream:
                 response = await self._call_streaming(
                     cast_to=cast_to,
@@ -996,7 +1030,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         if isinstance(result, FastAPIResponse):
             content_type = result.media_type or content_type
 
-        async def gen() -> AsyncGenerator[bytes, None]:
+        async def gen() -> AsyncGenerator[bytes]:
             # Handle FastAPI StreamingResponse (returned by router endpoints)
             # Extract the async generator from the StreamingResponse body
             from fastapi.responses import StreamingResponse
@@ -1018,7 +1052,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
                     sse_event = f"data: {data}\n\n"
                     yield sse_event.encode("utf-8")
 
-        wrapped_gen = preserve_contexts_async_generator(gen(), [PROVIDER_DATA_VAR])
+        wrapped_gen = preserve_contexts_async_generator(gen(), [PROVIDER_DATA_VAR, TEST_CONTEXT])
 
         mock_response = httpx.Response(
             status_code=httpx.codes.OK,
@@ -1041,7 +1075,7 @@ class AsyncOGXAsLibraryClient(AsyncOgxClient):
         # mypy can't track runtime variables inside the [...] of a generic, so ignore that check
         args = get_args(stream_cls)
         stream_cls = AsyncStream[args[0]]  # type: ignore[valid-type]
-        response: AsyncAPIResponse = AsyncAPIResponse(  # type: ignore[call-arg]
+        response: AsyncAPIResponse = AsyncAPIResponse(
             raw=mock_response,
             client=self,
             cast_to=cast_to,

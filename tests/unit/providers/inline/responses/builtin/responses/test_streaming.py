@@ -12,6 +12,7 @@ import pytest
 from ogx.providers.inline.responses.builtin.responses.streaming import (
     StreamingResponseOrchestrator,
     _ContextLengthRetryError,
+    convert_input_tool_to_chat_tool,
     convert_tooldef_to_chat_tool,
 )
 from ogx.providers.inline.responses.builtin.responses.types import ChatCompletionContext, ToolContext
@@ -28,12 +29,15 @@ from ogx_api.inference.models import (
     OpenAIChatCompletionToolCall,
     OpenAIChatCompletionToolCallFunction,
     OpenAIChatCompletionUsage,
+    OpenAIChatCompletionUsageCompletionTokensDetails,
+    OpenAIChatCompletionUsagePromptTokensDetails,
     OpenAIChoice,
     OpenAIResponseFormatText,
     OpenAISystemMessageParam,
     OpenAIUserMessageParam,
 )
 from ogx_api.openai_responses import (
+    OpenAIResponseInputToolFunction,
     OpenAIResponseInputToolMCP,
     OpenAIResponseReasoning,
     OpenAIResponseText,
@@ -89,6 +93,38 @@ def test_convert_tooldef_to_chat_tool_preserves_items_field():
     assert tags_param["type"] == "array"
     assert "items" in tags_param, "items field should be preserved for array parameters"
     assert tags_param["items"] == {"type": "string"}
+
+
+def test_function_tool_conversion_excludes_type_field():
+    """Regression test for https://github.com/ogx-ai/ogx/issues/5678.
+
+    input_tool.model_dump() leaks OpenAIResponseInputToolFunction.type ("function")
+    into the inner function dict of ChatCompletionToolParam, which is invalid per
+    the Chat Completions spec and causes Gemini to reject the request with 400.
+    """
+    input_tool = OpenAIResponseInputToolFunction(
+        name="search",
+        description="Search the web",
+        parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        strict=None,
+    )
+
+    # Demonstrate the bug: model_dump leaks 'type' into the function dict
+    assert "type" in input_tool.model_dump(exclude_none=True)
+
+    # The fix: convert_input_tool_to_chat_tool must not include 'type' in function
+    result = convert_input_tool_to_chat_tool(input_tool)
+
+    assert result["type"] == "function"
+    assert "type" not in result["function"]
+    assert result["function"]["name"] == "search"
+    assert result["function"]["description"] == "Search the web"
+    assert result["function"]["parameters"] == {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+    }
+    assert "strict" not in result["function"]
 
 
 # ---------------------------------------------------------------------------
@@ -455,6 +491,18 @@ class TestBuildSummaryPrompt:
         assert prompt_auto == prompt_concise
 
 
+class _ValueRejectionError(Exception):
+    """Mock of a provider 4xx rejecting a request parameter value."""
+
+    def __init__(self, message: str, status: int | None = 400):
+        super().__init__(message)
+        self.status_code = status
+
+
+def _effort_rejection(value: str) -> _ValueRejectionError:
+    return _ValueRejectionError(f"Error code: 400 - Invalid value for 'reasoning_effort': {value}.")
+
+
 def _make_completion(content: str, usage: OpenAIChatCompletionUsage | None = None) -> OpenAIChatCompletion:
     """Build a mock non-streaming chat completion response."""
     return OpenAIChatCompletion(
@@ -499,6 +547,111 @@ class TestSummarizeReasoning:
         )
 
         assert result is None
+
+    async def test_first_attempt_sends_reasoning_effort_none(self):
+        """The summarizer call must prefer no thinking over the model's default."""
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.return_value = _make_completion("summary")
+
+        await summarize_reasoning(
+            inference_api=mock_inference,
+            model="test-model",
+            reasoning_text="reasoning",
+            summary_mode="concise",
+        )
+
+        mock_inference.openai_chat_completion.assert_awaited_once()
+        sent = mock_inference.openai_chat_completion.call_args.args[0]
+        assert sent.reasoning_effort == "none"
+
+    async def test_steps_down_to_minimal_when_none_rejected(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = [
+            _effort_rejection("none"),
+            _make_completion("summary"),
+        ]
+
+        result = await summarize_reasoning(
+            inference_api=mock_inference,
+            model="test-model",
+            reasoning_text="reasoning",
+            summary_mode="concise",
+        )
+
+        assert result == "summary"
+        sent = [c.args[0].reasoning_effort for c in mock_inference.openai_chat_completion.call_args_list]
+        assert sent == ["none", "minimal"]
+
+    async def test_steps_down_through_minimal_and_low_to_default(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = [
+            _effort_rejection("none"),
+            _effort_rejection("minimal"),
+            _effort_rejection("low"),
+            _make_completion("summary"),
+        ]
+
+        result = await summarize_reasoning(
+            inference_api=mock_inference,
+            model="test-model",
+            reasoning_text="reasoning",
+            summary_mode="concise",
+        )
+
+        assert result == "summary"
+        sent = [c.args[0].reasoning_effort for c in mock_inference.openai_chat_completion.call_args_list]
+        assert sent == ["none", "minimal", "low", None]
+
+    async def test_non_rejection_error_propagates_without_retry(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = RuntimeError("connection reset")
+
+        with pytest.raises(RuntimeError, match="connection reset"):
+            await summarize_reasoning(
+                inference_api=mock_inference,
+                model="test-model",
+                reasoning_text="reasoning",
+                summary_mode="concise",
+            )
+
+        mock_inference.openai_chat_completion.assert_awaited_once()
+
+    async def test_rejection_not_naming_the_parameter_propagates(self):
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = _ValueRejectionError(
+            "Error code: 400 - unknown parameter 'max_tokens' rejected"
+        )
+
+        with pytest.raises(_ValueRejectionError):
+            await summarize_reasoning(
+                inference_api=mock_inference,
+                model="test-model",
+                reasoning_text="reasoning",
+                summary_mode="concise",
+            )
+
+        mock_inference.openai_chat_completion.assert_awaited_once()
+
+    async def test_rejection_on_final_attempt_propagates(self):
+        """The final ladder rung sends no reasoning_effort, so a rejection-like
+        error there is a real failure, not a value to step down from."""
+        mock_inference = AsyncMock()
+        mock_inference.openai_chat_completion.side_effect = [
+            _effort_rejection("none"),
+            _effort_rejection("minimal"),
+            _effort_rejection("low"),
+            _ValueRejectionError("Error code: 400 - reasoning_effort not accepted"),
+        ]
+
+        with pytest.raises(_ValueRejectionError):
+            await summarize_reasoning(
+                inference_api=mock_inference,
+                model="test-model",
+                reasoning_text="reasoning",
+                summary_mode="concise",
+            )
+
+        assert len(mock_inference.openai_chat_completion.call_args_list) == 4
 
     async def test_collects_usage(self):
         usage_data = OpenAIChatCompletionUsage(
@@ -694,3 +847,65 @@ class TestContextLengthRetryExhaustion:
         assert len(calls[1]) == 1
         assert calls[1][0].content == "second turn"
         assert events[-1].type == "response.completed"
+
+
+# ---------------------------------------------------------------------------
+# _accumulate_usage regression tests
+# See: https://github.com/ogx-ai/ogx/issues/6699
+# ---------------------------------------------------------------------------
+
+
+def _make_usage(
+    prompt_tokens: int,
+    completion_tokens: int,
+    cached_tokens: int | None = None,
+    reasoning_tokens: int | None = None,
+) -> OpenAIChatCompletionUsage:
+    return OpenAIChatCompletionUsage(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=prompt_tokens + completion_tokens,
+        prompt_tokens_details=OpenAIChatCompletionUsagePromptTokensDetails(cached_tokens=cached_tokens)
+        if cached_tokens is not None
+        else None,
+        completion_tokens_details=OpenAIChatCompletionUsageCompletionTokensDetails(reasoning_tokens=reasoning_tokens)
+        if reasoning_tokens is not None
+        else None,
+    )
+
+
+class TestAccumulateUsage:
+    """cached_tokens and reasoning_tokens must sum across inference calls like the other
+    usage counters, not get overwritten by the latest call's value."""
+
+    def test_cached_and_reasoning_tokens_sum_across_calls(self):
+        orch = _build_orchestrator({})
+
+        orch._accumulate_usage(_make_usage(100, 20, cached_tokens=80, reasoning_tokens=10))
+        orch._accumulate_usage(_make_usage(150, 30, cached_tokens=120, reasoning_tokens=15))
+
+        usage = orch.accumulated_usage
+        assert usage.input_tokens == 250
+        assert usage.output_tokens == 50
+        assert usage.input_tokens_details.cached_tokens == 200
+        assert usage.output_tokens_details.reasoning_tokens == 25
+
+    def test_a_call_with_no_details_contributes_zero_not_a_reset(self):
+        orch = _build_orchestrator({})
+
+        orch._accumulate_usage(_make_usage(100, 20, cached_tokens=80, reasoning_tokens=10))
+        orch._accumulate_usage(_make_usage(50, 10))  # no prompt/completion_tokens_details at all
+
+        usage = orch.accumulated_usage
+        assert usage.input_tokens_details.cached_tokens == 80
+        assert usage.output_tokens_details.reasoning_tokens == 10
+
+    def test_first_call_with_no_details_starts_at_zero(self):
+        orch = _build_orchestrator({})
+
+        orch._accumulate_usage(_make_usage(50, 10))
+        orch._accumulate_usage(_make_usage(100, 20, cached_tokens=80, reasoning_tokens=10))
+
+        usage = orch.accumulated_usage
+        assert usage.input_tokens_details.cached_tokens == 80
+        assert usage.output_tokens_details.reasoning_tokens == 10

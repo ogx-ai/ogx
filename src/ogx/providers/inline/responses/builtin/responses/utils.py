@@ -9,6 +9,7 @@ import mimetypes
 import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
+from typing import Literal
 
 from ogx.log import get_logger
 from ogx.providers.inline.responses.builtin.responses.types import AssistantMessageWithReasoning
@@ -17,6 +18,8 @@ from ogx_api import (
     Files,
     Inference,
     OpenAIAssistantMessageParam,
+    OpenAIChatCompletion,
+    OpenAIChatCompletionChunk,
     OpenAIChatCompletionContentPartImageParam,
     OpenAIChatCompletionContentPartParam,
     OpenAIChatCompletionContentPartTextParam,
@@ -57,6 +60,8 @@ from ogx_api import (
     OpenAIResponseOutputMessageWebSearchToolCall,
     OpenAIResponseReasoning,
     OpenAIResponseText,
+    OpenAIResponseTextFormatJSONObject,
+    OpenAIResponseTextFormatText,
     OpenAISystemMessageParam,
     OpenAIToolMessageParam,
     OpenAIUserMessageParam,
@@ -317,11 +322,18 @@ async def convert_response_input_to_chat_messages(
                 # skip — reasoning items are consumed by the next assistant message via look-back
                 pass
             elif isinstance(input_item, OpenAIResponseOutputMessageFunctionToolCall):
+                # Namespaced calls were emitted by bare name; re-qualify them so
+                # the chat history matches the qualified tool names.
+                history_name = (
+                    qualified_namespace_tool_name(input_item.namespace, input_item.name)
+                    if input_item.namespace
+                    else input_item.name
+                )
                 tool_call = OpenAIChatCompletionToolCall(
                     index=0,
                     id=input_item.call_id,
                     function=OpenAIChatCompletionToolCallFunction(
-                        name=input_item.name,
+                        name=history_name,
                         arguments=input_item.arguments,
                     ),
                 )
@@ -455,29 +467,32 @@ async def convert_response_text_to_chat_response_format(
     """
     Convert an OpenAI Response text parameter into an OpenAI Chat Completion response format.
     """
-    if not text.format or text.format["type"] == "text":
+    text_format = text.format
+    if text_format is None or isinstance(text_format, OpenAIResponseTextFormatText):
         return OpenAIResponseFormatText(type="text")
-    if text.format["type"] == "json_object":
+    if isinstance(text_format, OpenAIResponseTextFormatJSONObject):
         return OpenAIResponseFormatJSONObject()
-    if text.format["type"] == "json_schema":
-        # Assert name exists for json_schema format
-        assert text.format.get("name"), "json_schema format requires a name"
-        schema_name: str = text.format["name"]  # type: ignore[assignment]
-        return OpenAIResponseFormatJSONSchema(
-            json_schema=OpenAIJSONSchema(name=schema_name, schema=text.format["schema"])
-        )
-    raise ValueError(f"Unsupported text format: {text.format}")
+    json_schema = OpenAIJSONSchema(name=text_format.name, schema_=text_format.schema_)
+    # Only set fields the client explicitly provided; unset fields must
+    # stay out of the provider request (strict omitted = best-effort).
+    if text_format.description is not None:
+        json_schema.description = text_format.description
+    if text_format.strict is not None:
+        json_schema.strict = text_format.strict
+    return OpenAIResponseFormatJSONSchema(json_schema=json_schema)
 
 
 async def get_message_type_by_role(role: str) -> type[OpenAIMessageParam] | None:
     """Get the appropriate OpenAI message parameter type for a given role."""
-    role_to_type = {
+    # The explicit value type is required: pydantic models use ModelMetaclass, so the
+    # inferred class-object type does not match the declared return type.
+    role_to_type: dict[str, type[OpenAIMessageParam]] = {
         "user": OpenAIUserMessageParam,
         "system": OpenAISystemMessageParam,
         "assistant": OpenAIAssistantMessageParam,
         "developer": OpenAIDeveloperMessageParam,
     }
-    return role_to_type.get(role)  # type: ignore[return-value]  # Pydantic models use ModelMetaclass
+    return role_to_type.get(role)
 
 
 CITATION_MARKER_REGEX = re.compile(
@@ -633,6 +648,66 @@ class StreamingCitationCleaner:
         return cleaned
 
 
+NAMESPACE_TOOL_NAME_DELIMITER = "__"
+
+
+def qualified_namespace_tool_name(namespace: str, function_name: str) -> str:
+    """Chat-layer name for a namespaced function.
+
+    Namespaced tools are flattened for the chat-completion backend, and the
+    namespace is embedded in the function name so that identically-named
+    functions from different namespaces stay distinguishable end to end.
+    """
+    return f"{namespace}{NAMESPACE_TOOL_NAME_DELIMITER}{function_name}"
+
+
+def merge_namespace_tool_description(
+    namespace_description: str,
+    member_description: str | None,
+) -> str:
+    """Combine a namespace's description with a member tool's description.
+
+    The chat protocol has no group construct, so the namespace's
+    model-facing context is merged into each member's description (namespace
+    context first, matching how clients such as codex present grouped tools).
+    Chat function descriptions carry no length limit, so neither does this.
+    """
+    member = (member_description or "").strip()
+    ns = (namespace_description or "").strip()
+    if not member:
+        return ns
+    if not ns:
+        return member
+    return f"{ns} {member}"
+
+
+def split_qualified_tool_name(
+    name: str,
+    tools: list[OpenAIResponseInputTool],
+) -> tuple[str, str | None]:
+    """Map a chat-layer tool name back to (bare function name, namespace).
+
+    Chat-layer names are bare for top-level functions and qualified
+    (namespace + delimiter + name) for namespaced ones. A qualified match
+    wins and yields the exact member; otherwise, if the name matches a
+    namespaced function by bare name, the namespace is labeled only when
+    unambiguous (declared in exactly one namespace and not also declared as
+    a top-level function). Names that do not match a declared tool are
+    returned unchanged with no namespace.
+    """
+    for t in tools:
+        if t.type == "namespace":
+            for f in t.tools:
+                if qualified_namespace_tool_name(t.name, f.name) == name:
+                    return f.name, t.name
+    namespaces = [t.name for t in tools if t.type == "namespace" and any(f.name == name for f in t.tools)]
+    if any(t.type == "function" and t.name == name for t in tools):
+        return name, None
+    if len(namespaces) == 1:
+        return name, namespaces[0]
+    return name, None
+
+
 def is_function_tool_call(
     tool_call: OpenAIChatCompletionToolCall,
     tools: list[OpenAIResponseInputTool],
@@ -651,6 +726,15 @@ def is_function_tool_call(
     for t in tools:
         if t.type == "function" and t.name == tool_call.function.name:
             return True
+        if t.type == "namespace":
+            # Namespaced tools are flattened for the backend under a
+            # qualified name; also accept the bare name defensively.
+            if any(
+                f.name == tool_call.function.name
+                or qualified_namespace_tool_name(t.name, f.name) == tool_call.function.name
+                for f in t.tools
+            ):
+                return True
     return False
 
 
@@ -670,13 +754,13 @@ async def run_guardrails(
     if not messages or not moderation_endpoint:
         return None
 
-    import httpx
+    import httpx2
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
+    async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0)) as client:
         try:
             resp = await client.post(moderation_endpoint, json={"input": messages}, headers=headers)
             resp.raise_for_status()
-        except (httpx.HTTPError, httpx.InvalidURL):
+        except (httpx2.HTTPError, httpx2.InvalidURL):
             logger.warning("Failed to call moderation endpoint", endpoint=moderation_endpoint)
             return "Failed to validate content: moderation service unavailable"
 
@@ -772,6 +856,68 @@ def build_summary_prompt(reasoning_text: str, summary_mode: str) -> str:
     )
 
 
+# Ladder for the internal reasoning summarizer call, which should not spend a
+# thinking turn on its own summary. Prefer no reasoning; step down through the
+# OpenAI effort enum while the provider rejects the value; end with no
+# reasoning_effort at all, letting the model/provider's own default apply.
+_SUMMARY_REASONING_EFFORT_LADDER: tuple[Literal["none", "minimal", "low"] | None, ...] = (
+    "none",
+    "minimal",
+    "low",
+    None,
+)
+
+
+def _is_reasoning_effort_rejection(exc: Exception) -> bool:
+    """True when the provider rejected the requested reasoning_effort value.
+
+    Matches errors whose message names the parameter, with a 4xx status when
+    one is available (some SDKs surface the validation message without a
+    status, in which case the parameter mention alone is trusted)."""
+    message = str(exc).lower()
+    if "reasoning_effort" not in message:
+        return False
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(exc, "status", None)
+    return status is None or 400 <= int(status) < 500
+
+
+async def _invoke_summary_call(
+    inference_api: Inference,
+    model: str,
+    prompt_text: str,
+) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
+    """Run the summarizer call, stepping down the reasoning-effort ladder
+    while the provider rejects the requested value."""
+    for effort in _SUMMARY_REASONING_EFFORT_LADDER:
+        summary_params = OpenAIChatCompletionRequestWithExtraBody(
+            model=model,
+            messages=[
+                OpenAISystemMessageParam(
+                    content="You are a helpful assistant that summarizes reasoning traces.",
+                ),
+                OpenAIUserMessageParam(content=prompt_text),
+            ],
+            stream=False,
+            temperature=0.3,
+            reasoning_effort=effort,
+        )
+        try:
+            return await inference_api.openai_chat_completion(summary_params)
+        except Exception as exc:
+            if effort is not None and _is_reasoning_effort_rejection(exc):
+                # Step down silently: a provider without the requested value
+                # is a supported, handled case, not an actionable error.
+                continue
+            logger.exception("Failed to generate reasoning summary")
+            raise
+
+    # Unreachable: the final ladder rung carries no reasoning_effort and raises
+    # on failure instead of retrying.
+    raise RuntimeError("reasoning summary call exhausted the effort ladder without a result")
+
+
 async def summarize_reasoning(
     inference_api: Inference,
     model: str,
@@ -782,23 +928,7 @@ async def summarize_reasoning(
     """Make a second inference call to summarize reasoning content."""
     prompt_text = build_summary_prompt(reasoning_text, summary_mode)
 
-    summary_params = OpenAIChatCompletionRequestWithExtraBody(
-        model=model,
-        messages=[
-            OpenAISystemMessageParam(
-                content="You are a helpful assistant that summarizes reasoning traces.",
-            ),
-            OpenAIUserMessageParam(content=prompt_text),
-        ],
-        stream=False,
-        temperature=0.3,
-    )
-
-    try:
-        summary_result = await inference_api.openai_chat_completion(summary_params)
-    except Exception:
-        logger.exception("Failed to generate reasoning summary")
-        raise
+    summary_result = await _invoke_summary_call(inference_api, model, prompt_text)
 
     if isinstance(summary_result, AsyncIterator):
         raise RuntimeError("Expected non-streaming response from summary call")

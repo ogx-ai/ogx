@@ -6,17 +6,27 @@
 
 from typing import Protocol
 
+from pydantic import BaseModel
 
-class User(Protocol):
-    """Protocol for user identity with principal and attribute information."""
+
+class User(BaseModel):
+    """An authenticated user with a principal identity, optional tenant, and access control attributes."""
 
     principal: str
-    tenant_id: str | None
-    attributes: dict[str, list[str]] | None
+    tenant_id: str | None = None
+    attributes: dict[str, list[str]] | None = None
+
+    def __init__(self, principal: str, attributes: dict[str, list[str]] | None, *, tenant_id: str | None = None):
+        super().__init__(principal=principal, tenant_id=tenant_id, attributes=attributes)
 
 
-class ProtectedResource(Protocol):
-    """Protocol for resources subject to access control."""
+class ProtectedResource:
+    """Base class for resources subject to access control.
+
+    Plain class (not a Protocol) so that Pydantic resource models, SQL records,
+    and route contexts can inherit it nominally; mypy compares protocol
+    attributes invariantly, which the former structural Protocol could not satisfy.
+    """
 
     type: str
     identifier: str
@@ -193,13 +203,15 @@ def parse_condition(condition: str) -> Condition:
             raise ValueError(f"Invalid condition: {condition}")
 
 
-def parse_conditions(conditions: list[str]) -> list[Condition]:
-    """Parse a list of condition strings into Condition objects.
+def parse_conditions(conditions: str | list[str]) -> list[Condition]:
+    """Parse condition strings into Condition objects.
 
     Args:
-        conditions: List of natural language condition strings.
+        conditions: A single natural language condition string, or a list of them.
 
     Returns:
         List of corresponding Condition instances.
     """
+    if isinstance(conditions, str):
+        conditions = [conditions]
     return [parse_condition(c) for c in conditions]

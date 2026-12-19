@@ -16,16 +16,14 @@ can be reached indirectly.
 
 import re
 
-from ogx.core.access_control.conditions import User as ProtocolUser
-from ogx.core.access_control.conditions import parse_conditions
+from ogx.core.access_control.conditions import ProtectedResource, User, parse_conditions
 from ogx.core.access_control.datatypes import RouteAccessRule
-from ogx.core.datatypes import User
 from ogx.log import get_logger
 
 logger = get_logger(name=__name__, category="core::access_control")
 
 
-class _RouteContext:
+class _RouteContext(ProtectedResource):
     """Placeholder resource for route-level condition evaluation.
 
     Route rules don't operate on actual resources, so we use this context object
@@ -36,7 +34,7 @@ class _RouteContext:
     def __init__(self) -> None:
         self.type = "route"
         self.identifier = "route"
-        self.owner: ProtocolUser | None = None
+        self.owner: User | None = None
 
 
 def _route_matches(request_route: str, rule_patterns: str | list[str]) -> bool:
@@ -98,8 +96,7 @@ def _evaluate_conditions(rule: RouteAccessRule, user: User | None) -> bool:
         # At this point, if rule.when exists and we got past the check above,
         # user is guaranteed to be non-None
         assert user is not None
-        conditions_list = rule.when if isinstance(rule.when, list) else [rule.when]
-        conditions = parse_conditions(conditions_list)
+        conditions = parse_conditions(rule.when)
         # For 'when', all conditions must match (AND logic)
         # Note: Since we're checking route access, we don't have a resource,
         # so we create a context object to satisfy the interface
@@ -113,8 +110,7 @@ def _evaluate_conditions(rule: RouteAccessRule, user: User | None) -> bool:
         # At this point, if rule.unless exists and we got past the check above,
         # user is guaranteed to be non-None
         assert user is not None
-        conditions_list = rule.unless if isinstance(rule.unless, list) else [rule.unless]
-        conditions = parse_conditions(conditions_list)
+        conditions = parse_conditions(rule.unless)
         # For 'unless', no conditions should match (NOT logic)
         route_context = _RouteContext()
         for condition in conditions:

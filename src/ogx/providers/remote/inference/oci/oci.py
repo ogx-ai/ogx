@@ -8,7 +8,7 @@
 from collections.abc import Iterable
 from typing import Any
 
-import httpx
+import httpx2
 import oci
 from oci.generative_ai.generative_ai_client import GenerativeAiClient
 from oci.generative_ai.models import ModelCollection
@@ -18,7 +18,7 @@ from ogx.log import get_logger
 from ogx.providers.remote.inference.oci.auth import OciInstancePrincipalAuth, OciUserPrincipalAuth
 from ogx.providers.remote.inference.oci.config import OCIConfig
 from ogx.providers.utils.inference.openai_mixin import OpenAIMixin
-from ogx_api import Model, ModelType
+from ogx_api import Model, ModelType, ProviderSpec
 
 logger = get_logger(name=__name__, category="inference::oci")
 
@@ -32,6 +32,10 @@ MODEL_CAPABILITIES = ["TEXT_GENERATION", "TEXT_SUMMARIZATION", "TEXT_EMBEDDINGS"
 
 class OCIInferenceAdapter(OpenAIMixin):
     """Inference adapter for Oracle Cloud Infrastructure Generative AI."""
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     config: OCIConfig
 
@@ -90,7 +94,7 @@ class OCIInferenceAdapter(OpenAIMixin):
 
         return config
 
-    def _get_auth(self) -> httpx.Auth:
+    def _get_auth(self) -> httpx2.Auth:
         if self.config.oci_auth_type == OCI_AUTH_TYPE_INSTANCE_PRINCIPAL:
             return OciInstancePrincipalAuth()
         elif self.config.oci_auth_type == OCI_AUTH_TYPE_CONFIG_FILE:

@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator
 from enum import Enum
 from typing import Any, Union, get_args, get_origin
 
-import httpx
+import httpx2
 from pydantic import BaseModel, parse_obj_as
 from termcolor import cprint
 
@@ -81,12 +81,12 @@ def create_api_client_class(protocol: type[Any]) -> type[Any]:
             _, sig = self.routes[method_name]
 
             if sig.return_annotation is None:
-                return_type = None
+                return_type: type[Any] | None = None
             else:
                 return_type = extract_non_async_iterator_type(sig.return_annotation)
                 assert return_type, f"Could not extract return type for {sig.return_annotation}"
 
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+            async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0, connect=10.0)) as client:
                 params = self.httpx_request_params(method_name, *args, **kwargs)
                 response = await client.request(**params)
                 response.raise_for_status()
@@ -95,7 +95,11 @@ def create_api_client_class(protocol: type[Any]) -> type[Any]:
                 if j is None:
                     return None
                 # print(f"({protocol.__name__}) Returning {j}, type {return_type}")
-                return parse_obj_as(return_type, j)  # type: ignore[arg-type]
+                if return_type is None:
+                    # A missing return annotation means the endpoint is expected to return
+                    # nothing; keep the historical behavior of validating against NoneType.
+                    return parse_obj_as(type(None), j)
+                return parse_obj_as(return_type, j)
 
         async def _call_streaming(self, method_name: str, *args: Any, **kwargs: Any) -> Any:
             webmethod, sig = self.routes[method_name]
@@ -103,7 +107,7 @@ def create_api_client_class(protocol: type[Any]) -> type[Any]:
             return_type = extract_async_iterator_type(sig.return_annotation)
             assert return_type, f"Could not extract return type for {sig.return_annotation}"
 
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+            async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0, connect=10.0)) as client:
                 params = self.httpx_request_params(method_name, *args, **kwargs)
                 async with client.stream(**params) as response:
                     response.raise_for_status()

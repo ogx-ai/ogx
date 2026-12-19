@@ -6,7 +6,7 @@
 
 import os
 
-from pydantic import AliasChoices, BaseModel, Field, SecretStr
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, SecretStr
 
 from ogx.providers.utils.bedrock.config import BedrockBaseConfig
 
@@ -21,6 +21,10 @@ def _bedrock_bearer_token_from_env() -> SecretStr | None:
 class BedrockProviderDataValidator(BaseModel):
     """Validates provider-specific request data for AWS Bedrock inference."""
 
+    # validate_by_name satisfies the pydantic-mypy dynamic-alias check while
+    # keeping the AliasChoices fallbacks functional
+    model_config = ConfigDict(validate_by_name=True)
+
     aws_bedrock_bearer_token: SecretStr | None = Field(
         default=None,
         alias="aws_bedrock_bearer_token",
@@ -34,6 +38,10 @@ class BedrockProviderDataValidator(BaseModel):
 
 class BedrockConfig(BedrockBaseConfig):
     """Configuration for the AWS Bedrock inference provider."""
+
+    # validate_by_name satisfies the pydantic-mypy dynamic-alias check while
+    # keeping the AliasChoices fallbacks functional
+    model_config = ConfigDict(validate_by_name=True)
 
     auth_credential: SecretStr | None = Field(
         default_factory=_bedrock_bearer_token_from_env,

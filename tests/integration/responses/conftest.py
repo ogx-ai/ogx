@@ -8,13 +8,18 @@ import os
 
 import pytest
 
-from ogx.core.library_client import OGXAsLibraryClient
-
 # Import fixtures from common module to make them available in this test directory
 from tests.integration.fixtures.common import (  # noqa: F401
     openai_client,
-    require_server,
 )
+
+# Item-id semantics fixtures and divergence-marker hook (see the fixtures module)
+from tests.integration.fixtures.item_id_semantics import (  # noqa: F401
+    conversation_registry,
+    id_sem_client,
+    pytest_collection_modifyitems,
+)
+from tests.integration.fixtures.thinking_off import is_library_client
 
 
 def pytest_configure(config):
@@ -33,7 +38,7 @@ def pytest_configure(config):
 @pytest.fixture
 def responses_client(compat_client):
     """Provide a client for responses tests, skipping library client mode."""
-    if isinstance(compat_client, OGXAsLibraryClient):
+    if is_library_client(compat_client):
         pytest.skip("Responses API tests are not supported in library client mode")
     return compat_client
 

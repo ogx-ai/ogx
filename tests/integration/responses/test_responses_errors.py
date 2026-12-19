@@ -44,7 +44,7 @@ See: https://github.com/openai/openai-python/blob/main/src/openai/types/response
 import os
 from typing import get_args
 
-import httpx
+import httpx2
 import pytest
 from openai import APIError, APIStatusError, BadRequestError, NotFoundError
 from openai.types.responses import ResponseError
@@ -194,7 +194,7 @@ class TestResponsesAPIErrors:
     def test_malformed_request_returns_sdk_compatible_error(self, openai_client):
         """Pydantic validation errors return 400 with OpenAI error format, not FastAPI's 422."""
         base_url = str(openai_client.base_url).rstrip("/")
-        response = httpx.post(
+        response = httpx2.post(
             f"{base_url}/responses", json={}, headers={"Authorization": f"Bearer {openai_client.api_key}"}
         )
         assert response.status_code == 400
@@ -376,15 +376,16 @@ class TestResponsesAPIStreamingErrors:
         except (BadRequestError, APIError):
             pytest.skip("Provider doesn't support this request")
 
-    def test_invalid_image_url_returns_image_error(self, openai_client, vision_model_id):
+    def test_invalid_image_url_returns_image_error(self, openai_client, text_model_id):
         """
         Test that an invalid image URL triggers an image-specific error code.
 
-        Requires a vision model. Run with: --vision-model openai/gpt-4o or --setup gpt
+        This is a server spec test: the fetch fails server-side before any
+        model is involved, so any model can be used.
         """
         try:
             stream = openai_client.responses.create(
-                model=vision_model_id,
+                model=text_model_id,
                 input=[
                     {
                         "type": "message",
@@ -419,6 +420,7 @@ class TestResponsesAPIStreamingErrors:
             "invalid_image_url",
             "failed_to_download_image",
             "invalid_image",
+            "image_file_not_found",
             # TODO: remove internal_error once streaming.py uses spec-compliant error codes
             "internal_error",
             "server_error",
@@ -428,15 +430,18 @@ class TestResponsesAPIStreamingErrors:
 
         pytest.fail(f"Expected image error code, got '{error_code}'. Message: {terminal.response.error.message}")
 
-    def test_invalid_base64_image_returns_image_error(self, openai_client, vision_model_id):
+    def test_invalid_base64_image_returns_structured_error(self, openai_client, text_model_id):
         """
-        Test that invalid base64 image data triggers an image-specific error code.
+        Test that invalid base64 image data triggers a structured, spec-valid error.
 
-        Requires a vision model. Run with: --vision-model openai/gpt-4o or --setup gpt
+        The server forwards data URLs to the provider without validating them,
+        so the rejection comes from the provider: its 400 is mapped to an
+        in-spec code (e.g. server_error). Any model can be used since no
+        model processes the payload.
         """
         try:
             stream = openai_client.responses.create(
-                model=vision_model_id,
+                model=text_model_id,
                 input=[
                     {
                         "type": "message",
@@ -484,15 +489,19 @@ class TestResponsesAPIStreamingErrors:
 
         pytest.fail(f"Expected image error code, got '{error_code}'. Message: {terminal.response.error.message}")
 
-    def test_non_vision_model_returns_error_for_image_input(self, openai_client, text_model_id):
+    def test_non_vision_model_returns_error_for_image_input(self, openai_client, non_vision_model_id):
         """
-        Test that non-vision models return an appropriate error when given image input.
+        Test that a text model which cannot process images returns an appropriate,
+        structured error when given image input, rather than dropping the image or
+        returning an unstructured failure.
 
-        Non-vision models should return either:
-        - 'server_error': Generic error when code is missing or model can't process images
-        - Provider-specific codes like 'invalid_value' may also be returned
-
-        The message field will contain the actual error details from the provider.
+        The model comes from the lane's ``non_vision_model_id`` fixture
+        (``--non-vision-model``): a model guaranteed to not support image input.
+        No setup declares one, so the test skips unless the flag is passed. It
+        also skips when the failure carries any image-specific error code — those
+        mean the image pipeline was engaged (by server or provider), so the
+        outcome says nothing about the model's vision capability. Image codes are
+        taken from the OpenAI ResponseError spec, so they stay in sync with it.
         """
         # Valid error codes for non-vision models receiving image input
         # Provider may return specific codes like 'invalid_value' for image input errors
@@ -503,9 +512,14 @@ class TestResponsesAPIStreamingErrors:
             "internal_error",
         }
 
+        # Image-specific codes from the ResponseError spec: the server or provider
+        # engaged the image pipeline (fetch failed, image rejected, ...), which
+        # means the model is at least image-capable — skip rather than fail.
+        image_error_codes = {code for code in VALID_OPENAI_RESPONSE_ERROR_CODES if "image" in code}
+
         try:
             stream = openai_client.responses.create(
-                model=text_model_id,
+                model=non_vision_model_id,
                 input=[
                     {
                         "type": "message",
@@ -542,19 +556,20 @@ class TestResponsesAPIStreamingErrors:
         if error_code in expected_non_vision_codes:
             return
 
-        # Image-specific codes indicate the model supports vision
-        image_error_codes = {"invalid_image_url", "invalid_image", "failed_to_download_image"}
         if error_code in image_error_codes:
-            pytest.skip(f"Model supports vision (returned '{error_code}')")
+            pytest.skip(f"Image pipeline engaged, cannot test non-vision behavior (returned '{error_code}')")
 
         pytest.fail(f"Unexpected error code: {error_code}")
 
-    def test_non_vision_model_with_base64_image_returns_server_error(self, openai_client, text_model_id):
+    def test_non_vision_model_with_base64_image_returns_server_error(self, openai_client, non_vision_model_id):
         """
-        Test that non-vision models return 'server_error' when given base64 image input.
+        Test that a text model which cannot process images returns 'server_error'
+        when given valid base64 image input, with the actual provider error details
+        in the message.
 
-        When a non-vision model receives a valid image, we return 'server_error' as the
-        generic code, but the message contains the actual error details from the provider.
+        The model comes from the lane's ``non_vision_model_id`` fixture
+        (``--non-vision-model``): a model guaranteed to not support image input.
+        No setup declares one, so the test skips unless the flag is passed.
         """
         # A tiny valid 1x1 red PNG as base64
         base64_image = (
@@ -564,9 +579,14 @@ class TestResponsesAPIStreamingErrors:
         # Provider may return specific codes like 'invalid_value' for image input errors
         expected_codes = {"server_error", "invalid_value"}
 
+        # Image-specific codes from the ResponseError spec: the server or provider
+        # engaged the image pipeline, so the outcome says nothing about the model's
+        # vision capability — skip rather than fail.
+        image_error_codes = {code for code in VALID_OPENAI_RESPONSE_ERROR_CODES if "image" in code}
+
         try:
             stream = openai_client.responses.create(
-                model=text_model_id,
+                model=non_vision_model_id,
                 input=[
                     {
                         "type": "message",
@@ -602,8 +622,7 @@ class TestResponsesAPIStreamingErrors:
         if error_code in expected_codes:
             return  # Test passed
 
-        # Image-specific codes indicate the model supports vision
-        if error_code in VALID_OPENAI_RESPONSE_ERROR_CODES:
-            pytest.skip(f"Model supports vision (returned '{error_code}')")
+        if error_code in image_error_codes:
+            pytest.skip(f"Image pipeline engaged, cannot test non-vision behavior (returned '{error_code}')")
 
         pytest.fail(f"Expected 'server_error' or 'invalid_value', got '{error_code}'. Message: {error_message}")

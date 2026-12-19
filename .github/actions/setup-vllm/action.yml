@@ -1,29 +1,347 @@
-name: Setup VLLM
-description: Start VLLM
+name: Setup vLLM
+description: Install a pinned vLLM CPU wheel and model weights natively on the runner and start the server (no container)
+inputs:
+  port:
+    description: 'Port for the vLLM server'
+    required: false
+    default: '8000'
+  workdir:
+    description: 'Directory for the vLLM virtualenv, wheel, model weights and server log'
+    required: false
+    default: '${{ runner.temp }}/vllm'
+  suite:
+    description: 'Test suite to serve: systemone runs the Tev1 decision model instead of Qwen3.5-0.8B'
+    required: false
+    default: ''
 runs:
   using: "composite"
   steps:
-    - name: Start VLLM
+    - name: Emit runner diagnostics
       shell: bash
       run: |
-        # Start vllm container
-        docker run -d \
-          --name vllm \
-          -p 8000:8000 \
-          --privileged=true \
-          quay.io/opendatahub/vllm-cpu:Qwen3-0.6B-granite-embedding-125m-english \
-          --host 0.0.0.0 \
-          --port 8000 \
-          --enable-auto-tool-choice \
-          --tool-call-parser hermes \
-          --reasoning-parser deepseek_r1 \
-          --model /root/.cache/Qwen/Qwen3-0.6B \
-          --served-model-name Qwen/Qwen3-0.6B \
-          --max-model-len 8192
+        set -euo pipefail
+        # Runner topology never changes during a job. The diagnostics used to live in
+        # the failure-only log dump, so healthy jobs revealed nothing about which chip
+        # or allocation size they got (which is exactly what startup flakes depend on).
+        # Capture it up front so both success and failure logs carry it, and so the
+        # memory snapshot is a clean baseline before the server starts.
+        echo "::group::Runner diagnostics (CPU/NUMA/memory)"
+        nproc
+        lscpu 2>/dev/null | grep -E "Model name|^CPU\(s\):|Thread\(s\)|Core\(s\)|Socket\(s\)|NUMA node" || true
+        lscpu -e=CPU,NODE,SOCKET 2>/dev/null | head -12 || true
+        for f in /sys/devices/system/node/node*/meminfo; do
+          [ -r "$f" ] || continue
+          echo "$f:"
+          grep -E "MemTotal|MemFree|MemAvailable" "$f"
+        done
+        free -h
+        echo "::endgroup::"
 
-          # Wait for vllm to be ready
-          echo "Waiting for vllm to be ready..."
-          timeout 900 bash -c 'until curl -f http://localhost:8000/health; do
-            echo "Waiting for vllm..."
-            sleep 5
-          done'
+    - name: Install vLLM 0.34.0 (CPU x86_64) and download model weights
+      shell: bash
+      run: |
+        set -euo pipefail
+        WORKDIR="${{ inputs.workdir }}"
+        SUITE="${{ inputs.suite }}"
+        mkdir -p "$WORKDIR"
+
+        # uv pip install run from inside the project applies the project's dependency
+        # constraints to the resolution even with --python pointing at this isolated
+        # venv, so a project pin (e.g. a transformers floor) can make the vLLM wheel
+        # unsatisfiable. Run from $WORKDIR, outside the project, so the server venv
+        # resolves its own self-consistent dependency set.
+        cd "$WORKDIR"
+
+        # Fail loudly if an artifact on disk doesn't match its pinned sha256. TLS
+        # protects the download in transit; pinning the content also catches a
+        # swapped or re-uploaded asset.
+        verify() {
+          echo "$2  $1" | sha256sum -c - \
+            || { echo "Failed to verify sha256 for $1 (expected $2)" >&2; exit 1; }
+        }
+
+        # 1. vLLM CPU wheel, pinned to the official 0.34.0 GitHub release asset.
+        #    Verify the hash BEFORE installing so we never install unauthenticated bytes.
+        #    Transitive dependencies are resolved by uv; only vLLM itself is hash-pinned.
+        WHEEL_NAME="vllm-0.34.0+cpu-cp38-abi3-manylinux_2_39_x86_64.whl"
+        WHEEL="$WORKDIR/$WHEEL_NAME"
+        WHEEL_SHA=47fc0adfbbb00168d5a755b08a4b5fbde7e180c91c0a065221e7a253b8bbb5ff
+        [ -f "$WHEEL" ] || curl -fsSL --retry 3 -o "$WHEEL" \
+          "https://github.com/vllm-project/vllm/releases/download/v0.34.0/$WHEEL_NAME"
+        verify "$WHEEL" "$WHEEL_SHA"
+
+        # Isolated venv: vLLM pins its own torch, which must not leak into the project env.
+        [ -d "$WORKDIR/venv" ] || uv venv --python 3.13 "$WORKDIR/venv"
+        uv pip install --python "$WORKDIR/venv/bin/python" --torch-backend cpu "$WHEEL"
+        "$WORKDIR/venv/bin/vllm" --version
+
+        if [ "$SUITE" = "systemone" ]; then
+          # 2. togethercomputer/Tev1-0.8B-experimental, pinned to an immutable HuggingFace
+          #    commit. A Qwen3.5 (Qwen3_5ForConditionalGeneration) fine-tune, one of the
+          #    architectures vLLM's structured decisions API (/v1/systemone) recognizes out
+          #    of the box via its NextTokenStrategy -- no extra serve flags needed, since
+          #    vLLM's logprobs_mode already defaults to raw_logprobs (the mode that
+          #    strategy requires). Download if missing, but always re-verify the on-disk
+          #    file (catches a corrupt cached copy).
+          REV=6bb2dff14b38fea90ddb14d870166ccaf77374e9
+          MODEL_DIR="$WORKDIR/models/Tev1-0.8B-experimental"
+          mkdir -p "$MODEL_DIR"
+          get_file() {
+            dest="$MODEL_DIR/$1"
+            [ -f "$dest" ] || curl -fsSL --retry 3 --max-time 900 -o "$dest" \
+              "https://huggingface.co/togethercomputer/Tev1-0.8B-experimental/resolve/$REV/$1"
+            verify "$dest" "$2"
+          }
+          get_file config.json b90b86f35c8e6925ef74ee04d0e758f0a845c83a42089ad82bbaa948de9b4204
+          get_file tokenizer_config.json 4ed764fafae09ed7390f85ab1ddc28baa34a4805b4119048ba8d922abaaebcaf
+          get_file vocab.json ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003
+          get_file merges.txt a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d
+          get_file model.safetensors.index.json d8a08838a613b025eb7952ed9db11696213e57e76a375661ef5c12f9dd5dcf4e
+          get_file chat_template.jinja d78de6bee4c952ca3145eb161921560a6ede7b59a34e7e4be815f3c5386b4364
+          get_file model.safetensors-00001-of-00001.safetensors 197de1eb141b93984a15e2def8a840726c5dd1349ea4e1b73b8e53abb9257408
+          get_file tokenizer.json 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42
+          # Tev1 is a Qwen3.5-VL (multimodal) checkpoint; vLLM builds its
+          # Qwen3VLProcessor from these at engine init and crashes without them.
+          get_file preprocessor_config.json 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516
+          get_file video_preprocessor_config.json 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13
+        else
+          # 2. Qwen/Qwen3.5-0.8B, pinned to an immutable HuggingFace commit. Download if
+          #    missing, but always re-verify the on-disk file (catches a corrupt cached copy).
+          #    Qwen3.5 is a vision-language checkpoint (Qwen3_5ForConditionalGeneration);
+          #    vLLM builds its processor from the preprocessor configs at engine init and
+          #    crashes without them (same as the Tev1 lane above).
+          REV=2fc06364715b967f1860aea9cf38778875588b17
+          MODEL_DIR="$WORKDIR/models/Qwen3.5-0.8B"
+          mkdir -p "$MODEL_DIR"
+          get_file() {
+            dest="$MODEL_DIR/$1"
+            [ -f "$dest" ] || curl -fsSL --retry 3 --max-time 900 -o "$dest" \
+              "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/$REV/$1"
+            verify "$dest" "$2"
+          }
+          get_file config.json b90b86f35c8e6925ef74ee04d0e758f0a845c83a42089ad82bbaa948de9b4204
+          get_file chat_template.jinja 273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80
+          get_file merges.txt a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d
+          get_file model.safetensors.index.json d8a08838a613b025eb7952ed9db11696213e57e76a375661ef5c12f9dd5dcf4e
+          get_file preprocessor_config.json 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516
+          get_file video_preprocessor_config.json 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13
+          get_file tokenizer_config.json 49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c
+          get_file vocab.json ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003
+          get_file tokenizer.json 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42
+          get_file model.safetensors-00001-of-00001.safetensors 04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696
+        fi
+
+    - name: Start vLLM decision server
+      if: ${{ inputs.suite == 'systemone' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        WORKDIR="${{ inputs.workdir }}"
+        PORT="${{ inputs.port }}"
+
+        # setsid + nohup fully detach the server from this step's process group so it
+        # keeps running after the step's shell exits (unlike a plain `&`). No chat/tool/
+        # reasoning flags: those are the chat-serving path's own concerns and don't apply
+        # to a decision checkpoint served for /v1/systemone.
+        #
+        # --enforce-eager: Tev1's hybrid GDN/Mamba (linear-attention) layers stall
+        # torch.compile's inductor warmup on the runner's single bound core, so engine
+        # init never finishes (no shm broadcast block, health never comes up). The eager
+        # path skips compilation and starts in seconds; the perf cost is irrelevant for a
+        # 0.8B decision model.
+        #
+        # --mm-processor-kwargs '{"max_pixels": 200704}': Tev1 is a VL architecture, so
+        # vLLM profiles the multimodal encoder cache with a max-size dummy image. At the
+        # processor default (longest_edge 16777216 px = 4096x4096 = 65k raw patches) the
+        # vision tower's O(n^2) global attention takes far longer than the 15-minute
+        # startup budget on the runner's single bound core. Cap vision input at 448x448
+        # (196 tokens); the /v1/systemone judgment path is text-only, so the vision path
+        # is never exercised.
+        #
+        # VLLM_CPU_OMP_THREADS_BIND: auto-setup gives the single worker one core, and a
+        # GDN judgment call on one core is far too slow for a client read timeout. Bind
+        # all 4 runner cores to the worker so decode runs ~4x faster.
+        VLLM_CPU_OMP_THREADS_BIND='0-3' \
+        HF_HUB_OFFLINE=1 setsid nohup "$WORKDIR/venv/bin/vllm" serve "$WORKDIR/models/Tev1-0.8B-experimental" \
+          --host 127.0.0.1 \
+          --port "$PORT" \
+          --served-model-name togethercomputer/Tev1-0.8B-experimental \
+          --max-model-len 8192 \
+          --gpu-memory-utilization 0.5 \
+          --enforce-eager \
+          --mm-processor-kwargs '{"max_pixels": 200704}' \
+          < /dev/null > "$WORKDIR/vllm.log" 2>&1 &
+        VLLM_PID=$!
+        echo "vLLM launched (detached, pid $VLLM_PID)"
+
+        dump_log() {
+          # Runner diagnostics are emitted unconditionally in a step up front; only the
+          # server log is failure-specific here.
+          echo "::group::vLLM server log"
+          cat "$WORKDIR/vllm.log" >&2
+          echo "::endgroup::"
+        }
+
+        echo "Waiting for vLLM to be ready..."
+        ready=false
+        for _ in $(seq 1 180); do
+          if curl -fsS "http://localhost:$PORT/health" >/dev/null 2>&1; then
+            ready=true
+            break
+          fi
+          if ! kill -0 "$VLLM_PID" 2>/dev/null; then
+            echo "Failed to start vLLM: process exited." >&2
+            dump_log
+            exit 1
+          fi
+          sleep 5
+        done
+        if [ "$ready" != "true" ]; then
+          echo "Failed to start vLLM within 15 minutes." >&2
+          dump_log
+          exit 1
+        fi
+
+        curl -fsS "http://localhost:$PORT/v1/models" | grep -q "togethercomputer/Tev1-0.8B-experimental"
+        echo "vLLM decision server ready on :$PORT"
+
+    - name: Start vLLM server
+      if: ${{ inputs.suite != 'systemone' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        WORKDIR="${{ inputs.workdir }}"
+        PORT="${{ inputs.port }}"
+
+        # On the CPU backend --gpu-memory-utilization is the fraction of host RAM vLLM
+        # reserves. The 0.92 default exceeds what a 16GB runner has free at startup.
+        #
+        # setsid + nohup fully detach the server from this step's process group so it
+        # keeps running after the step's shell exits (unlike a plain `&`). The weights
+        # are served from the hash-verified local directory, so HF is never contacted.
+        #
+        # KNOWN BUG: while --reasoning-parser is set, vLLM silently ignores structured
+        # outputs on /v1/completions (vllm-project/vllm#57726).
+        # test_openai_completion_guided_choice skips on vllm because of this; drop the
+        # flag (and the skip) once the fix is in the pinned release.
+        #
+        # --tool-call-parser qwen3_coder: the Qwen-native engine parser (xgrammar
+        # structural tags). In xgrammar 0.2.8 (a hard dependency of this vLLM pin) its
+        # qwen_3_coder tag uses the same builder as the qwen_3_5 tag — this model's own
+        # tag variant — so tool calls are grammar-constrained to the exact
+        # <tool_call> format instead of
+        # being text-parsed. The hermes parser (the old value) mis-parses the model's
+        # tool JSON on the template's newline framing and 500s on the tool tests.
+        # qwen3_json is not an alternative: it is an alias of hermes in vLLM, with an
+        # upstream TODO for a dedicated Qwen JSON parser unresolved as of 0.34.0.
+        # The tool tag is built with the reasoning prefix off, so the free-text span
+        # leading a call (the model's thinking block) is unconstrained — no conflict
+        # with the enable_thinking prompt suffix below.
+        #
+        # --default-chat-template-kwargs '{"enable_thinking": true}': the model's
+        # chat template only enters thinking mode when the enable_thinking variable
+        # is set, and no vLLM component sets it (the /v1/messages passthrough leaves
+        # it unset when the request carries no thinking config). Ollama's Qwen3.5
+        # renderer thinks by default, so an identical multi-turn prompt reaches this
+        # model with a different final line on the two lanes: with thinking off, the
+        # 0.8B model answers "What is my name?" with its own identity instead of
+        # recalling the earlier turns (test_messages_non_streaming_multi_turn; the
+        # same failure predates this model — the Qwen3-0.6B recording shows it). The
+        # flag makes vLLM render the thinking suffix like ollama does; it is merged
+        # into every request's chat_template_kwargs, request values taking
+        # precedence.
+        #
+        # --reasoning-parser qwen3: the model's own parser, not deepseek_r1. The
+        # legacy deepseek_r1 parser is request-blind and its non-streaming path
+        # assumes that an output with no think-end tag is entirely reasoning: a
+        # thinking-off request (the structured-output test sends
+        # chat_template_kwargs enable_thinking:false) came back with its entire
+        # grammar-constrained answer in the reasoning field and content null —
+        # and the same response in content when streamed, so the two paths
+        # disagreed. The qwen3 parser is built per request with the request's
+        # effective chat_template_kwargs: thinking off puts the whole response in
+        # content (both modes); thinking on splits at the think-end tag exactly as
+        # deepseek_r1 does, so the existing vllm recordings are unaffected.
+        #
+        # --enforce-eager: the compiled (torch.compile/inductor) path AOT-compiles
+        # kernels with g++ at engine init, which a 4-vCPU runner allocation cannot
+        # finish inside the 15-minute startup budget (the engine stalls with "No
+        # available shared memory broadcast block" spam and /health never comes up;
+        # oneDNN's failed primitive creation pushes vLLM onto the slow compiled
+        # fallback, so it is not avoided on the chips where it happens). The systemone
+        # lane already runs eager for the same reason (see above); the perf cost is
+        # irrelevant for a sub-1B test server.
+        #
+        # --mm-processor-kwargs '{"max_pixels": 200704}': Qwen3.5 is a VL
+        # architecture, so vLLM profiles the multimodal encoder cache with a
+        # max-size dummy image. At the processor default (longest_edge 16777216
+        # px = 4096x4096 = 65k raw patches) the vision tower's O(n^2) global
+        # attention takes far longer than the 15-minute startup budget on the
+        # runner's single bound core (same stall the systemone lane documents
+        # above). Cap vision input at 448x448 (196 tokens); the text-only
+        # inference/reasoning/messages lanes never exercise the vision path.
+        #
+        # VLLM_CPU_OMP_THREADS_BIND: auto-setup gives the single worker one
+        # core, which stretches the oneDNN JIT compile and kernel warmup past
+        # the startup budget. Bind all 4 runner cores (same as systemone).
+        #
+        # OMP_NUM_THREADS: vLLM's EngineCore otherwise "Reducing[s] Torch
+        # threads from N to 1 for serving", so decode would run on a single
+        # core at ~6 tok/s; the thinking model's multi-thousand-token
+        # reasoning blocks would then outlast the 900s client timeout.
+        # Setting OMP_NUM_THREADS externally overrides the reduction and
+        # keeps all 4 bound cores in the decode loop (~20+ tok/s).
+        #
+        # --max-model-len 16384: the model thinks before answering and the
+        # longest recorded reasoning blocks run past 5k tokens, so the 8192
+        # budget (prompt + thinking + answer) truncates the slow ones. 16k
+        # is the same context the llama-cpp and ollama lanes run.
+        OMP_NUM_THREADS=4 \
+        VLLM_CPU_OMP_THREADS_BIND='0-3' \
+        HF_HUB_OFFLINE=1 setsid nohup "$WORKDIR/venv/bin/vllm" serve "$WORKDIR/models/Qwen3.5-0.8B" \
+          --host 127.0.0.1 \
+          --port "$PORT" \
+          --served-model-name Qwen/Qwen3.5-0.8B \
+          --enable-auto-tool-choice \
+          --tool-call-parser qwen3_coder \
+          --default-chat-template-kwargs '{"enable_thinking": true}' \
+          --reasoning-parser qwen3 \
+          --max-model-len 16384 \
+          --mm-processor-kwargs '{"max_pixels": 200704}' \
+          --gpu-memory-utilization 0.5 \
+          --enforce-eager \
+          < /dev/null > "$WORKDIR/vllm.log" 2>&1 &
+        VLLM_PID=$!
+        echo "vLLM launched (detached, pid $VLLM_PID)"
+
+        # The root cause of a startup failure (e.g. a worker crash) sits well above the
+        # final stack trace, so dump the whole log rather than just its tail. Runner
+        # diagnostics are emitted unconditionally in a step up front.
+        dump_log() {
+          echo "::group::vLLM server log"
+          cat "$WORKDIR/vllm.log" >&2
+          echo "::endgroup::"
+        }
+
+        echo "Waiting for vLLM to be ready..."
+        ready=false
+        for _ in $(seq 1 180); do
+          if curl -fsS "http://localhost:$PORT/health" >/dev/null 2>&1; then
+            ready=true
+            break
+          fi
+          if ! kill -0 "$VLLM_PID" 2>/dev/null; then
+            echo "Failed to start vLLM: process exited." >&2
+            dump_log
+            exit 1
+          fi
+          sleep 5
+        done
+        if [ "$ready" != "true" ]; then
+          echo "Failed to start vLLM within 15 minutes." >&2
+          dump_log
+          exit 1
+        fi
+
+        curl -fsS "http://localhost:$PORT/v1/models" | grep -q "Qwen/Qwen3.5-0.8B"
+        echo "vLLM ready on :$PORT"

@@ -16,10 +16,10 @@ which prevents two workers from running the same job.
 import time
 import uuid
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.log import get_logger
 from ogx_api.common.job_types import JobStatus
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, SqlStore
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, SqlStore, SqlValue
 
 from .models import JobRecord
 
@@ -315,7 +315,7 @@ class JobQueue:
             "status IN (:completed, :failed, :cancelled) AND cleaned_at IS NULL "
             "AND (cleanup_owner IS NULL OR cleanup_lease_expires_at < :now)"
         )
-        params = {
+        params: dict[str, SqlValue] = {
             "completed": JobStatus.completed.value,
             "failed": JobStatus.failed.value,
             "cancelled": JobStatus.cancelled.value,
@@ -422,8 +422,8 @@ class JobQueue:
         after: str | None = None,
         limit: int | None = None,
     ) -> tuple[list[JobRecord], bool]:
-        where_sql = None
-        where_sql_params = None
+        where_sql: str | None = None
+        where_sql_params: dict[str, SqlValue] | None = None
         if after is not None:
             cursor = await self.get_scoped(after, api, provider_id, authenticated_user)
             if cursor is None:

@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.core.jobs.file_processor_proxy import FileProcessorJobProxy
 from ogx.core.jobs.queue import JobQueue
 from ogx.core.request_headers import RequestProviderDataContext

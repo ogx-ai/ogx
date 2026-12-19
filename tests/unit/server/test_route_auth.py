@@ -9,13 +9,13 @@ from unittest.mock import Mock
 import pytest
 from fastapi import FastAPI
 
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import RouteAccessRule, RouteScope
 from ogx.core.access_control.route_access import _route_matches, is_route_allowed
 from ogx.core.datatypes import (
     AuthenticationConfig,
     AuthProviderType,
     CustomAuthConfig,
-    User,
 )
 from ogx.core.server.auth import (
     AuthenticationMiddleware,

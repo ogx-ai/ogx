@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
-import httpx
+import httpx2
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 from openai.types.chat import ChatCompletionChunk
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
@@ -25,6 +25,7 @@ from ogx.providers.utils.inference.http_client import (
     build_network_client_kwargs,
 )
 from ogx.providers.utils.inference.model_registry import RemoteInferenceProviderConfig
+from ogx.providers.utils.inference.models_dev_registry import supports_reasoning
 from ogx.providers.utils.inference.openai_compat import (
     get_stream_options_for_telemetry,
     prepare_openai_completion_params,
@@ -46,6 +47,7 @@ from ogx_api import (
     OpenAIMessageParam,
     validate_embeddings_input_is_text,
 )
+from ogx_api.common.errors import ImageFetchError
 from ogx_api.messages.models import (
     AnthropicCountTokensRequest,
     AnthropicCountTokensResponse,
@@ -277,7 +279,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                     extra_params["http_client"], self.config.network
                 )
         elif network_kwargs:
-            extra_params["http_client"] = httpx.AsyncClient(**network_kwargs)
+            extra_params["http_client"] = httpx2.AsyncClient(**network_kwargs)
         else:
             extra_params["http_client"] = DefaultAsyncHttpxClient(verify=self.shared_ssl_context)
 
@@ -290,6 +292,23 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         self._cached_client = client
         self._cached_client_key = cache_key
         return client
+
+    def _build_httpx_client_kwargs(self, default_timeout: float | None = None) -> dict[str, Any]:
+        """Build ``httpx2.AsyncClient`` kwargs for ad-hoc calls outside the OpenAI client.
+
+        Health checks, Anthropic passthrough and rerank build their own client, which must
+        apply ``config.network`` (proxy, TLS, headers, timeout, pool limits). TLS verification
+        uses the shared SSL context unless ``network.tls`` configures its own, so setting only a
+        proxy, headers, a timeout or limits does not silently change how certificates are checked.
+
+        ``default_timeout`` (seconds) is the call's own timeout and only applies when
+        ``network.timeout`` is unset: an operator-configured timeout takes precedence.
+        """
+        kwargs = build_network_client_kwargs(self.config.network)
+        kwargs.setdefault("verify", self.shared_ssl_context)
+        if default_timeout is not None:
+            kwargs.setdefault("timeout", httpx2.Timeout(default_timeout))
+        return kwargs
 
     def _get_api_key_from_config_or_provider_data(self) -> str | None:
         api_key = self.get_api_key()
@@ -327,6 +346,22 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                 last_model = None
                 try:
                     async for chunk in resp:
+                        if (
+                            isinstance(chunk, ChatCompletionChunk)
+                            and not chunk.object
+                            and not chunk.choices
+                            and chunk.usage is None
+                        ):
+                            # Azure OpenAI emits prompt-filter results as an
+                            # initial chunk with an empty object discriminator,
+                            # empty choices, and zeroed identifying fields. It
+                            # carries no completion data and violates the wire
+                            # contract, so strict clients can't consume it (the
+                            # generated OGX client falls back to raw dicts).
+                            # Drop it instead of forwarding an out-of-spec
+                            # event; the filter results are not part of the
+                            # OGX API surface.
+                            continue
                         if new_id:
                             chunk.id = new_id
                         if fix_usage and chunk.usage is not None:
@@ -422,8 +457,9 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                         if c.type == "image_url" and c.image_url and c.image_url.url and "http" in c.image_url.url:
                             localize_result = await localize_image_content(c.image_url.url)
                             if localize_result is None:
-                                raise ValueError(
-                                    f"Failed to localize image content from {c.image_url.url[:42]}{'...' if len(c.image_url.url) > 42 else ''}"
+                                raise ImageFetchError(
+                                    f"Failed to localize image content from {c.image_url.url[:42]}{'...' if len(c.image_url.url) > 42 else ''}",
+                                    code="invalid_image_url",
                                 )
                             content, format = localize_result
                             c.image_url.url = f"data:image/{format};base64,{base64.b64encode(content).decode('utf-8')}"
@@ -624,19 +660,24 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         """Handle Anthropic Messages API via translation to OpenAI chat completions."""
         from ogx.providers.utils.inference.anthropic_translation import (
             anthropic_request_to_openai,
+            is_thinking_requested,
             openai_response_to_anthropic,
             openai_stream_to_anthropic,
         )
 
-        openai_params = anthropic_request_to_openai(params)
+        include_thinking = is_thinking_requested(params.thinking)
+        # reasoning_capable must reflect the model, not whether thinking was
+        # requested: an explicit thinking-disable (type "disabled") still needs
+        # the model's reasoning capability to map to a wire-level off.
+        openai_params = anthropic_request_to_openai(params, reasoning_capable=supports_reasoning(params.model))
         self._validate_model_allowed(openai_params.model)
 
         result = await self.openai_chat_completion(openai_params)
 
         if isinstance(result, AsyncIterator):
-            return openai_stream_to_anthropic(result, params.model)
+            return openai_stream_to_anthropic(result, params.model, include_thinking=include_thinking)
 
-        return openai_response_to_anthropic(result, params.model)
+        return openai_response_to_anthropic(result, params.model, include_thinking=include_thinking)
 
     async def anthropic_count_tokens(
         self,
@@ -658,7 +699,12 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         if not isinstance(result, AnthropicMessageResponse):
             raise RuntimeError("Received streaming response from non-streaming request")
 
-        return AnthropicCountTokensResponse(input_tokens=result.usage.input_tokens)
+        # The round-trip usage follows Anthropic semantics, where input_tokens
+        # excludes the backend's prompt-prefix-cache portion
+        # (cache_read_input_tokens, e.g. llama.cpp's unified KV template cache);
+        # the count covers the whole prompt, so the cached portion is added back.
+        usage = result.usage
+        return AnthropicCountTokensResponse(input_tokens=usage.input_tokens + (usage.cache_read_input_tokens or 0))
 
     #
     # The model_dump implementations are to avoid serializing the extra fields,

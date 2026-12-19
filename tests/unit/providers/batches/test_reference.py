@@ -70,13 +70,21 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import RouteAccessRule, RouteScope
-from ogx.core.datatypes import User
 from ogx.core.request_headers import RequestProviderDataContext, get_authenticated_user
 from ogx_api import (
     BatchNotFoundError,
     BatchObject,
     ConflictError,
+    OpenAIChatCompletion,
+    OpenAIChatCompletionResponseMessage,
+    OpenAIChoice,
+    OpenAICompletion,
+    OpenAICompletionChoice,
+    OpenAIEmbeddingData,
+    OpenAIEmbeddingsResponse,
+    OpenAIEmbeddingUsage,
     ResourceNotFoundError,
     RouteAccessDeniedError,
 )
@@ -940,7 +948,7 @@ class TestReferenceBatchesImpl:
         provider.files_api.openai_retrieve_file_content = AsyncMock(return_value=mock_file_content)
         provider.files_api.openai_upload_file = AsyncMock(return_value=MagicMock(id="file_output_123"))
         provider.inference_api.openai_embeddings = AsyncMock(
-            return_value=MagicMock(model_dump_json=MagicMock(return_value="{}"))
+            return_value=MagicMock(model_dump=MagicMock(return_value={}))
         )
 
         alice = User(principal="alice", attributes={"roles": ["alice-role"]})
@@ -970,3 +978,135 @@ class TestReferenceBatchesImpl:
             )
         )
         assert batch.endpoint == "/v1/embeddings"
+
+
+_CHAT_COMPLETION = OpenAIChatCompletion(
+    id="chatcmpl-1",
+    created=0,
+    model="test-model",
+    choices=[
+        OpenAIChoice(
+            index=0,
+            finish_reason="stop",
+            message=OpenAIChatCompletionResponseMessage(content="Hello there"),
+        )
+    ],
+)
+_COMPLETION = OpenAICompletion(
+    id="cmpl-1",
+    created=0,
+    model="test-model",
+    choices=[OpenAICompletionChoice(index=0, finish_reason="stop", text="Hello there")],
+)
+_EMBEDDINGS = OpenAIEmbeddingsResponse(
+    data=[OpenAIEmbeddingData(embedding=[0.5, 0.25], index=0)],
+    model="test-model",
+    usage=OpenAIEmbeddingUsage(prompt_tokens=2, total_tokens=2),
+)
+
+
+@pytest.mark.parametrize(
+    "endpoint, body, inference_method, inference_result, read_value",
+    [
+        (
+            "/v1/chat/completions",
+            {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]},
+            "openai_chat_completion",
+            _CHAT_COMPLETION,
+            lambda b: b["choices"][0]["message"]["content"],
+        ),
+        (
+            "/v1/completions",
+            {"model": "test-model", "prompt": "Hi"},
+            "openai_completion",
+            _COMPLETION,
+            lambda b: b["choices"][0]["text"],
+        ),
+        (
+            "/v1/embeddings",
+            {"model": "test-model", "input": "Hi"},
+            "openai_embeddings",
+            _EMBEDDINGS,
+            lambda b: b["data"][0]["embedding"],
+        ),
+    ],
+)
+async def test_output_file_response_body_is_a_json_object(
+    provider, endpoint, body, inference_method, inference_result, read_value
+):
+    """OpenAI batch output lines carry response.body as an object, not a JSON-encoded string."""
+    provider.files_api.openai_retrieve_file = AsyncMock()
+    input_line = {"custom_id": "req-1", "method": "POST", "url": endpoint, "body": body}
+    provider.files_api.openai_retrieve_file_content = AsyncMock(
+        return_value=MagicMock(body=json.dumps(input_line).encode())
+    )
+    uploaded: dict[str, bytes] = {}
+
+    async def upload(request, file):
+        uploaded[file.filename] = await file.read()
+        return MagicMock(id=f"file-{len(uploaded)}")
+
+    provider.files_api.openai_upload_file = AsyncMock(side_effect=upload)
+    setattr(provider.inference_api, inference_method, AsyncMock(return_value=inference_result))
+
+    batch = await provider.create_batch(
+        CreateBatchRequest(input_file_id="file-in", endpoint=endpoint, completion_window="24h")
+    )
+    await provider._process_batch_impl(batch.id)
+
+    retrieved = await provider.retrieve_batch(RetrieveBatchRequest(batch_id=batch.id))
+    assert retrieved.status == "completed"
+    output = json.loads(uploaded[f"{batch.id}_success.jsonl"])
+    assert output["custom_id"] == "req-1"
+    response_body = output["response"]["body"]
+    assert isinstance(response_body, dict)
+    assert read_value(response_body) == read_value(inference_result.model_dump(mode="json"))
+
+
+async def test_error_file_line_has_openai_shape(provider):
+    """Error file lines mirror the output-line shape (live-verified).
+
+    The per-request error path is reached by a request that passes creation
+    validation but fails during inference (the validation layer fails the
+    whole batch for invalid request bodies before processing starts).
+    """
+    provider.files_api.openai_retrieve_file = AsyncMock()
+    input_line = {
+        "custom_id": "req-err",
+        "method": "POST",
+        "url": "/v1/chat/completions",
+        "body": {"model": "test-model", "messages": [{"role": "user", "content": "Hi"}]},
+    }
+    provider.files_api.openai_retrieve_file_content = AsyncMock(
+        return_value=MagicMock(body=json.dumps(input_line).encode())
+    )
+    uploaded: dict[str, bytes] = {}
+
+    async def upload(request, file):
+        uploaded[file.filename] = await file.read()
+        return MagicMock(id=f"file-{len(uploaded)}")
+
+    provider.files_api.openai_upload_file = AsyncMock(side_effect=upload)
+    provider.inference_api.openai_chat_completion = AsyncMock(side_effect=RuntimeError("inference down"))
+
+    batch = await provider.create_batch(
+        CreateBatchRequest(input_file_id="file-in", endpoint="/v1/chat/completions", completion_window="24h")
+    )
+    await provider._process_batch_impl(batch.id)
+
+    retrieved = await provider.retrieve_batch(RetrieveBatchRequest(batch_id=batch.id))
+    assert retrieved.status == "completed"
+    assert f"{batch.id}_error.jsonl" in uploaded
+    error = json.loads(uploaded[f"{batch.id}_error.jsonl"])
+    # Error file lines mirror the output-line shape (live-verified against the
+    # real OpenAI batch API): {id, custom_id, response: {status_code, request_id,
+    # body: {error: {message, type, param, code}}}, error: null}
+    assert error["custom_id"] == "req-err"
+    resp = error["response"]
+    assert resp["status_code"] == 500
+    assert "request_id" in resp
+    body_error = resp["body"]["error"]
+    assert "message" in body_error
+    assert body_error["type"] == "api_error"
+    assert "code" in body_error
+    assert error["error"] is None

@@ -10,6 +10,8 @@ import importlib.metadata
 import inspect
 from typing import Any
 
+from pydantic import BaseModel
+
 from ogx.core.datatypes import (
     AccessRule,
     AutoRoutedProviderSpec,
@@ -22,9 +24,11 @@ from ogx.core.external import load_external_apis
 from ogx.core.jobs.models import ProviderDescriptor
 from ogx.core.jobs.proxy import WORKER_PROXY_FACTORIES
 from ogx.core.jobs.runtime import get_job_runtime
+from ogx.core.jobs.worker import WorkerPool
 from ogx.core.store import DistributionRegistry
 from ogx.core.utils.dynamic import instantiate_class_type
 from ogx.log import get_logger
+from ogx.web_search import WebSearch
 from ogx_api import (
     OGX_API_V1ALPHA,
     Admin,
@@ -48,9 +52,6 @@ from ogx_api import (
     RemoteProviderSpec,
     Responses,
     Skills,
-    ToolGroups,
-    ToolGroupsProtocolPrivate,
-    ToolRuntime,
     VectorIO,
     VectorStore,
 )
@@ -67,7 +68,7 @@ class InvalidProviderError(Exception):
     pass
 
 
-def api_protocol_map(external_apis: dict[Api, ExternalApiSpec] | None = None) -> dict[Api, Any]:
+def api_protocol_map(external_apis: dict[Api, ExternalApiSpec] | None = None) -> dict[Api, type]:
     """Get a mapping of API types to their protocol classes.
 
     Args:
@@ -76,7 +77,7 @@ def api_protocol_map(external_apis: dict[Api, ExternalApiSpec] | None = None) ->
     Returns:
         Dictionary mapping API types to their protocol classes
     """
-    protocols = {
+    protocols: dict[Api, type] = {
         Api.admin: Admin,
         Api.providers: ProvidersAPI,
         Api.responses: Responses,
@@ -86,8 +87,6 @@ def api_protocol_map(external_apis: dict[Api, ExternalApiSpec] | None = None) ->
         Api.vector_io: VectorIO,
         Api.vector_stores: VectorStore,
         Api.models: Models,
-        Api.tool_groups: ToolGroups,
-        Api.tool_runtime: ToolRuntime,
         Api.files: Files,
         Api.prompts: Prompts,
         Api.conversations: Conversations,
@@ -96,6 +95,8 @@ def api_protocol_map(external_apis: dict[Api, ExternalApiSpec] | None = None) ->
         Api.messages: Messages,
         Api.interactions: Interactions,
         Api.skills: Skills,
+        Api.web_search: WebSearch,
+        Api.web_search_providers: WebSearch,
     }
 
     if external_apis:
@@ -111,7 +112,7 @@ def api_protocol_map(external_apis: dict[Api, ExternalApiSpec] | None = None) ->
     return protocols
 
 
-def api_protocol_map_for_compliance_check(config: Any) -> dict[Api, Any]:
+def api_protocol_map_for_compliance_check(config: StackConfig | None) -> dict[Api, type]:
     """Get the API-to-protocol mapping used for provider compliance checks.
 
     Args:
@@ -121,13 +122,12 @@ def api_protocol_map_for_compliance_check(config: Any) -> dict[Api, Any]:
         Dictionary mapping APIs to their protocol classes, with InferenceProvider replacing Inference.
     """
     external_apis = load_external_apis(config)
-    return {
-        **api_protocol_map(external_apis),
-        Api.inference: InferenceProvider,
-    }
+    protocols: dict[Api, type] = dict(api_protocol_map(external_apis))
+    protocols[Api.inference] = InferenceProvider
+    return protocols
 
 
-def additional_protocols_map() -> dict[Api, Any]:
+def additional_protocols_map() -> dict[Api, tuple[type, type, Api]]:
     """Get the mapping of APIs to their additional private protocol classes for routing table support.
 
     Returns:
@@ -135,7 +135,6 @@ def additional_protocols_map() -> dict[Api, Any]:
     """
     return {
         Api.inference: (ModelsProtocolPrivate, Models, Api.models),
-        Api.tool_groups: (ToolGroupsProtocolPrivate, ToolGroups, Api.tool_groups),
     }
 
 
@@ -168,9 +167,24 @@ async def resolve_impls(
         run_config, provider_registry, routing_table_apis, router_apis
     )
 
-    apis_to_serve = run_config.apis or set(
-        list(providers_with_specs.keys()) + [x.value for x in routing_table_apis] + [x.value for x in router_apis]
+    # `apis:` gates the HTTP surface (see ogx.core.server.server.apis_to_serve), not what
+    # gets wired in-process: providers depend on each other's impls regardless of which
+    # ones are reachable over HTTP. An empty list therefore resolves everything, the same
+    # as an absent one. Router APIs a configured provider hard-depends on are wired even
+    # when an explicit `apis:` list omits them.
+    apis_to_serve = set(
+        run_config.apis
+        or set(
+            list(providers_with_specs.keys()) + [x.value for x in routing_table_apis] + [x.value for x in router_apis]
+        )
     )
+    apis_to_serve |= {
+        dep.value
+        for providers in providers_with_specs.values()
+        for provider in providers.values()
+        for dep in provider.spec.api_dependencies
+        if dep in router_apis
+    }
 
     providers_with_specs.update(specs_for_autorouted_apis(apis_to_serve))
 
@@ -415,7 +429,7 @@ async def instantiate_provider(
     logger.debug("Instantiating provider", provider_id=provider.provider_id, module=provider_spec.module)
     module = importlib.import_module(provider_spec.module)
 
-    def _inject_config_defaults(config_type: type[Any], provider_config: dict[str, Any]) -> dict[str, Any]:
+    def _inject_config_defaults(config_type: type, provider_config: dict[str, Any]) -> dict[str, Any]:
         fields = getattr(config_type, "__fields__", None)
         if fields is None:
             return provider_config
@@ -432,6 +446,7 @@ async def instantiate_provider(
 
         return provider_config
 
+    config: Any
     args = []
     if isinstance(provider_spec, RemoteProviderSpec):
         config_type = instantiate_class_type(provider_spec.config_class)
@@ -477,8 +492,6 @@ async def instantiate_provider(
 
     protocols = api_protocol_map_for_compliance_check(run_config)
     additional_protocols = additional_protocols_map()
-    # TODO: check compliance for special tool groups
-    # the impl should be for Api.tool_runtime, the name should be the special tool group, the protocol should be the special tool group protocol
     check_protocol_compliance(impl, protocols[provider_spec.api])
     if not isinstance(provider_spec, AutoRoutedProviderSpec) and provider_spec.api in additional_protocols:
         additional_api, _, _ = additional_protocols[provider_spec.api]
@@ -491,7 +504,7 @@ def _descriptor_for_impl(
     api: str,
     provider_id: str,
     spec: ProviderSpec,
-    config: Any,
+    config: BaseModel,
     policy: list[AccessRule],
 ) -> ProviderDescriptor:
     """Build a worker-side descriptor from a provider spec and its resolved config."""
@@ -502,7 +515,7 @@ def _descriptor_for_impl(
     method = "get_adapter_impl" if isinstance(spec, RemoteProviderSpec) else "get_provider_impl"
     module = importlib.import_module(spec.module)
     pass_policy = "policy" in inspect.signature(getattr(module, method)).parameters
-    config_dict = config.model_dump(mode="python") if hasattr(config, "model_dump") else dict(config)
+    config_dict = config.model_dump(mode="python")
     return ProviderDescriptor(
         api=api,
         provider_id=provider_id,
@@ -526,7 +539,7 @@ def _add_dependency_descriptors(
     optional_dependencies = set(spec.optional_api_dependencies)
     for dep_api, dep_impl in deps.items():
         dep_spec = getattr(dep_impl, "__provider_spec__", None)
-        dep_config = getattr(dep_impl, "__provider_config__", None)
+        dep_config: Any = getattr(dep_impl, "__provider_config__", None)
         dep_provider_id = getattr(dep_impl, "__provider_id__", None)
         reconstructable = (
             dep_spec is not None
@@ -570,7 +583,7 @@ def _add_dependency_descriptors(
 
 def _register_worker_sibling_descriptors(
     sibling_impls_by_api: dict[str, dict[str, Any]],
-    pool: Any,
+    pool: WorkerPool,
     policy: list[AccessRule],
 ) -> None:
     """Make all siblings of worker-backed APIs available to worker-side routers."""
@@ -583,7 +596,7 @@ def _register_worker_sibling_descriptors(
             if (api, provider_id) in registered:
                 continue
             spec = getattr(impl, "__provider_spec__", None)
-            config = getattr(impl, "__provider_config__", None)
+            config: Any = getattr(impl, "__provider_config__", None)
             if spec is None:
                 raise ValueError(
                     f"Failed to build worker descriptor for sibling provider '{provider_id}': provider spec is missing."
@@ -597,7 +610,7 @@ def _register_worker_sibling_descriptors(
 def _instantiate_worker_proxy(
     provider: ProviderWithSpec,
     provider_spec: ProviderSpec,
-    config: Any,
+    config: BaseModel,
     deps: dict[Api, Any],
     policy: list[AccessRule],
 ) -> Any:
@@ -629,7 +642,7 @@ def _instantiate_worker_proxy(
     return factory(provider.provider_id, runtime.queue, deps)
 
 
-def check_protocol_compliance(obj: Any, protocol: Any) -> None:
+def check_protocol_compliance(obj: Any, protocol: type) -> None:
     """Verify that a provider implementation correctly implements all required protocol methods.
 
     Args:

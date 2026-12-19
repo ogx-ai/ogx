@@ -8,6 +8,7 @@ import asyncio
 from importlib.metadata import version
 from typing import Any, cast
 
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from ogx.core.datatypes import Api, StackConfig
@@ -42,8 +43,6 @@ from ogx_api.connectors.models import (
     ListToolsResponse,
 )
 from ogx_api.tools import ToolDef
-from ogx_api.tools.api import ToolGroups
-from ogx_api.tools.models import ListToolDefsResponse, ListToolsRequest
 
 logger = get_logger(name=__name__, category="core")
 
@@ -86,10 +85,9 @@ class AdminImpl(Admin):
     # Provider management methods
     async def list_providers(self) -> ListProvidersResponse:
         config = self.config.config
-        safe_config = StackConfig(**redact_sensitive_fields(config.model_dump()))
         providers_health = await self.get_providers_health()
         ret = []
-        for api, providers in safe_config.providers.items():
+        for api, providers in config.providers.items():
             for p in providers:
                 # Skip providers that are not enabled
                 if p.provider_id is None:
@@ -99,7 +97,7 @@ class AdminImpl(Admin):
                         api=api,
                         provider_id=p.provider_id,
                         provider_type=p.provider_type,
-                        config=p.config,
+                        config=redact_sensitive_fields(p.model_dump(mode="json")["config"]),
                         health=providers_health.get(api, {}).get(
                             p.provider_id,
                             HealthResponse(
@@ -192,7 +190,7 @@ class AdminImpl(Admin):
             return [p.provider_type for p in providers] if providers else []
 
         # Helper function to determine if a router route should be included based on api_filter
-        def _should_include_router_route(route: Any, router_prefix: str | None) -> bool:
+        def _should_include_router_route(route: APIRoute, router_prefix: str | None) -> bool:
             """Check if a router-based route should be included based on api_filter."""
             # Check deprecated status
             route_deprecated = getattr(route, "deprecated", False) or False
@@ -254,10 +252,3 @@ class AdminImpl(Admin):
 
     async def get_connector_tool(self, request: GetConnectorToolRequest, authorization: str | None = None) -> ToolDef:
         return await self._connectors.get_connector_tool(request, authorization=authorization)
-
-    @property
-    def _tool_groups(self) -> ToolGroups:
-        return cast(ToolGroups, self.deps[Api.tool_groups])
-
-    async def list_tools(self, request: ListToolsRequest) -> ListToolDefsResponse:
-        return await self._tool_groups.list_tools(request)

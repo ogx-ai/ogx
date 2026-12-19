@@ -8,6 +8,16 @@ import json
 
 import pytest
 
+from .helpers import assert_text_contains, skip_if_text_model_prefix
+
+
+@pytest.fixture(autouse=True)
+def _skip_structured_output_for_bedrock(request):
+    """Skip all structured output tests for Bedrock — JSON schema output is unreliable."""
+    skip_if_text_model_prefix(
+        request, "bedrock/", "Bedrock GPT-OSS does not reliably produce valid structured JSON output"
+    )
+
 
 def test_json_schema_string_types(responses_client, text_model_id):
     """Test json schema with string types."""
@@ -370,3 +380,41 @@ def test_json_schema_mixed_types_structures(responses_client, text_model_id):
 
     assert set(data.keys()) == {"name", "age", "salary", "is_active", "skills", "address"}
     assert set(data["address"].keys()) == {"street", "city", "zipcode"}
+
+
+@pytest.mark.parametrize(
+    "text_format",
+    # Not testing json_object because most providers don't actually support it.
+    [
+        {"type": "text"},
+        {
+            "type": "json_schema",
+            "name": "capitals",
+            "description": "A schema for the capital of each country",
+            # strict mode requires additionalProperties to be false and
+            # required to list every property
+            "schema": {
+                "type": "object",
+                "properties": {"capital": {"type": "string"}},
+                "required": ["capital"],
+                "additionalProperties": False,
+            },
+            "strict": True,
+        },
+    ],
+)
+def test_text_format_plain_and_json_schema(responses_client, text_model_id, text_format):
+    """The text.format parameter is echoed back verbatim and honoured by the API."""
+    if text_format.get("type") == "json_schema" and "watsonx" in text_model_id:
+        pytest.skip("WatsonX does not reliably follow json_schema output format.")
+    response = responses_client.responses.create(
+        model=text_model_id,
+        input="What is the capital of France?",
+        stream=False,
+        text={"format": text_format},
+    )
+    # by_alias=True is needed because otherwise Pydantic renames our "schema" field
+    assert response.text.format.model_dump(exclude_none=True, by_alias=True) == text_format
+    assert_text_contains(response.output_text, "paris")
+    if text_format["type"] == "json_schema":
+        assert_text_contains(json.loads(response.output_text)["capital"], "paris")

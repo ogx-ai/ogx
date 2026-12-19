@@ -70,6 +70,7 @@ from ogx_api import (
     Files,
     Inference,
     InsertChunksRequest,
+    ProviderSpec,
     QueryChunksRequest,
     QueryChunksResponse,
     VectorIO,
@@ -89,12 +90,6 @@ _SQL_OPS: dict[str, str] = {
     "lt": "<",
     "lte": "<=",
 }
-
-# Specifying search mode is dependent on the VectorIO provider.
-VECTOR_SEARCH = "vector"
-KEYWORD_SEARCH = "keyword"
-HYBRID_SEARCH = "hybrid"
-SEARCH_MODES = {VECTOR_SEARCH, KEYWORD_SEARCH, HYBRID_SEARCH}
 
 VERSION = "v3"
 VECTOR_DBS_PREFIX = f"vector_stores:sqlite_vec:{VERSION}::"
@@ -242,19 +237,22 @@ class SQLiteVecIndex(EmbeddingIndex):
                         metadata_data,
                     )
 
-                    # Insert vector embeddings
+                    # Deduplicate batch by chunk_id keeping the last occurrence for vector and FTS tables
+                    unique_chunk_map = {
+                        chunk.chunk_id: (chunk, emb) for chunk, emb in zip(batch_chunks, batch_embeddings, strict=True)
+                    }
+                    chunk_id_tuples = [(cid,) for cid in unique_chunk_map]
+
+                    # Insert vector embeddings (DELETE existing entries since vec0 doesn't support ON CONFLICT)
+                    cur.executemany(f"DELETE FROM [{self.vector_table}] WHERE id = ?;", chunk_id_tuples)
                     embedding_data = [
-                        ((chunk.chunk_id, serialize_vector(emb.tolist())))
-                        for chunk, emb in zip(batch_chunks, batch_embeddings, strict=True)
+                        (cid, serialize_vector(emb.tolist())) for cid, (chunk, emb) in unique_chunk_map.items()
                     ]
                     cur.executemany(f"INSERT INTO [{self.vector_table}] (id, embedding) VALUES (?, ?);", embedding_data)
 
-                    # Insert FTS content
-                    fts_data = [(chunk.chunk_id, chunk.content) for chunk in batch_chunks]
-                    # DELETE existing entries with same IDs (FTS5 doesn't support ON CONFLICT)
-                    cur.executemany(f"DELETE FROM [{self.fts_table}] WHERE id = ?;", [(row[0],) for row in fts_data])
-
-                    # INSERT new entries
+                    # Insert FTS content (DELETE existing entries since FTS5 doesn't support ON CONFLICT)
+                    fts_data = [(chunk.chunk_id, chunk.content) for chunk, _ in unique_chunk_map.values()]
+                    cur.executemany(f"DELETE FROM [{self.fts_table}] WHERE id = ?;", chunk_id_tuples)
                     cur.executemany(f"INSERT INTO [{self.fts_table}] (id, content) VALUES (?, ?);", fts_data)
 
                 connection.commit()
@@ -547,6 +545,10 @@ class SQLiteVecVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresPro
     This class handles vector database registration (with metadata stored in a table named `vector_stores`)
     and creates a cache of VectorStoreWithIndex instances (each wrapping a SQLiteVecIndex).
     """
+
+    # automatically set by the resolver when instantiating the provider
+    __provider_id__: str
+    __provider_spec__: ProviderSpec
 
     def __init__(
         self,

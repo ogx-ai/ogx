@@ -211,11 +211,9 @@ class ReferenceBatchesImpl(Batches):
         each request creates a new batch with a unique ID.
 
         Args:
-            input_file_id: The ID of an uploaded file containing requests for the batch.
-            endpoint: The endpoint to be used for all requests in the batch.
-            completion_window: The time window within which the batch should be processed.
-            metadata: Optional metadata for the batch.
-            idempotency_key: Optional idempotency key for enabling idempotent behavior.
+            request: The `CreateBatchRequest` payload, holding input_file_id,
+                endpoint, completion_window, metadata, and an optional
+                idempotency_key.
 
         Returns:
             The created or existing batch object.
@@ -637,7 +635,8 @@ class ReferenceBatchesImpl(Batches):
         completed_count = 0
         failed_count = 0
 
-        for chunk in itertools.batched(requests, self.config.max_concurrent_requests_per_batch):
+        # A short final chunk is expected when the request count isn't a multiple of the batch size.
+        for chunk in itertools.batched(requests, self.config.max_concurrent_requests_per_batch, strict=False):
             # we use a TaskGroup to ensure all process-single-request tasks are canceled when process-batch is cancelled
             async with asyncio.TaskGroup() as tg:
                 chunk_tasks = [tg.create_task(self._process_single_request(batch_id, request)) for request in chunk]
@@ -645,12 +644,14 @@ class ReferenceBatchesImpl(Batches):
                 chunk_results = await asyncio.gather(*chunk_tasks, return_exceptions=True)
 
             for result in chunk_results:
-                if isinstance(result, dict) and result.get("error") is not None:  # error response from inference
-                    failed_count += 1
-                    error_results.append(result)
-                elif isinstance(result, dict) and result.get("response") is not None:  # successful inference
-                    completed_count += 1
-                    success_results.append(result)
+                if isinstance(result, dict) and result.get("response") is not None:
+                    status_code = result["response"].get("status_code", 200)
+                    if status_code >= 400:  # error response from inference (error file)
+                        failed_count += 1
+                        error_results.append(result)
+                    else:  # successful inference
+                        completed_count += 1
+                        success_results.append(result)
                 else:  # unexpected result
                     failed_count += 1
                     errors.append(BatchError(code="internal_error", message=f"Unexpected result: {result}"))
@@ -710,57 +711,73 @@ class ReferenceBatchesImpl(Batches):
                 chat_response = await self.inference_api.openai_chat_completion(chat_params)
 
                 # this is for mypy, we don't allow streaming so we'll get the right type
-                assert hasattr(chat_response, "model_dump_json"), "Chat response must have model_dump_json method"
+                assert hasattr(chat_response, "model_dump"), "Chat response must have model_dump method"
                 return {
                     "id": request_id,
                     "custom_id": request.custom_id,
                     "response": {
                         "status_code": 200,
                         "request_id": request_id,  # TODO: should this be different?
-                        "body": chat_response.model_dump_json(),
+                        "body": chat_response.model_dump(mode="json"),
                     },
+                    "error": None,
                 }
             elif request.url == "/v1/completions":
                 completion_params = OpenAICompletionRequestWithExtraBody(**request.body)
                 completion_response = await self.inference_api.openai_completion(completion_params)
 
                 # this is for mypy, we don't allow streaming so we'll get the right type
-                assert hasattr(completion_response, "model_dump_json"), (
-                    "Completion response must have model_dump_json method"
-                )
-                return {
-                    "id": request_id,
-                    "custom_id": request.custom_id,
-                    "response": {
-                        "status_code": 200,
-                        "request_id": request_id,
-                        "body": completion_response.model_dump_json(),
-                    },
-                }
-            else:  # /v1/embeddings
-                embeddings_response = await self.inference_api.openai_embeddings(
-                    OpenAIEmbeddingsRequestWithExtraBody(**request.body)
-                )
-                assert hasattr(embeddings_response, "model_dump_json"), (
-                    "Embeddings response must have model_dump_json method"
-                )
+                assert hasattr(completion_response, "model_dump"), "Completion response must have model_dump method"
                 return {
                     "id": request_id,
                     "custom_id": request.custom_id,
                     "response": {
                         "status_code": 200,
                         "request_id": request_id,  # TODO: should this be different?
-                        "body": embeddings_response.model_dump_json(),
+                        "body": completion_response.model_dump(mode="json"),
                     },
+                    "error": None,
+                }
+            else:  # /v1/embeddings
+                embeddings_response = await self.inference_api.openai_embeddings(
+                    OpenAIEmbeddingsRequestWithExtraBody(**request.body)
+                )
+                assert hasattr(embeddings_response, "model_dump"), "Embeddings response must have model_dump method"
+                return {
+                    "id": request_id,
+                    "custom_id": request.custom_id,
+                    "response": {
+                        "status_code": 200,
+                        "request_id": request_id,  # TODO: should this be different?
+                        "body": embeddings_response.model_dump(mode="json"),
+                    },
+                    "error": None,
                 }
         except Exception as e:
             logger.info(
                 "Error processing request in batch", custom_id=request.custom_id, batch_id=batch_id, error=str(e)
             )
+            # OpenAI's error file lines mirror the output-line shape: {id, custom_id,
+            # response: {status_code, request_id, body: {error: {message, type, param,
+            # code}}}, error: null} (live-verified 2026-12-08). Only runtime failures
+            # reach this path: like OpenAI, invalid input lines fail the whole batch
+            # upfront at create time (live-verified).
             return {
                 "id": request_id,
                 "custom_id": request.custom_id,
-                "error": {"type": "request_failed", "message": str(e)},
+                "response": {
+                    "status_code": 500,
+                    "request_id": request_id,
+                    "body": {
+                        "error": {
+                            "message": str(e),
+                            "type": "api_error",
+                            "param": None,
+                            "code": "internal_error",
+                        }
+                    },
+                },
+                "error": None,
             }
 
     async def _create_output_file(self, batch_id: str, results: list[dict], file_type: str) -> str:

@@ -7,12 +7,14 @@
 import contextvars
 import json
 import os
+from collections.abc import MutableMapping
 from contextlib import AbstractContextManager
+from types import TracebackType
 from typing import TYPE_CHECKING, Any, cast
 
 from starlette.types import Scope
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.log import get_logger
 
 from .utils.dynamic import instantiate_class_type
@@ -43,7 +45,12 @@ class RequestProviderDataContext(AbstractContextManager[None]):
         # Save the current value and set the new one
         self.token = PROVIDER_DATA_VAR.set(self.provider_data)
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         # Restore the previous value
         if self.token is not None:
             PROVIDER_DATA_VAR.reset(self.token)
@@ -54,7 +61,7 @@ class NeedsRequestProviderData:
 
     __provider_spec__: "ProviderSpec"
 
-    def get_request_provider_data(self) -> Any:
+    def get_request_provider_data(self, quiet: bool = False) -> Any:
         spec = self.__provider_spec__
         if not spec:
             raise ValueError(f"Provider spec not set on {self.__class__}")
@@ -73,7 +80,11 @@ class NeedsRequestProviderData:
             provider_data = validator(**val)
             return provider_data
         except Exception as e:
-            log.error(f"Error parsing provider data: {e}")
+            # quiet=True for providers where a missing per-request key is a normal
+            # condition (e.g. web search backends, which fall back to their config
+            # key) rather than a misconfiguration to flag on every request.
+            if not quiet:
+                log.error("Error parsing provider data", error=str(e))
             return None
 
 
@@ -112,6 +123,32 @@ def parse_request_provider_data(headers: dict[str, str]) -> dict[str, Any] | Non
             del parsed[key]
 
     return cast(dict[str, Any], parsed)
+
+
+def stamp_test_id_into_headers(headers: MutableMapping[str, str]) -> None:
+    """Stamp the active test's ID into `headers`'s provider-data value, in place.
+
+    Shared by real HTTP requests (api_recorder.py's _inject_test_id, used for server mode
+    and any other real-HTTP client) and the in-process library-client call paths
+    (library_client.py), so the parse/merge logic for the header can't drift between the
+    two -- only how each caller reaches the request's headers and its own mode gating (if
+    any) differ. Reuses parse_request_provider_data()'s handling of a missing, invalid-JSON,
+    or non-object existing header, since that's what a downstream
+    request_provider_data_context() call does with this same header anyway.
+
+    A no-op outside an active test context.
+    """
+    from ogx.core.testing_context import get_test_context  # deferred: that module imports this one
+
+    test_id = get_test_context()
+    if not test_id:
+        return
+
+    provider_data = parse_request_provider_data(dict(headers)) or {}
+    provider_data["__test_id"] = test_id
+
+    existing_key = next((key for key in ("X-OGX-Provider-Data", "x-ogx-provider-data") if key in headers), None)
+    headers[existing_key or "X-OGX-Provider-Data"] = json.dumps(provider_data)
 
 
 def request_provider_data_context(headers: dict[str, str], user: User | None = None) -> AbstractContextManager[None]:

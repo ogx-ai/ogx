@@ -68,7 +68,7 @@
     "endpoint": "/v1/chat/completions",
     "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
     "provider_metadata": {
-      "openai_sdk_version": "2.43.0"
+      "openai_sdk_version": "3.63.0"
     }
   },
   "response": {
@@ -82,14 +82,14 @@
             "index": 0,
             "logprobs": null,
             "message": {
-              "content": "Sure thing! To book the flight I\u2019ll need a couple more details:\n\n1. **Travel date** \u2013 what date would you like to fly from SFO to JFK? (Please provide in YYYY\u2011MM\u2011DD format.)\n2. **Passenger age** \u2013 how old is John\u202fDoe? (This is required for the booking.)\n\nOnce I have those, I can complete the booking right away.",
+              "content": "I\u2019d be happy to book that flight for John\u202fDoe, but I need to know the travel date (e.g.,\u202f\u201c2025\u201109\u201115\u201d). Could you please provide the date you\u2019d like to fly from SFO to JFK?",
               "refusal": null,
               "role": "assistant",
               "annotations": null,
               "audio": null,
               "function_call": null,
               "tool_calls": null,
-              "reasoning_content": "We have a request: Book a flight from SFO to JFK for John Doe. Need to call book_flight with flight info (from, to, date) and passenger info (name, age). We need a date, but user didn't provide. We could ask for date, but we must respond. Possibly we can assume a default date? But better to ask for missing info. However guidelines: If missing required parameters, we should ask user. The function requires flight (from, to, date) and passenger (name, age). We have from SFO, to JFK, passenger name John Doe, age unknown. So we need date and age. We should ask the user for the travel date and age (or confirm). So respond asking for date and age.",
+              "reasoning_content": "We need to book a flight from SFO to JFK for John Doe. The function book_flight expects flight (with from, to, date) and passenger (name, age). We have no date provided. The user didn't specify date. We might need to ask for date or assume a default? The instruction: \"When users ask questions, you MUST use the available tools.\" But we lack required date. Possibly we can pick a default date? But better to ask user for date. However the prompt says must use tools, but we can ask clarifying question first? Usually we should ask for missing info. So we should ask the user for travel date.",
               "tools": null
             }
           }
@@ -97,17 +97,30 @@
         "created": 0,
         "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
         "object": "chat.completion",
+        "metadata": null,
         "moderation": null,
         "service_tier": null,
         "system_fingerprint": null,
         "usage": {
-          "completion_tokens": 248,
+          "completion_tokens": 196,
           "prompt_tokens": 403,
-          "total_tokens": 651,
-          "completion_tokens_details": null,
+          "total_tokens": 599,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 137,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
           "prompt_tokens_details": {
             "audio_tokens": null,
-            "cached_tokens": 0
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 137
           }
         }
       }

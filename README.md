@@ -12,6 +12,10 @@
   <a href="https://deepwiki.com/ogx-ai/ogx"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 </p>
 
+<p align="center">
+  <b>English</b> · <a href="README.zh.md">简体中文</a>
+</p>
+
 [**Quick Start**](https://ogx-ai.github.io/docs/getting_started/quickstart) | [**Documentation**](https://ogx-ai.github.io/docs) | [**OpenAI API Compatibility**](https://ogx-ai.github.io/docs/api-openai) | [**Discord**](https://discord.gg/E8M7xraH8)
 
 > [!IMPORTANT]
@@ -74,7 +78,6 @@ See the [Quick Start guide](https://ogx-ai.github.io/docs/getting_started/quicks
 
 - [Documentation](https://ogx-ai.github.io/docs) — full reference
 - [OpenAI API Compatibility](https://ogx-ai.github.io/docs/api-openai) — endpoint coverage and provider matrix
-- [Getting Started Notebook](./docs/getting_started.ipynb) — text and vision inference walkthrough
 - [Contributing](CONTRIBUTING.md) — how to contribute
 
 **Client SDKs:**

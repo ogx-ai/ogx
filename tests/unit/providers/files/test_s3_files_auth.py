@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ogx.core.datatypes import User
+from ogx.core.access_control.conditions import User
 from ogx.providers.remote.files.s3.files import S3FilesImpl
 from ogx_api import (
     DeleteFileRequest,

@@ -78,5 +78,7 @@ class InteractionsStore:
         )
         if not row:
             return None
-        data: dict[str, Any] = row["interaction_data"]
+        data = row["interaction_data"]
+        if not isinstance(data, dict):
+            return None
         return data

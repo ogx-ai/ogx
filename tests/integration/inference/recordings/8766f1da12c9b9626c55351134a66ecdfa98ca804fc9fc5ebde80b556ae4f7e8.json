@@ -73,7 +73,7 @@
     "endpoint": "/v1/chat/completions",
     "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
     "provider_metadata": {
-      "openai_sdk_version": "2.43.0"
+      "openai_sdk_version": "3.63.0"
     }
   },
   "response": {
@@ -95,9 +95,9 @@
               "function_call": null,
               "tool_calls": [
                 {
-                  "id": "chatcmpl-tool-a02564ee638aaaf1",
+                  "id": "chatcmpl-tool-8128afcd7e664743",
                   "function": {
-                    "arguments": "{\"x\": \"Hello, tool!\"}",
+                    "arguments": "{\"x\": \"hello\"}",
                     "name": "simple"
                   },
                   "type": "function",
@@ -105,7 +105,7 @@
                   "name": null
                 }
               ],
-              "reasoning_content": "We need to use one of the available tools. The user says \"Use one of the available tools\". Probably we need to call a tool, maybe just test simple? We can choose any. Let's use simple with some string.",
+              "reasoning_content": "User says: \"Use one of the available tools\". We need to pick one and call it. Which tool? Probably simple, complex, or with_output. No specific input given. Maybe we just need to demonstrate usage. Choose simple with some x. Let's call simple with x \"hello\".",
               "tools": null
             }
           }
@@ -113,17 +113,30 @@
         "created": 0,
         "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
         "object": "chat.completion",
+        "metadata": null,
         "moderation": null,
         "service_tier": null,
         "system_fingerprint": null,
         "usage": {
-          "completion_tokens": 73,
+          "completion_tokens": 84,
           "prompt_tokens": 398,
-          "total_tokens": 471,
-          "completion_tokens_details": null,
+          "total_tokens": 482,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 60,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
           "prompt_tokens_details": {
             "audio_tokens": null,
-            "cached_tokens": 0
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 60
           }
         }
       }

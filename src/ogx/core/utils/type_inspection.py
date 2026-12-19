@@ -10,13 +10,13 @@ Utility functions for type inspection and parameter handling.
 
 import inspect
 import typing
-from typing import Any, get_args, get_origin
+from typing import get_args, get_origin
 
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
 
-def is_unwrapped_body_param(param_type: Any) -> bool:
+def is_unwrapped_body_param(param_type: object) -> bool:
     """
     Check if a parameter type represents an unwrapped body parameter.
     An unwrapped body parameter is an Annotated type with Body(embed=False)
@@ -45,7 +45,7 @@ def is_unwrapped_body_param(param_type: Any) -> bool:
     return False
 
 
-def is_body_param(param_type: Any) -> bool:
+def is_body_param(param_type: object) -> bool:
     """
     Check if a parameter type represents a body parameter (Annotated with Body()).
     """

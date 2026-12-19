@@ -35,7 +35,7 @@
     "endpoint": "/v1/chat/completions",
     "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
     "provider_metadata": {
-      "openai_sdk_version": "2.43.0"
+      "openai_sdk_version": "3.63.0"
     }
   },
   "response": {
@@ -57,7 +57,7 @@
               "function_call": null,
               "tool_calls": [
                 {
-                  "id": "chatcmpl-tool-af24ca777fff7b48",
+                  "id": "chatcmpl-tool-a3b75a4cab46ec89",
                   "function": {
                     "arguments": "{\"city\": \"Tokyo\"}",
                     "name": "get_weather"
@@ -67,7 +67,7 @@
                   "name": null
                 }
               ],
-              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:** The user is asking \"What's the weather in Tokyo?\" and explicitly says \"Use the get_weather function to get the weather.\"\n2.  **Identify Required Tool:** The tool `get_weather` is available and matches the request.\n3.  **Identify Parameters:** The tool requires a `city` parameter. The user specified \"Tokyo\".\n4.  **Formulate Tool Call:** Call `get_weather` with `city: \"Tokyo\"`.\n5.  **Execute/Output:** I'll generate the function call in the required format.\u2705",
+              "reasoning_content": "Here's a thinking process:\n\n1.  **Analyze User Input:** The user is asking \"What's the weather in Tokyo? Use the get_weather function to get the weather.\"\n2.  **Identify Required Tool:** The user explicitly wants me to use the `get_weather` function.\n3.  **Check Tool Parameters:** The `get_weather` function requires one parameter: `city` (string).\n4.  **Extract Parameter Value:** The city is \"Tokyo\".\n5.  **Call the Tool:** I need to invoke `get_weather` with `city: \"Tokyo\"`.\n6.  **Formulate Response:** After getting the tool result, I'll present the weather information to the user.\n\nLet's call the function.\u27f9",
               "tools": null
             }
           }
@@ -75,17 +75,30 @@
         "created": 0,
         "model": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
         "object": "chat.completion",
+        "metadata": null,
         "moderation": null,
         "service_tier": null,
         "system_fingerprint": null,
         "usage": {
-          "completion_tokens": 160,
+          "completion_tokens": 186,
           "prompt_tokens": 290,
-          "total_tokens": 450,
-          "completion_tokens_details": null,
+          "total_tokens": 476,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 159,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
           "prompt_tokens_details": {
             "audio_tokens": null,
-            "cached_tokens": 289
+            "cache_write_tokens": null,
+            "cached_tokens": 289,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 159
           }
         }
       }

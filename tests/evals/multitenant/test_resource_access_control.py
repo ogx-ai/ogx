@@ -27,8 +27,8 @@ from ogx.core.access_control.access_control import (
     default_policy,
     is_action_allowed,
 )
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import AccessRule, Action, Scope
-from ogx.core.datatypes import User
 
 from .conftest import (
     TENANT_A,

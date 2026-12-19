@@ -22,8 +22,8 @@ import numpy as np
 import pytest
 
 from ogx.core.access_control.access_control import default_policy
+from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import AccessRule, Action, Scope
-from ogx.core.datatypes import User
 from ogx.providers.inline.vector_io.sqlite_vec.sqlite_vec import SQLiteVecIndex
 from ogx_api import Chunk, ChunkMetadata, EmbeddedChunk
 
