@@ -152,6 +152,49 @@ def content_from_data_and_mime_type(data: bytes | str, mime_type: str | None, en
         return ""
 
 
+def _chunk_windows(
+    encoding: tiktoken.Encoding, tokens: list[int], window_len: int, overlap_len: int
+) -> list[tuple[int, int]]:
+    """Token windows of at most `window_len` tokens that overlap by about `overlap_len` tokens.
+
+    Byte-level BPE can split one UTF-8 character (CJK text, emoji, accented letters)
+    across several tokens. Cutting a window between those tokens makes the decoded
+    chunk start or end with U+FFFD, and with no overlap the character is lost from
+    every chunk. So window edges are moved back to the nearest token that starts a
+    character; for text without such splits the windows are the plain fixed stride.
+    """
+    num_tokens = len(tokens)
+    if num_tokens == 0:
+        return []
+
+    token_bytes = encoding.decode_tokens_bytes(tokens)
+    # starts_char[j] is True when a window may start or end before token j.
+    starts_char = [True] * (num_tokens + 1)
+    for j in range(1, num_tokens):
+        starts_char[j] = (token_bytes[j][0] & 0xC0) != 0x80
+
+    windows: list[tuple[int, int]] = []
+    start = 0
+    while True:
+        end = min(start + window_len, num_tokens)
+        snapped_end = end
+        while snapped_end > start and not starts_char[snapped_end]:
+            snapped_end -= 1
+        if snapped_end > start:
+            end = snapped_end
+        windows.append((start, end))
+
+        # Once a window reaches the end of the text, a further step would only
+        # repeat tokens this window already holds.
+        if end >= num_tokens:
+            return windows
+
+        next_start = end - overlap_len
+        while next_start > start and not starts_char[next_start]:
+            next_start -= 1
+        start = next_start if next_start > start else end
+
+
 def make_overlapped_chunks(
     document_id: str,
     text: str,
@@ -182,10 +225,10 @@ def make_overlapped_chunks(
     metadata_tokens = encoding.encode(metadata_string)
 
     chunks = []
-    for i in range(0, len(tokens), window_len - overlap_len):
-        toks = tokens[i : i + window_len]
+    for start, end in _chunk_windows(encoding, tokens, window_len, overlap_len):
+        toks = tokens[start:end]
         chunk = encoding.decode(toks)
-        chunk_window = f"{i}-{i + len(toks)}"
+        chunk_window = f"{start}-{end}"
         chunk_id = generate_chunk_id(document_id=document_id, chunk_text=chunk, chunk_window=chunk_window)
         chunk_metadata = metadata.copy()
         chunk_metadata["chunk_id"] = chunk_id
@@ -215,11 +258,6 @@ def make_overlapped_chunks(
                 chunk_metadata=backend_chunk_metadata,
             )
         )
-
-        # Once a window reaches the end of the text, a further step would only
-        # repeat tokens this window already holds.
-        if i + window_len >= len(tokens):
-            break
 
     return chunks
 

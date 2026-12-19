@@ -232,6 +232,21 @@ class TestVectorStore:
 
         assert [c.chunk_metadata.chunk_window for c in chunks] == expected_windows
 
+    @pytest.mark.parametrize("window_len, overlap_len", [(50, 10), (37, 0), (16, 4)])
+    def test_make_overlapped_chunks_does_not_split_utf8_characters(self, window_len, overlap_len):
+        # CJK characters and emoji often take several cl100k_base tokens each.
+        text = "数据库索引优化 🚀 " * 40 + "Ünïcödé façade naïve résumé " * 20
+
+        chunks = make_overlapped_chunks("test_doc", text, window_len, overlap_len, {})
+
+        assert len(chunks) > 1
+        for chunk in chunks:
+            assert "\ufffd" not in chunk.content
+            assert chunk.content in text
+            assert 0 < chunk.chunk_metadata.content_token_count <= window_len
+        if overlap_len == 0:
+            assert "".join(chunk.content for chunk in chunks) == text
+
     def test_raise_overlapped_chunks_metadata_serialization_error(self):
         document_id = "test_doc_ex"
         text = "Some text"
