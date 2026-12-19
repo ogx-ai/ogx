@@ -181,6 +181,10 @@ def pytest_addoption(parser):
         help="comma-separated list of vision models. Fixture name: vision_model_id",
     )
     parser.addoption(
+        "--non-vision-model",
+        help="comma-separated list of text-only models (guaranteed no image input). Fixture name: non_vision_model_id",
+    )
+    parser.addoption(
         "--embedding-model",
         help="comma-separated list of embedding models. Fixture name: embedding_model_id",
     )
@@ -272,6 +276,7 @@ def pytest_generate_tests(metafunc):
     fixture_configs = {
         "text_model_id": ("--text-model", "txt"),
         "vision_model_id": ("--vision-model", "vis"),
+        "non_vision_model_id": ("--non-vision-model", "nv"),
         "embedding_model_id": ("--embedding-model", "emb"),
         "judge_model_id": ("--judge-model", "judge"),
         "embedding_dimension": ("--embedding-dimension", "dim"),
