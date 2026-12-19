@@ -85,7 +85,9 @@ Anthropic, and "All of them" combinations need `OPENAI_API_KEY` and/or
 `ANTHROPIC_API_KEY` and are skipped without them. Coding-agent combinations need
 the agent CLIs on `PATH`, and Ollama needs `OLLAMA_CONTEXT_LENGTH=16384` or more.
 Set `QUICKSTART_OLLAMA_CMD` when Ollama runs in a container (CI uses
-`docker exec ollama ollama`).
+`docker exec ollama ollama`). `--agent none` runs only the use cases without a
+coding agent, which takes a few minutes instead of a few minutes per agent. CI
+runs each server mode as four jobs, `--agent none` and one per agent, in parallel.
 
 ### Manage test recordings
 
