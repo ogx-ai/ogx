@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from ogx_api import (
+    OpenAIChatCompletionChunk,
     OpenAIChatCompletionRequestWithExtraBody,
     OpenAICompletionRequestWithExtraBody,
     OpenAIEmbeddingsRequestWithExtraBody,
@@ -644,3 +645,67 @@ class TestOpenAIMixinAnthropicThinking:
 
         assert mixin.openai_chat_completion.call_args[0][0].reasoning_effort is None
         assert [b.type for b in response.content] == ["text"]
+
+
+class TestOpenAIMixinAnthropicStreamingUsage:
+    """Streaming anthropic_messages() must report real usage in message_delta."""
+
+    @staticmethod
+    def _chunk(**fields: object) -> OpenAIChatCompletionChunk:
+        return OpenAIChatCompletionChunk.model_validate(
+            {"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 0, "model": "gpt-4o", **fields}
+        )
+
+    async def test_streaming_requests_usage_and_reports_it(self, mixin, mock_client_context):
+        chunks = [
+            self._chunk(choices=[{"index": 0, "delta": {"role": "assistant", "content": "Hi"}, "finish_reason": None}]),
+            self._chunk(choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}]),
+        ]
+        usage_chunk = self._chunk(choices=[], usage={"prompt_tokens": 25, "completion_tokens": 3, "total_tokens": 28})
+
+        async def create(**kwargs):
+            # Like OpenAI, only send the usage chunk when include_usage is requested.
+            async def stream():
+                for chunk in chunks:
+                    yield chunk
+                if (kwargs.get("stream_options") or {}).get("include_usage"):
+                    yield usage_chunk
+
+            return stream()
+
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(side_effect=create)
+        not_recording_span = MagicMock()
+        not_recording_span.is_recording.return_value = False
+
+        with mock_client_context(mixin, mock_client):
+            with patch("opentelemetry.trace.get_current_span", return_value=not_recording_span):
+                stream = await mixin.anthropic_messages(
+                    AnthropicCreateMessageRequest(
+                        model="gpt-4o",
+                        max_tokens=64,
+                        stream=True,
+                        messages=[AnthropicMessage(role="user", content="Hello")],
+                    )
+                )
+                events = [event async for event in stream]
+
+        assert mock_client.chat.completions.create.call_args[1]["stream_options"] == {"include_usage": True}
+        message_delta = next(event for event in events if event.type == "message_delta")
+        assert message_delta.usage.input_tokens == 25
+        assert message_delta.usage.output_tokens == 3
+
+    async def test_non_streaming_request_sends_no_stream_options(self, mixin):
+        completion = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Hi", tool_calls=None), finish_reason="stop")],
+            usage=None,
+        )
+        mixin.openai_chat_completion = AsyncMock(return_value=completion)
+
+        await mixin.anthropic_messages(
+            AnthropicCreateMessageRequest(
+                model="gpt-4o", max_tokens=64, messages=[AnthropicMessage(role="user", content="Hello")]
+            )
+        )
+
+        assert mixin.openai_chat_completion.call_args[0][0].stream_options is None
