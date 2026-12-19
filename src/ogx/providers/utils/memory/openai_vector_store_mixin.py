@@ -1630,8 +1630,55 @@ class OpenAIVectorStoreMixin(ABC):
             raise ValueError(f"File {file_id} not found in vector store {vector_store_id}")
 
         file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+        old_attributes = file_info.get("attributes") or {}
+        new_attributes = request.attributes or {}
         file_info["attributes"] = request.attributes
-        await self._update_openai_vector_store_file(vector_store_id, file_id, file_info)
+
+        dict_chunks = await self._load_openai_vector_store_file_contents(vector_store_id, file_id)
+        if dict_chunks:
+            updated_dict_chunks: list[dict[str, Any]] = []
+            embedded_chunks: list[EmbeddedChunk] = []
+            chunks_for_deletion: list[ChunkForDeletion] = []
+            for raw_chunk in dict_chunks:
+                chunk_dict = raw_chunk.copy()
+                metadata = (chunk_dict.get("metadata") or {}).copy()
+                for key in old_attributes:
+                    if key not in ("filename", "file_id", "document_id"):
+                        metadata.pop(key, None)
+                metadata.update(new_attributes)
+                chunk_dict["metadata"] = metadata
+                updated_dict_chunks.append(chunk_dict)
+
+                if chunk_dict.get("embedding") is not None:
+                    embedded = EmbeddedChunk.model_validate(chunk_dict)
+                    embedded_chunks.append(embedded)
+                    if embedded.chunk_id:
+                        document_id = embedded.metadata.get("document_id") or (
+                            embedded.chunk_metadata.document_id if embedded.chunk_metadata else None
+                        )
+                        if document_id:
+                            chunks_for_deletion.append(
+                                ChunkForDeletion(chunk_id=str(embedded.chunk_id), document_id=document_id)
+                            )
+
+            if chunks_for_deletion:
+                await self.delete_chunks(
+                    DeleteChunksRequest(
+                        vector_store_id=vector_store_id,
+                        chunks=chunks_for_deletion,
+                    )
+                )
+            if embedded_chunks:
+                await self.insert_chunks(
+                    InsertChunksRequest(
+                        vector_store_id=vector_store_id,
+                        chunks=embedded_chunks,
+                    )
+                )
+            await self._save_openai_vector_store_file(vector_store_id, file_id, file_info, updated_dict_chunks)
+        else:
+            await self._update_openai_vector_store_file(vector_store_id, file_id, file_info)
+
         return VectorStoreFileObject(**file_info)
 
     async def openai_delete_vector_store_file(

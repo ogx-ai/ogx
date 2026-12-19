@@ -914,3 +914,100 @@ class TestBeforeCursorPagination:
         )
         assert [file.id for file in previous_page.data] == ["file_4", "file_3"]
         assert previous_page.has_more is True
+
+
+class TestUpdateVectorStoreFileAttributes:
+    """Updating file attributes must refresh stored chunk metadata and re-index chunks."""
+
+    async def test_update_file_attributes_updates_chunks_and_removes_stale_keys(self):
+        from ogx_api import OpenAIUpdateVectorStoreFileRequest
+        from ogx_api.vector_io.models import EmbeddedChunk
+
+        kvstore = MagicMock()
+        store: dict[str, str] = {}
+
+        async def _get(key):
+            return store.get(key)
+
+        async def _set(key, value):
+            store[key] = value
+
+        async def _values_in_range(start_key, end_key):
+            return [v for k, v in sorted(store.items()) if start_key <= k < end_key]
+
+        kvstore.get = AsyncMock(side_effect=_get)
+        kvstore.set = AsyncMock(side_effect=_set)
+        kvstore.values_in_range = AsyncMock(side_effect=_values_in_range)
+
+        mixin = MockVectorStoreMixin(inference_api=AsyncMock(), files_api=AsyncMock(), kvstore=kvstore)
+        mixin.delete_chunks = AsyncMock()
+        mixin.insert_chunks = AsyncMock()
+
+        store_id = "vs_attr_1"
+        file_id = "file_attr_1"
+        mixin.openai_vector_stores[store_id] = {
+            **_make_full_store_info(store_id, "attr_store"),
+            "file_ids": [file_id],
+        }
+
+        initial_file_info = {
+            "id": file_id,
+            "object": "vector_store.file",
+            "created_at": 1,
+            "vector_store_id": store_id,
+            "status": "completed",
+            "usage_bytes": 10,
+            "chunking_strategy": VectorStoreChunkingStrategyAuto().model_dump(),
+            "attributes": {"category": "draft", "obsolete_tag": "old"},
+            "filename": "doc.txt",
+        }
+        initial_chunk = EmbeddedChunk(
+            content="hello world",
+            chunk_id="chunk_1",
+            metadata={
+                "category": "draft",
+                "obsolete_tag": "old",
+                "filename": "doc.txt",
+                "file_id": file_id,
+                "document_id": file_id,
+            },
+            chunk_metadata=ChunkMetadata(document_id=file_id, chunk_id="chunk_1"),
+            embedding=[0.1, 0.2],
+            embedding_model="test-model",
+            embedding_dimension=2,
+        )
+        await mixin._save_openai_vector_store_file(
+            store_id,
+            file_id,
+            initial_file_info,
+            [initial_chunk.model_dump()],
+        )
+
+        updated = await mixin.openai_update_vector_store_file(
+            vector_store_id=store_id,
+            file_id=file_id,
+            request=OpenAIUpdateVectorStoreFileRequest(attributes={"category": "published", "region": "us"}),
+        )
+
+        assert updated.attributes == {"category": "published", "region": "us"}
+
+        mixin.delete_chunks.assert_called_once()
+        del_req = mixin.delete_chunks.call_args[0][0]
+        assert del_req.vector_store_id == store_id
+        assert [(c.chunk_id, c.document_id) for c in del_req.chunks] == [("chunk_1", file_id)]
+
+        mixin.insert_chunks.assert_called_once()
+        ins_req = mixin.insert_chunks.call_args[0][0]
+        assert ins_req.vector_store_id == store_id
+        assert len(ins_req.chunks) == 1
+        assert ins_req.chunks[0].metadata == {
+            "category": "published",
+            "region": "us",
+            "filename": "doc.txt",
+            "file_id": file_id,
+            "document_id": file_id,
+        }
+
+        persisted_chunks = await mixin._load_openai_vector_store_file_contents(store_id, file_id)
+        assert len(persisted_chunks) == 1
+        assert persisted_chunks[0]["metadata"] == ins_req.chunks[0].metadata
