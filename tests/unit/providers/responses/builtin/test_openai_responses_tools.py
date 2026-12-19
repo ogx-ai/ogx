@@ -2035,8 +2035,7 @@ async def test_streaming_deltas_stay_consistent_with_final_text_when_marker_spli
 @pytest.mark.parametrize(
     "chunks_content",
     [
-        # The tokens gpt-4o streams for the citation in the recording of
-        # test_response_sequential_file_search (tests/integration/responses/recordings/).
+        # How gpt-4o streams a file_search citation, one token per chunk (see #6598).
         ["The model has", " ", "128", " experts", " <", "|", "file", "-", "528", "246", "887", "823", "|", ">."],
         ["The model has 128 experts <|fi", "le-528246887823|>."],
         ["The model has 128 experts <|file-528246887823|", ">."],
