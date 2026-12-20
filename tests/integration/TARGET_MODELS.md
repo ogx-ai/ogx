@@ -17,7 +17,6 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `file_search` | `mock` | `file_search` only |
 | `inference` | `azure` | `inference` only |
 | `reasoning` | `gpt` | 4 roots; Responses coverage: 103/107 (96%) |
-| `thegrid` | `thegrid` | `test_openai_completion.py` only |
 | `inference` | `vllm` | `inference` only |
 | `inference` | `sglang` | `inference` only |
 | `reasoning` | `vllm` | 4 roots; Responses coverage: 2/107 (2%) |
@@ -65,7 +64,6 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `sglang` | sglang/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference` | — |
 | `sglang-systemone` | — | — | — | — | `systemone` | — |
 | `text-embeddings-inference` | — | — | text-embeddings-inference/nomic-ai/nomic-embed-text-v1.5 | — | `text-embeddings-inference` | — |
-| `thegrid` | thegrid/text-standard | — | — | — | `thegrid` | — |
 | `typesafe` | — | — | — | — | `systemone` | — |
 | `vllm` | vllm/Qwen/Qwen3.5-0.8B | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | `inference`, `reasoning`, `messages` | — |
 | `vllm-systemone` | — | — | — | — | `systemone` | — |
@@ -83,6 +81,7 @@ These jobs come from the `default` section of `ci_matrix.json`. They all run in 
 | `groq` | groq/llama-3.3-70b-versatile | — | — | — | — | — |
 | `llama-api` | llama_openai_compat/Llama-3.3-8B-Instruct | — | — | — | — | — |
 | `tgi` | tgi/Qwen/Qwen3.5-0.8B | — | — | — | — | — |
+| `thegrid` | thegrid/text-standard | — | — | — | — | — |
 | `together` | together/meta-llama/Llama-3.3-70B-Instruct-Turbo-Free | — | together/togethercomputer/m2-bert-80M-32k-retrieval | — | — | — |
 | `vertexai` | vertexai/publishers/google/models/gemini-2.0-flash | vertexai/publishers/google/models/gemini-2.0-flash | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
 | `watsonx` | watsonx/meta-llama/llama-3-3-70b-instruct | — | sentence-transformers/nomic-ai/nomic-embed-text-v1.5 | — | — | — |
