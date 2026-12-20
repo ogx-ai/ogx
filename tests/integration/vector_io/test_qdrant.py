@@ -12,6 +12,25 @@ import pytest
 from ..conftest import vector_provider_wrapper
 
 
+@pytest.fixture
+def compat_client_with_empty_stores(compat_client):
+    def clear_resources():
+        try:
+            for vector_store in compat_client.vector_stores.list().data:
+                compat_client.vector_stores.delete(vector_store_id=vector_store.id)
+        except Exception:
+            pass
+        try:
+            for file in compat_client.files.list().data:
+                compat_client.files.delete(file_id=file.id)
+        except Exception:
+            pass
+
+    clear_resources()
+    yield compat_client
+    clear_resources()
+
+
 @vector_provider_wrapper
 def test_qdrant_concurrent_file_attachments(
     compat_client_with_empty_stores,
