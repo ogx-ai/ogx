@@ -1580,3 +1580,28 @@ class TestPassthroughStreamClientKwargs:
 async def _empty_lines():
     return
     yield
+
+
+class TestOpenAIRefusalTranslation:
+    """Verify OpenAI refusal text is surfaced in Anthropic responses and streams."""
+
+    def test_non_streaming_refusal_forwarded_as_text_block(self):
+        message = SimpleNamespace(content=None, refusal="I cannot help with that.", tool_calls=None)
+        response = SimpleNamespace(
+            id="chatcmpl_1",
+            model="gpt-4o",
+            choices=[SimpleNamespace(message=message, finish_reason="stop")],
+            usage=SimpleNamespace(prompt_tokens=5, completion_tokens=6, total_tokens=11, prompt_tokens_details=None),
+        )
+        result = openai_response_to_anthropic(response, "gpt-4o")
+        assert len(result.content) == 1
+        assert isinstance(result.content[0], AnthropicTextBlock)
+        assert result.content[0].text == "I cannot help with that."
+
+    async def test_streaming_refusal_forwarded_as_text_delta(self):
+        delta = SimpleNamespace(content=None, refusal="Cannot comply.", tool_calls=None)
+        chunk = SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason="stop")], usage=None)
+        events = await _stream_events([chunk])
+        assert _block_events(events) == [("start", 0, "text"), ("delta", 0, "text_delta"), ("stop", 0)]
+        text_deltas = [e.delta.text for e in events if e.type == "content_block_delta"]
+        assert text_deltas == ["Cannot comply."]
