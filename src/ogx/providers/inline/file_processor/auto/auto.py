@@ -5,14 +5,7 @@
 # the root directory of this source tree.
 
 import mimetypes
-
-_FALLBACK_MIME_TYPES = {
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".epub": "application/epub+zip",
-    ".rss": "application/rss+xml",
-}
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, UploadFile
@@ -31,6 +24,14 @@ from ogx_api.files import RetrieveFileRequest
 from .config import AutoFileProcessorConfig
 
 log = get_logger(name=__name__, category="providers::file_processors")
+
+_FALLBACK_MIME_TYPES = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".epub": "application/epub+zip",
+    ".rss": "application/rss+xml",
+}
 
 SUPPORTED_DESCRIPTION = (
     "PDF, text (txt, csv, md, json, xml, html, code), "
@@ -129,8 +130,8 @@ class AutoFileProcessor:
     ) -> ProcessFileResponse:
         filename = await self._resolve_filename(request, file)
         mime_type, _ = mimetypes.guess_type(filename)
-        if mime_type is None and "." in filename:
-            mime_type = _FALLBACK_MIME_TYPES.get(f".{filename.rsplit('.', 1)[-1].lower()}")
+        if mime_type is None:
+            mime_type = _FALLBACK_MIME_TYPES.get(Path(filename).suffix.lower())
         mime_category = mime_type.split("/")[0] if (mime_type and "/" in mime_type) else None
 
         if self._using_priority:

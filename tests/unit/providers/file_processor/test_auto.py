@@ -329,3 +329,44 @@ def test_markitdown_supported_mime_types():
     types = processor.supported_mime_types()
     assert types is MARKITDOWN_MIME_TYPES
     assert "application/vnd.openxmlformats-officedocument.wordprocessingml.document" in types
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_mime"),
+    [
+        ("report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("REPORT.DOCX", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        ("deck.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ("book.epub", "application/epub+zip"),
+        ("feed.rss", "application/rss+xml"),
+    ],
+)
+async def test_fallback_mime_types_when_mimetypes_returns_none(monkeypatch, filename, expected_mime):
+    monkeypatch.setattr("mimetypes.guess_type", lambda _: (None, None))
+    markitdown = _make_provider("markitdown", {expected_mime})
+    config = AutoFileProcessorConfig(priority=["markitdown"])
+    processor = AutoFileProcessor(config, MagicMock())
+    processor.set_sibling_providers({"markitdown": markitdown})
+
+    file = UploadFile(filename=filename, file=io.BytesIO(b"data"))
+    result = await processor.process_file(ProcessFileRequest(), file=file)
+
+    assert result.metadata["processor"] == "markitdown"
+    markitdown.process_file.assert_called_once()
+
+
+async def test_fallback_mime_type_ignores_dot_in_parent_directory(monkeypatch):
+    monkeypatch.setattr("mimetypes.guess_type", lambda _: (None, None))
+    markitdown = _make_provider(
+        "markitdown",
+        {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+    )
+    config = AutoFileProcessorConfig(priority=["markitdown"])
+    processor = AutoFileProcessor(config, MagicMock())
+    processor.set_sibling_providers({"markitdown": markitdown})
+
+    file = UploadFile(filename="dir.docx/no_ext", file=io.BytesIO(b"data"))
+    with pytest.raises(HTTPException) as exc_info:
+        await processor.process_file(ProcessFileRequest(), file=file)
+    assert exc_info.value.status_code == 422
