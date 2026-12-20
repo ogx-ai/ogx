@@ -4,7 +4,6 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-import asyncio
 import hashlib
 import uuid
 from typing import Any
@@ -350,7 +349,6 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
         self.client: AsyncQdrantClient | None = None
         self.cache: dict[str, VectorStoreWithIndex] = {}
         self.vector_store_table = None
-        self._qdrant_lock = asyncio.Lock()
         self._policy = policy or []
 
     def _client(self) -> AsyncQdrantClient:
@@ -446,15 +444,6 @@ class QdrantVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProtoc
             raise VectorStoreNotFoundError(request.vector_store_id)
 
         return await index.query_chunks(request)
-
-    async def openai_attach_file_to_vector_store(
-        self,
-        vector_store_id: str,
-        request: OpenAIAttachFileRequest,
-    ) -> VectorStoreFileObject:
-        # Qdrant doesn't allow multiple clients to access the same storage path simultaneously.
-        async with self._qdrant_lock:
-            return await super().openai_attach_file_to_vector_store(vector_store_id, request)
 
     async def delete_chunks(self, request: DeleteChunksRequest) -> None:
         """Delete chunks from a Qdrant vector store."""
