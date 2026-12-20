@@ -34,7 +34,7 @@ def drop_oldest_turn(messages: list[OpenAIMessageParam], groups: _TurnGroups) ->
     """Remove the oldest semantic turn from ``messages`` and return the truncated list.
 
     Returns ``messages`` unmodified when there are no droppable turns (all messages
-    are protected or the list is empty).
+    are protected, the list is empty, or only one turn remains).
     """
     if len(groups.turns_turns) <= 1:
         return messages
