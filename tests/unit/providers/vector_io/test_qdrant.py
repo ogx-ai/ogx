@@ -4,18 +4,21 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import asyncio
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from qdrant_client import models
+from qdrant_client import AsyncQdrantClient, models
 
 from ogx.core.storage.datatypes import KVStoreReference
 from ogx.providers.remote.vector_io.qdrant import qdrant as qdrant_module
 from ogx.providers.remote.vector_io.qdrant.config import QdrantVectorIOConfig
 from ogx.providers.remote.vector_io.qdrant.qdrant import QdrantIndex, QdrantVectorIOAdapter, convert_id
 from ogx.providers.utils.memory.vector_store import ChunkForDeletion
-from ogx_api import VectorStore
+from ogx_api import Chunk, ChunkMetadata, OpenAIAttachFileRequest, VectorStore
+from ogx_api.file_processors.models import ProcessFileRequest, ProcessFileResponse
 
 
 def _vector_store() -> VectorStore:
@@ -134,3 +137,82 @@ async def test_initialize_creates_client(monkeypatch: pytest.MonkeyPatch):
 
     assert adapter._client() is fake_client_cls.return_value
     assert adapter.cache == {}
+
+
+async def test_concurrent_file_attachments_to_same_vector_store():
+    store = _vector_store()
+    files_started = 0
+    max_concurrent_files = 0
+    both_files_started = asyncio.Event()
+
+    async def process_file(request: ProcessFileRequest) -> ProcessFileResponse:
+        nonlocal files_started, max_concurrent_files
+        files_started += 1
+        max_concurrent_files = max(max_concurrent_files, files_started)
+        if files_started == 2:
+            both_files_started.set()
+
+        try:
+            await asyncio.wait_for(both_files_started.wait(), timeout=1)
+        finally:
+            files_started -= 1
+
+        return ProcessFileResponse(
+            chunks=[
+                Chunk(
+                    content=f"content for {request.file_id}",
+                    chunk_id=f"chunk-{request.file_id}",
+                    chunk_metadata=ChunkMetadata(),
+                )
+            ],
+            metadata={},
+        )
+
+    files_api = AsyncMock()
+    files_api.openai_retrieve_file.side_effect = lambda request: SimpleNamespace(filename=f"{request.file_id}.txt")
+    file_processor_api = AsyncMock()
+    file_processor_api.process_file.side_effect = process_file
+    inference_api = AsyncMock()
+    inference_api.openai_embeddings.side_effect = lambda request: SimpleNamespace(
+        data=[SimpleNamespace(embedding=[1.0, 0.0, 0.0, 0.0]) for _ in request.input]
+    )
+
+    adapter = QdrantVectorIOAdapter(
+        config=QdrantVectorIOConfig(
+            location=":memory:",
+            persistence=KVStoreReference(backend="kv_default", namespace="ns"),
+        ),
+        inference_api=inference_api,
+        files_api=files_api,
+        file_processor_api=file_processor_api,
+    )
+    adapter.client = AsyncQdrantClient(location=":memory:")
+    adapter.kvstore = AsyncMock()
+    adapter.openai_vector_stores[store.identifier] = {
+        "id": store.identifier,
+        "file_ids": [],
+        "file_counts": {"total": 0, "completed": 0, "cancelled": 0, "failed": 0, "in_progress": 0},
+        "metadata": {"embedding_model": store.embedding_model, "embedding_dimension": store.embedding_dimension},
+        "usage_bytes": 0,
+    }
+
+    try:
+        await adapter.register_vector_store(store)
+        results = await asyncio.gather(
+            *(
+                adapter.openai_attach_file_to_vector_store(
+                    store.identifier,
+                    OpenAIAttachFileRequest(file_id=file_id),
+                )
+                for file_id in ("file-1", "file-2")
+            )
+        )
+
+        assert max_concurrent_files == 2
+        assert all(result.status == "completed" for result in results)
+        store_info = adapter.openai_vector_stores[store.identifier]
+        assert set(store_info["file_ids"]) == {"file-1", "file-2"}
+        assert store_info["file_counts"]["completed"] == 2
+        assert (await adapter._client().count(collection_name=store.identifier)).count == 2
+    finally:
+        await adapter.shutdown()
