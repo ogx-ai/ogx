@@ -9,6 +9,20 @@ from io import BytesIO
 
 import pytest
 
+# Manual replay run:
+#   docker run -d --rm --name ogx-qdrant-test \
+#     -p 127.0.0.1:6333:6333 qdrant/qdrant
+#   cp src/ogx/distributions/ci-tests/config.yaml /tmp/ogx-ci-tests.yaml
+# Edit /tmp/ogx-ci-tests.yaml's server section to add `insecure: true` and
+# `host: 127.0.0.1`, then run:
+#   QDRANT_API_KEY= OGX_PORT=18321 uv run pytest \
+#     tests/integration/vector_io/test_qdrant.py \
+#     --stack-config=server:/tmp/ogx-ci-tests.yaml \
+#     --setup=mock --embedding-dimension=1536 --inference-mode=replay
+# Stop the container with `docker stop ogx-qdrant-test`.
+# The dedicated Vector IO integration workflow starts Qdrant and exercises this
+# test with the remote::qdrant matrix lane.
+
 
 @pytest.fixture
 def compat_client_with_empty_stores(compat_client):
