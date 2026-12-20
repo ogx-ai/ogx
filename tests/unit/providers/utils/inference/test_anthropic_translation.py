@@ -1580,3 +1580,73 @@ class TestPassthroughStreamClientKwargs:
 async def _empty_lines():
     return
     yield
+
+
+class TestToolResultIsError:
+    """Verify AnthropicToolResultBlock.is_error is preserved in OpenAI tool messages."""
+
+    def test_is_error_prefixes_text_content(self):
+        request = AnthropicCreateMessageRequest(
+            model="m",
+            messages=[
+                AnthropicMessage(
+                    role="user",
+                    content=[
+                        AnthropicToolResultBlock(
+                            tool_use_id="call_1",
+                            content="boom",
+                            is_error=True,
+                        )
+                    ],
+                )
+            ],
+            max_tokens=100,
+        )
+        result = anthropic_request_to_openai(request)
+        msg = _msg_to_dict(result.messages[0])
+        assert msg["role"] == "tool"
+        assert msg["content"] == "Error: boom"
+
+    def test_is_error_with_empty_content(self):
+        request = AnthropicCreateMessageRequest(
+            model="m",
+            messages=[
+                AnthropicMessage(
+                    role="user",
+                    content=[
+                        AnthropicToolResultBlock(
+                            tool_use_id="call_2",
+                            content="",
+                            is_error=True,
+                        )
+                    ],
+                )
+            ],
+            max_tokens=100,
+        )
+        result = anthropic_request_to_openai(request)
+        msg = _msg_to_dict(result.messages[0])
+        assert msg["role"] == "tool"
+        assert msg["content"] == "Error"
+
+    def test_is_error_false_leaves_content_unchanged(self):
+        request = AnthropicCreateMessageRequest(
+            model="m",
+            messages=[
+                AnthropicMessage(
+                    role="user",
+                    content=[
+                        AnthropicToolResultBlock(
+                            tool_use_id="call_3",
+                            content="ok",
+                            is_error=False,
+                        )
+                    ],
+                )
+            ],
+            max_tokens=100,
+        )
+        result = anthropic_request_to_openai(request)
+        msg = _msg_to_dict(result.messages[0])
+        assert msg["role"] == "tool"
+        assert msg["content"] == "ok"
