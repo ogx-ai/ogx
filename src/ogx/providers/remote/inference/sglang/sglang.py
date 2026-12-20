@@ -4,7 +4,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 from collections.abc import AsyncIterator
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import httpx2
 from pydantic import ConfigDict
@@ -16,7 +16,7 @@ from ogx.providers.inline.responses.builtin.responses.types import (
 from ogx.providers.utils.inference.anthropic_mixin import AnthropicMixin
 from ogx.providers.utils.inference.models_dev_registry import classify_model
 from ogx.providers.utils.inference.openai_mixin import OpenAIMixin
-from ogx.providers.utils.inference.stream_utils import wrap_reasoning_chunks
+from ogx.providers.utils.inference.stream_utils import close_async_stream, wrap_reasoning_chunks
 from ogx.providers.utils.inference.systemone import LOCAL_ENGINE_API_KEY, systemone_judge
 from ogx_api import (
     HealthResponse,
@@ -53,6 +53,26 @@ _SYSTEMONE_MODEL_PREFIXES = ("pplx-decider", "tev1-")
 def _is_systemone_model(identifier: str) -> bool:
     name = identifier.rsplit("/", 1)[-1].casefold()
     return name in _SYSTEMONE_MODEL_NAMES or name.startswith(_SYSTEMONE_MODEL_PREFIXES)
+
+
+def _reasoning_text(message_or_delta: Any) -> str | None:
+    """Read reasoning text from a message or delta.
+
+    The reasoning field is a provider extension: a typed field on streaming
+    deltas, an extra field (``model_extra``) on SDK response objects, so both
+    access paths are covered.
+    """
+    reasoning: object = getattr(message_or_delta, "reasoning", None) or getattr(
+        message_or_delta, "reasoning_content", None
+    )
+    if isinstance(reasoning, str) and reasoning:
+        return reasoning
+    extra = getattr(message_or_delta, "model_extra", None)
+    if extra:
+        value: object = extra.get("reasoning") or extra.get("reasoning_content")
+        if isinstance(value, str) and value:
+            return value
+    return None
 
 
 class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
@@ -114,7 +134,9 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
             params.max_tokens = self.config.max_tokens
         result = await super().openai_chat_completion(params)
         if params.parallel_tool_calls is False:
-            return self._enforce_single_tool_call(params, result)
+            result = self._enforce_single_tool_call(params, result)
+        if params.reasoning_effort == "none":
+            result = self._recover_thinking_off_answer(params, result)
         return result
 
     def _enforce_single_tool_call(
@@ -152,6 +174,114 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
                     kept_index = tool_calls[0].index
                 choice.delta.tool_calls = [tc for tc in tool_calls if tc.index == kept_index]
             yield chunk
+
+    def _recover_thinking_off_answer(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+        result: OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk],
+    ) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
+        """Deliver the answer in ``content`` when the client disabled thinking.
+
+        The SGLang qwen3 reasoning parser can force reasoning mode even though
+        the model's chat template has thinking off (the Qwen3.5-0.8B/2B opt-in
+        template spelling is undetected upstream, sgl-project/sglang#55068),
+        which files the direct answer into ``reasoning_content`` and leaves
+        ``content`` empty. When the request explicitly asked for no thinking
+        (``reasoning_effort="none"``), that text cannot be real thinking, so it
+        is moved to ``content``. Requests that do not pin the effort are left
+        untouched: the reasoning field stays passthrough there.
+        """
+        if isinstance(result, AsyncIterator):
+            return self._recover_thinking_off_answer_stream(params, result)
+        message = result.choices[0].message
+        reasoning = _reasoning_text(message)
+        if reasoning and not (message.content or "").strip():
+            log.warning(
+                "Engine returned empty content with reasoning text despite reasoning_effort=none; "
+                "moved the answer into content (a thinking parser is forcing reasoning on; "
+                "see sgl-project/sglang#55068)",
+                model=params.model,
+            )
+            message.content = reasoning
+            extra = getattr(message, "model_extra", None)
+            if extra:
+                for key in ("reasoning", "reasoning_content"):
+                    extra.pop(key, None)
+        return result
+
+    async def _recover_thinking_off_answer_stream(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+        stream: AsyncIterator[OpenAIChatCompletionChunk],
+    ) -> AsyncIterator[OpenAIChatCompletionChunk]:
+        """Streaming form of :meth:`_recover_thinking_off_answer`.
+
+        Reasoning-only chunks are held back until either content arrives (the
+        held reasoning is then flushed as-is) or the stream ends without any
+        content, in which case the held text was the misfiled answer and is
+        emitted once, in ``content``. The hold and its resolution are logged
+        so an operator can explain the delayed output to the client.
+        """
+        held: list[OpenAIChatCompletionChunk] = []
+        reasoning_parts: list[str] = []
+        saw_content = False
+        logged_hold = False
+        try:
+            async for chunk in stream:
+                choices = chunk.choices or []
+                has_content = any(
+                    choice.delta is not None and (choice.delta.content or choice.delta.tool_calls) for choice in choices
+                )
+                if saw_content or has_content or len(choices) > 1:
+                    if held:
+                        log.info(
+                            "Stream content arrived; releasing the held reasoning-only chunks as passthrough",
+                            model=params.model,
+                        )
+                    saw_content = True
+                    for held_chunk in held:
+                        yield held_chunk
+                    held = []
+                    yield chunk
+                    continue
+                held.append(chunk)
+                if choices:
+                    delta = choices[0].delta
+                    if delta is not None:
+                        reasoning = _reasoning_text(delta)
+                        if reasoning:
+                            reasoning_parts.append(reasoning)
+                            if not logged_hold:
+                                logged_hold = True
+                                log.warning(
+                                    "Holding back reasoning-only stream chunks: reasoning_effort=none with no "
+                                    "content yet (a thinking parser may be forcing reasoning on and misfiling "
+                                    "the answer; see sgl-project/sglang#55068)",
+                                    model=params.model,
+                                )
+            if held and reasoning_parts:
+                log.warning(
+                    "Stream ended without content; emitting the held reasoning text once as content",
+                    model=params.model,
+                )
+                base = held[-1]
+                yield type(base).model_validate(
+                    {
+                        "id": base.id,
+                        "object": "chat.completion.chunk",
+                        "created": base.created,
+                        "model": base.model,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"role": "assistant", "content": "".join(reasoning_parts)},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                    }
+                )
+        finally:
+            await close_async_stream(stream)
 
     async def openai_chat_completions_with_reasoning(
         self,
