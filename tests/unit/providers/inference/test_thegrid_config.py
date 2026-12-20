@@ -25,6 +25,13 @@ class TestTheGridConfig:
 
         assert adapter.get_base_url() == "https://api.thegrid.ai/v1"
 
+    def test_explicit_null_base_url_falls_back_to_default(self):
+        config = TheGridImplConfig(api_key="test-key", base_url=None)
+        adapter = TheGridInferenceAdapter(config=config)
+        adapter.provider_data_api_key_field = None
+
+        assert adapter.get_base_url() == "https://api.thegrid.ai/v1"
+
     def test_custom_base_url_from_config(self):
         custom_url = "https://custom.thegrid.ai/v1"
         config = TheGridImplConfig(api_key="test-key", base_url=custom_url)
@@ -38,12 +45,14 @@ class TestTheGridConfig:
         config_data = TheGridImplConfig.sample_run_config(api_key="test-key")
         processed_config = replace_env_vars(config_data)
         config = TheGridImplConfig.model_validate(processed_config)
+        adapter = TheGridInferenceAdapter(config=config)
+        adapter.provider_data_api_key_field = None
 
-        assert str(config.base_url) == "https://api.thegrid.ai/v1"
+        assert adapter.get_base_url() == "https://env.thegrid.ai/v1"
 
     def test_sample_run_config_uses_env_placeholder(self):
         cfg = TheGridImplConfig.sample_run_config()
-        assert cfg["base_url"] == "https://api.thegrid.ai/v1"
+        assert cfg["base_url"] == "${env.THEGRID_BASE_URL:=https://api.thegrid.ai/v1}"
         assert cfg["api_key"] == "${env.THEGRID_API_KEY:=}"
 
     def test_provider_data_api_key_field(self):

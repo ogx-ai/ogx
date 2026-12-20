@@ -4,15 +4,12 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-import os
 from typing import Any
 
 from pydantic import BaseModel, Field, HttpUrl, SecretStr
 
 from ogx.providers.utils.inference.model_registry import RemoteInferenceProviderConfig
 from ogx_api import json_schema_type
-
-DEFAULT_BASE_URL = "https://api.thegrid.ai/v1"
 
 
 class TheGridProviderDataValidator(BaseModel):
@@ -29,13 +26,18 @@ class TheGridImplConfig(RemoteInferenceProviderConfig):
     """Configuration for The Grid AI inference provider."""
 
     base_url: HttpUrl | None = Field(
-        default=HttpUrl(os.environ.get("THEGRID_BASE_URL", DEFAULT_BASE_URL)),
+        default=HttpUrl("https://api.thegrid.ai/v1"),
         description="Base URL for The Grid AI API",
     )
 
     @classmethod
-    def sample_run_config(cls, api_key: str = "${env.THEGRID_API_KEY:=}", **kwargs) -> dict[str, Any]:
+    def sample_run_config(
+        cls,
+        api_key: str = "${env.THEGRID_API_KEY:=}",
+        base_url: str = "${env.THEGRID_BASE_URL:=https://api.thegrid.ai/v1}",
+        **kwargs,
+    ) -> dict[str, Any]:
         return {
-            "base_url": DEFAULT_BASE_URL,
+            "base_url": base_url,
             "api_key": api_key,
         }

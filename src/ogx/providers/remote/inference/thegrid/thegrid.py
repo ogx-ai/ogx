@@ -37,7 +37,9 @@ class TheGridInferenceAdapter(OpenAIMixin):
     provider_data_api_key_field: str = "thegrid_api_key"
 
     def get_base_url(self) -> str:
-        return str(self.config.base_url)
+        if self.config.base_url:
+            return str(self.config.base_url)
+        return "https://api.thegrid.ai/v1"
 
     async def openai_embeddings(
         self,
