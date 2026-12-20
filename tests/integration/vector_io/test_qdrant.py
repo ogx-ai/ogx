@@ -9,8 +9,6 @@ from io import BytesIO
 
 import pytest
 
-from ..conftest import vector_provider_wrapper
-
 
 @pytest.fixture
 def compat_client_with_empty_stores(compat_client):
@@ -31,24 +29,22 @@ def compat_client_with_empty_stores(compat_client):
     clear_resources()
 
 
-@vector_provider_wrapper
 def test_qdrant_concurrent_file_attachments(
     compat_client_with_empty_stores,
     client_with_models,
     embedding_model_id,
     embedding_dimension,
-    vector_io_provider_id,
 ):
     """Attach multiple files concurrently to the same remote Qdrant collection."""
     provider = next(
         (
             provider
             for provider in client_with_models.providers.list()
-            if provider.api == "vector_io" and provider.provider_id == vector_io_provider_id
+            if provider.api == "vector_io" and provider.provider_id == "qdrant"
         ),
         None,
     )
-    if provider is None or provider.provider_type != "remote::qdrant":
+    if provider is None:
         pytest.skip("This integration test requires the remote Qdrant provider")
 
     client = compat_client_with_empty_stores
@@ -57,7 +53,7 @@ def test_qdrant_concurrent_file_attachments(
         extra_body={
             "embedding_model": embedding_model_id,
             "embedding_dimension": int(embedding_dimension),
-            "provider_id": vector_io_provider_id,
+            "provider_id": provider.provider_id,
         },
     )
 
