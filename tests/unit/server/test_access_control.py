@@ -453,6 +453,23 @@ def test_user_has_attribute():
     assert not is_action_allowed(policy, "read", model, User("user-4", None))
 
 
+def test_user_without_attribute_writes_nothing_to_stdout(capsys):
+    config = """
+    - permit:
+        actions: [read]
+      when: user with admin in roles
+    """
+    policy = TypeAdapter(list[AccessRule]).validate_python(yaml.safe_load(config))
+    model = ModelWithOwner(
+        identifier="mymodel",
+        provider_id="myprovider",
+        model_type=ModelType.llm,
+    )
+    assert not is_action_allowed(policy, "read", model, User("user-1", {"namespaces": ["foo"]}))
+    assert not is_action_allowed(policy, "read", model, User("user-2", None))
+    assert capsys.readouterr().out == ""
+
+
 def test_user_does_not_have_attribute():
     config = """
     - permit:
