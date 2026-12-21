@@ -142,12 +142,13 @@ class AuthenticationMiddleware:
                     error_msg = self.auth_provider.get_auth_error_message(scope)
                     return await self._send_auth_error(send, error_msg, is_websocket=is_websocket)
 
-                if not auth_header.startswith("Bearer "):
+                # The auth scheme name is case-insensitive (RFC 9110 section 11.1),
+                # so "bearer" and "BEARER" are as valid as "Bearer".
+                scheme, separator, token = auth_header.partition(" ")
+                if not separator or scheme.lower() != "bearer":
                     return await self._send_auth_error(
                         send, "Invalid Authorization header format", is_websocket=is_websocket
                     )
-
-                token = auth_header.split("Bearer ", 1)[1]
             else:
                 token = ""
 
