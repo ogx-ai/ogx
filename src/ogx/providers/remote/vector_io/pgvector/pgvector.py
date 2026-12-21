@@ -953,6 +953,9 @@ class PGVectorVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
         self.cache[vector_store.identifier] = index
 
     async def unregister_vector_store(self, vector_store_id: str) -> None:
+        if self.kvstore is None:
+            raise RuntimeError("KVStore not initialized. Call initialize() before unregistering vector stores.")
+
         # Drop the table by name rather than through the cached index: another replica may have
         # created the store, so this one may never have loaded it.
         self.cache.pop(vector_store_id, None)
@@ -961,8 +964,6 @@ class PGVectorVectorIOAdapter(OpenAIVectorStoreMixin, VectorIO, VectorStoresProt
             await conn.execute(f"DROP TABLE IF EXISTS {_quote_ident(_vector_store_table_name(vector_store_id))}")
 
         # Delete vector DB metadata from KV store
-        if self.kvstore is None:
-            raise RuntimeError("KVStore not initialized. Call initialize() before unregistering vector stores.")
         await self.kvstore.delete(key=f"{VECTOR_DBS_PREFIX}{vector_store_id}")
 
         # Delete vector store metadata from PGVector metadata_store table

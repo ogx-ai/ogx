@@ -93,7 +93,7 @@ from ogx_api.files.models import (
     RetrieveFileRequest,
 )
 from ogx_api.internal.kvstore import KVStore
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation
+from ogx_api.internal.sqlstore import Aggregate, ColumnDefinition, ColumnType, DeleteOperation, JsonField
 
 EMBEDDING_DIMENSION = 768
 
@@ -211,6 +211,16 @@ class OpenAIVectorStoreMixin(ABC):
                 "batch_data": ColumnType.JSON,
                 "expires_at": ColumnType.INTEGER,
             },
+        )
+        await self.metadata_store.create_index(
+            f"idx_{TABLE_VECTOR_STORE_FILES}_store_id",
+            TABLE_VECTOR_STORE_FILES,
+            ["store_id"],
+        )
+        await self.metadata_store.create_index(
+            f"idx_{TABLE_VECTOR_STORE_FILE_CONTENTS}_store_file",
+            TABLE_VECTOR_STORE_FILE_CONTENTS,
+            ["store_id", "file_id", "chunk_index"],
         )
 
     async def _fetch_all_metadata_rows_unfiltered(self, table: str, **kwargs: Any) -> list[dict[str, Any]]:
@@ -478,28 +488,91 @@ class OpenAIVectorStoreMixin(ABC):
 
         return list(self.openai_vector_stores.values())
 
-    async def _vector_store_object(self, store_info: dict[str, Any]) -> VectorStoreObject:
-        """Build a vector store object whose file counts and usage come from its file rows.
+    async def _summarize_openai_vector_store_files(
+        self, store_ids: list[str]
+    ) -> dict[str, tuple[VectorStoreFileCounts, int]]:
+        """Return (file_counts, usage_bytes) for each store_id from its file rows.
 
-        The rows are counted on every read instead of keeping totals on the store, because
+        Counts and usage are derived on read rather than cached on the store row, because
         replicas sharing the store cannot update a stored total without losing each other's writes.
         """
-        files = await self._load_openai_vector_store_files(store_info["id"])
-        statuses = Counter(file_info["status"] for file_info in files)
-        file_counts = VectorStoreFileCounts(
-            cancelled=statuses["cancelled"],
-            completed=statuses["completed"],
-            failed=statuses["failed"],
-            in_progress=statuses["in_progress"],
-            total=len(files),
-        )
+        unique_ids = list(dict.fromkeys(store_ids))
+        if not unique_ids:
+            return {}
+
+        if self.metadata_store:
+            rows = await self.metadata_store.sql_store.aggregate(
+                table=TABLE_VECTOR_STORE_FILES,
+                group_by=["store_id", JsonField("file_data", "status", "string")],
+                aggregates=[
+                    Aggregate(func="count", alias="file_count"),
+                    Aggregate(func="sum", alias="usage_bytes", column=JsonField("file_data", "usage_bytes", "integer")),
+                ],
+                where={"store_id": {"in": unique_ids}},
+            )
+            counts_by_store: dict[str, Counter[str]] = {sid: Counter() for sid in unique_ids}
+            totals_by_store: dict[str, int] = dict.fromkeys(unique_ids, 0)
+            usage_by_store: dict[str, int] = dict.fromkeys(unique_ids, 0)
+            for row in rows:
+                sid = cast(str, row["store_id"])
+                if sid not in counts_by_store:
+                    continue
+                count = int(cast(int, row["file_count"]))
+                totals_by_store[sid] += count
+                usage_by_store[sid] += int(cast(int, row["usage_bytes"]))
+                status = row.get("status")
+                if isinstance(status, str):
+                    counts_by_store[sid][status] += count
+            return {
+                sid: (
+                    VectorStoreFileCounts(
+                        cancelled=counts_by_store[sid]["cancelled"],
+                        completed=counts_by_store[sid]["completed"],
+                        failed=counts_by_store[sid]["failed"],
+                        in_progress=counts_by_store[sid]["in_progress"],
+                        total=totals_by_store[sid],
+                    ),
+                    usage_by_store[sid],
+                )
+                for sid in unique_ids
+            }
+
+        file_lists = await asyncio.gather(*(self._load_openai_vector_store_files(sid) for sid in unique_ids))
+        summaries: dict[str, tuple[VectorStoreFileCounts, int]] = {}
+        for sid, files in zip(unique_ids, file_lists, strict=True):
+            statuses = Counter(file_info.get("status") for file_info in files)
+            summaries[sid] = (
+                VectorStoreFileCounts(
+                    cancelled=statuses["cancelled"],
+                    completed=statuses["completed"],
+                    failed=statuses["failed"],
+                    in_progress=statuses["in_progress"],
+                    total=len(files),
+                ),
+                sum(file_info.get("usage_bytes", 0) or 0 for file_info in files),
+            )
+        return summaries
+
+    @staticmethod
+    def _build_vector_store_object(
+        store_info: dict[str, Any], file_counts: VectorStoreFileCounts, usage_bytes: int
+    ) -> VectorStoreObject:
         return VectorStoreObject(
             **{
                 **store_info,
                 "file_counts": file_counts,
-                "usage_bytes": sum(file_info.get("usage_bytes", 0) for file_info in files),
+                "usage_bytes": usage_bytes,
             }
         )
+
+    async def _vector_store_objects(self, stores: list[dict[str, Any]]) -> list[VectorStoreObject]:
+        if not stores:
+            return []
+        summaries = await self._summarize_openai_vector_store_files([store["id"] for store in stores])
+        return [self._build_vector_store_object(store, *summaries[store["id"]]) for store in stores]
+
+    async def _vector_store_object(self, store_info: dict[str, Any]) -> VectorStoreObject:
+        return (await self._vector_store_objects([store_info]))[0]
 
     async def _update_openai_vector_store(self, store_id: str, store_info: dict[str, Any]) -> None:
         """Update vector store metadata in persistent storage."""
@@ -525,23 +598,18 @@ class OpenAIVectorStoreMixin(ABC):
             await self.kvstore.delete(key)
         self.openai_vector_stores.pop(store_id, None)
 
-    async def _save_openai_vector_store_file(
+    async def _save_openai_vector_store_file_contents(
         self,
         store_id: str,
         file_id: str,
-        file_info: dict[str, Any],
         file_contents: list[dict[str, Any]],
+        *,
+        prune_trailing: bool = False,
     ) -> None:
-        """Save vector store file metadata to persistent storage."""
+        """Save vector store file chunk contents to persistent storage."""
         if self.metadata_store:
-            await self.metadata_store.upsert(
-                table=TABLE_VECTOR_STORE_FILES,
-                data={"id": f"{store_id}:{file_id}", "store_id": store_id, "file_id": file_id, "file_data": file_info},
-                conflict_columns=["id"],
-                update_columns=["file_data"],
-            )
             for idx, chunk in enumerate(file_contents):
-                await self.metadata_store.upsert(
+                await self.metadata_store.sql_store.upsert(
                     table=TABLE_VECTOR_STORE_FILE_CONTENTS,
                     data={
                         "id": f"{store_id}:{file_id}:{idx}",
@@ -553,20 +621,62 @@ class OpenAIVectorStoreMixin(ABC):
                     conflict_columns=["id"],
                     update_columns=["chunk_data"],
                 )
+            if prune_trailing:
+                await self.metadata_store.sql_store.delete(
+                    table=TABLE_VECTOR_STORE_FILE_CONTENTS,
+                    where={"store_id": store_id, "file_id": file_id, "chunk_index": {">=": len(file_contents)}},
+                )
+        else:
+            assert self.kvstore
+            contents_prefix = f"{OPENAI_VECTOR_STORES_FILES_CONTENTS_PREFIX}{store_id}:{file_id}:"
+            for idx, chunk in enumerate(file_contents):
+                await self.kvstore.set(key=f"{contents_prefix}{idx}", value=json.dumps(chunk))
+            if prune_trailing:
+                for key in await self.kvstore.keys_in_range(contents_prefix, f"{contents_prefix}\xff"):
+                    suffix = key[len(contents_prefix) :]
+                    if suffix.isdigit() and int(suffix) >= len(file_contents):
+                        await self.kvstore.delete(key)
+
+    async def _delete_openai_vector_store_file_contents_from_storage(self, store_id: str, file_id: str) -> None:
+        """Delete vector store file chunk contents from persistent storage."""
+        if self.metadata_store:
+            await self.metadata_store.sql_store.delete(
+                table=TABLE_VECTOR_STORE_FILE_CONTENTS,
+                where={"store_id": store_id, "file_id": file_id},
+            )
+        else:
+            assert self.kvstore
+            contents_prefix = f"{OPENAI_VECTOR_STORES_FILES_CONTENTS_PREFIX}{store_id}:{file_id}:"
+            for key in await self.kvstore.keys_in_range(contents_prefix, f"{contents_prefix}\xff"):
+                await self.kvstore.delete(key)
+
+    async def _save_openai_vector_store_file(
+        self,
+        store_id: str,
+        file_id: str,
+        file_info: dict[str, Any],
+        file_contents: list[dict[str, Any]],
+    ) -> None:
+        """Save vector store file metadata to persistent storage."""
+        if self.metadata_store:
+            await self.metadata_store.sql_store.upsert(
+                table=TABLE_VECTOR_STORE_FILES,
+                data={"id": f"{store_id}:{file_id}", "store_id": store_id, "file_id": file_id, "file_data": file_info},
+                conflict_columns=["id"],
+                update_columns=["file_data"],
+            )
         else:
             assert self.kvstore
             meta_key = f"{OPENAI_VECTOR_STORES_FILES_PREFIX}{store_id}:{file_id}"
             await self.kvstore.set(key=meta_key, value=json.dumps(file_info))
-            contents_prefix = f"{OPENAI_VECTOR_STORES_FILES_CONTENTS_PREFIX}{store_id}:{file_id}:"
-            for idx, chunk in enumerate(file_contents):
-                await self.kvstore.set(key=f"{contents_prefix}{idx}", value=json.dumps(chunk))
+        await self._save_openai_vector_store_file_contents(store_id, file_id, file_contents)
 
     async def _load_openai_vector_store_file(self, store_id: str, file_id: str) -> dict[str, Any]:
         """Load vector store file metadata from persistent storage."""
         if self.metadata_store:
             row = await self._fetch_one_metadata_row_unfiltered(
                 table=TABLE_VECTOR_STORE_FILES,
-                where={"store_id": store_id, "file_id": file_id},
+                where={"id": f"{store_id}:{file_id}"},
             )
             return row["file_data"] if row else {}
         else:
@@ -608,10 +718,10 @@ class OpenAIVectorStoreMixin(ABC):
     async def _update_openai_vector_store_file(self, store_id: str, file_id: str, file_info: dict[str, Any]) -> None:
         """Update vector store file metadata in persistent storage."""
         if self.metadata_store:
-            await self.metadata_store.update(
+            await self.metadata_store.sql_store.update(
                 table=TABLE_VECTOR_STORE_FILES,
                 data={"file_data": file_info},
-                where={"store_id": store_id, "file_id": file_id},
+                where={"id": f"{store_id}:{file_id}"},
             )
         else:
             assert self.kvstore
@@ -619,28 +729,32 @@ class OpenAIVectorStoreMixin(ABC):
             await self.kvstore.set(key=key, value=json.dumps(file_info))
 
     async def _delete_openai_vector_store_file_from_storage(self, store_id: str, file_id: str) -> None:
-        """Delete vector store file metadata from persistent storage."""
+        """Delete vector store file metadata and contents from persistent storage."""
         if self.metadata_store:
-            await self.metadata_store.delete(
-                table=TABLE_VECTOR_STORE_FILE_CONTENTS, where={"store_id": store_id, "file_id": file_id}
-            )
-            await self.metadata_store.delete(
-                table=TABLE_VECTOR_STORE_FILES, where={"store_id": store_id, "file_id": file_id}
+            await self.metadata_store.sql_store.delete_many(
+                [
+                    DeleteOperation(
+                        table=TABLE_VECTOR_STORE_FILE_CONTENTS,
+                        where={"store_id": store_id, "file_id": file_id},
+                    ),
+                    DeleteOperation(
+                        table=TABLE_VECTOR_STORE_FILES,
+                        where={"id": f"{store_id}:{file_id}"},
+                    ),
+                ]
             )
         else:
             assert self.kvstore
             meta_key = f"{OPENAI_VECTOR_STORES_FILES_PREFIX}{store_id}:{file_id}"
             await self.kvstore.delete(meta_key)
             contents_prefix = f"{OPENAI_VECTOR_STORES_FILES_CONTENTS_PREFIX}{store_id}:{file_id}:"
-            end_key = f"{contents_prefix}\xff"
-            raw_items = await self.kvstore.values_in_range(contents_prefix, end_key)
-            for idx in range(len(raw_items)):
-                await self.kvstore.delete(f"{contents_prefix}{idx}")
+            for key in await self.kvstore.keys_in_range(contents_prefix, f"{contents_prefix}\xff"):
+                await self.kvstore.delete(key)
 
     async def _delete_openai_vector_store_files_from_storage(self, store_id: str) -> None:
         """Delete the metadata and contents of every file attached to a vector store."""
         if self.metadata_store:
-            await self.metadata_store.delete_many(
+            await self.metadata_store.sql_store.delete_many(
                 [
                     DeleteOperation(table=TABLE_VECTOR_STORE_FILE_CONTENTS, where={"store_id": store_id}),
                     DeleteOperation(table=TABLE_VECTOR_STORE_FILES, where={"store_id": store_id}),
@@ -751,16 +865,18 @@ class OpenAIVectorStoreMixin(ABC):
         if vector_store_id not in self.openai_vector_stores:
             return set(), set()
 
+        files_by_id = {f["id"]: f for f in await self._load_openai_vector_store_files(vector_store_id) if "id" in f}
         completed = set()
         failed = set()
         for file_id in set(file_ids):
-            file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
-            if not file_info or file_info["status"] == "in_progress":
+            file_info = files_by_id.get(file_id)
+            if not file_info:
                 continue
-            if file_info["status"] == "failed":
-                failed.add(file_id)
-            else:
+            status = file_info.get("status")
+            if status == "completed":
                 completed.add(file_id)
+            elif status == "failed":
+                failed.add(file_id)
 
         return completed, failed
 
@@ -1011,6 +1127,9 @@ class OpenAIVectorStoreMixin(ABC):
 
         # Now that our vector store is created, attach any files that were provided
         file_ids = params.file_ids or []
+        if not file_ids:
+            return VectorStoreObject(**store_info)
+
         tasks = [
             self.openai_attach_file_to_vector_store(vector_store_id, OpenAIAttachFileRequest(file_id=file_id))
             for file_id in file_ids
@@ -1067,7 +1186,7 @@ class OpenAIVectorStoreMixin(ABC):
         # so keep the items closest to the cursor rather than the head of the list.
         limited_stores = all_stores[-limit:] if before_found else all_stores[:limit]
         # Convert to VectorStoreObject instances
-        data = [await self._vector_store_object(store) for store in limited_stores]
+        data = await self._vector_store_objects(limited_stores)
 
         # Determine pagination info
         has_more = len(all_stores) > limit
@@ -1364,7 +1483,7 @@ class OpenAIVectorStoreMixin(ABC):
         file_id = request.file_id
         # Check if file is already attached to this vector store. A file still in progress may have been
         # left by an attach that never finished, so it is processed again rather than returned.
-        await self._get_authorized_openai_vector_store(vector_store_id, Action.UPDATE)
+        store_info = await self._get_authorized_openai_vector_store(vector_store_id, Action.UPDATE)
         existing_file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
         if existing_file_info and existing_file_info["status"] != "in_progress":
             logger.warning(
@@ -1407,158 +1526,221 @@ class OpenAIVectorStoreMixin(ABC):
                 )
 
         # Saved before processing so that every replica lists the file while it is processed.
-        await self._save_openai_vector_store_file(
-            vector_store_id, file_id, {**vector_store_file_object.model_dump(), "filename": ""}, []
-        )
-
+        attach_id = uuid.uuid4().hex
+        chunks_inserted = False
         try:
-            file_response = await self.files_api.openai_retrieve_file(RetrieveFileRequest(file_id=file_id))
-
-            # Get embedding model info from vector store metadata
-            store_info = self.openai_vector_stores[vector_store_id]
-            embedding_model = store_info["metadata"].get("embedding_model")
-            embedding_dimension = store_info["metadata"].get("embedding_dimension")
-
-            chunk_attributes = attributes.copy()
-            chunk_attributes["filename"] = file_response.filename
-            chunk_attributes["file_id"] = file_id
-
-            if not self.file_processor_api:
-                raise RuntimeError(
-                    "FileProcessor API is required for file processing but is not configured. "
-                    "Please ensure a file_processors provider is registered in your stack configuration."
-                )
-
-            logger.debug("Using FileProcessor API to process file", file_id=file_id)
-            pf_resp = await self.file_processor_api.process_file(
-                ProcessFileRequest(
-                    file_id=file_id,
-                    options=request.options,
-                    chunking_strategy=chunking_strategy,
-                )
+            await self._save_openai_vector_store_file(
+                vector_store_id,
+                file_id,
+                {**vector_store_file_object.model_dump(), "filename": "", "_attach_id": attach_id},
+                [],
             )
 
-            chunks = []
-            for chunk in pf_resp.chunks:
-                # Enhance chunk metadata with file info and attributes
-                enhanced_metadata = chunk.metadata.copy() if chunk.metadata else {}
-                enhanced_metadata.update(chunk_attributes)
+            try:
+                file_response = await self.files_api.openai_retrieve_file(RetrieveFileRequest(file_id=file_id))
 
-                # Ensure document_id consistency
-                if chunk.chunk_metadata:
-                    chunk.chunk_metadata.document_id = file_id
+                # Get embedding model info from vector store metadata
+                embedding_model = store_info["metadata"].get("embedding_model")
+                embedding_dimension = store_info["metadata"].get("embedding_dimension")
 
-                # Create enhanced chunk
-                enhanced_chunk = Chunk(
-                    content=chunk.content,
-                    chunk_id=chunk.chunk_id,
-                    metadata=enhanced_metadata,
-                    chunk_metadata=chunk.chunk_metadata,
+                chunk_attributes = attributes.copy()
+                chunk_attributes["filename"] = file_response.filename
+                chunk_attributes["file_id"] = file_id
+
+                if not self.file_processor_api:
+                    raise RuntimeError(
+                        "FileProcessor API is required for file processing but is not configured. "
+                        "Please ensure a file_processors provider is registered in your stack configuration."
+                    )
+
+                logger.debug("Using FileProcessor API to process file", file_id=file_id)
+                pf_resp = await self.file_processor_api.process_file(
+                    ProcessFileRequest(
+                        file_id=file_id,
+                        options=request.options,
+                        chunking_strategy=chunking_strategy,
+                    )
                 )
-                chunks.append(enhanced_chunk)
 
-            logger.debug("FileProcessor generated chunks for file", chunk_count=len(chunks), file_id=file_id)
+                chunks = []
+                for chunk in pf_resp.chunks:
+                    # Enhance chunk metadata with file info and attributes
+                    enhanced_metadata = chunk.metadata.copy() if chunk.metadata else {}
+                    enhanced_metadata.update(chunk_attributes)
 
-            if isinstance(chunking_strategy, VectorStoreChunkingStrategyContextual):
-                mime_type, _ = mimetypes.guess_type(file_response.filename)
-                content_response = await self.files_api.openai_retrieve_file_content(
-                    RetrieveFileContentRequest(file_id=file_id)
+                    # Ensure document_id consistency
+                    if chunk.chunk_metadata:
+                        chunk.chunk_metadata.document_id = file_id
+
+                    # Create enhanced chunk
+                    enhanced_chunk = Chunk(
+                        content=chunk.content,
+                        chunk_id=chunk.chunk_id,
+                        metadata=enhanced_metadata,
+                        chunk_metadata=chunk.chunk_metadata,
+                    )
+                    chunks.append(enhanced_chunk)
+
+                logger.debug("FileProcessor generated chunks for file", chunk_count=len(chunks), file_id=file_id)
+
+                if isinstance(chunking_strategy, VectorStoreChunkingStrategyContextual):
+                    mime_type, _ = mimetypes.guess_type(file_response.filename)
+                    content_response = await self.files_api.openai_retrieve_file_content(
+                        RetrieveFileContentRequest(file_id=file_id)
+                    )
+                    full_content = content_from_data_and_mime_type(
+                        await response_body_bytes(content_response), mime_type
+                    )
+                    await self._execute_contextual_chunk_transformation(
+                        chunks, full_content, chunking_strategy.contextual
+                    )
+                if not chunks:
+                    vector_store_file_object.status = "failed"
+                    vector_store_file_object.last_error = VectorStoreFileLastError(
+                        code="server_error",
+                        message="No chunks were generated from the file",
+                    )
+                else:
+                    # Validate embedding model and dimension are available
+                    if not embedding_model:
+                        raise RuntimeError(
+                            f"Vector store {vector_store_id} is not properly configured for file processing"
+                        )
+                    if not embedding_dimension:
+                        raise RuntimeError(
+                            f"Vector store {vector_store_id} is not properly configured for file processing"
+                        )
+
+                    # Generate embeddings for all chunks before insertion
+
+                    # Embed in batches: one embeddings request takes at most 2048 inputs,
+                    # and a large file can produce more chunks than that.
+                    chunk_texts = [interleaved_content_as_str(c.content) for c in chunks]
+                    batch_size = self.vector_stores_config.file_ingestion_params.embedding_batch_size
+                    embeddings_data: list[OpenAIEmbeddingData] = []
+                    for start in range(0, len(chunk_texts), batch_size):
+                        params = OpenAIEmbeddingsRequestWithExtraBody(
+                            model=embedding_model,
+                            input=chunk_texts[start : start + batch_size],
+                            dimensions=embedding_dimension,
+                        )
+                        resp = await self.inference_api.openai_embeddings(params)
+                        embeddings_data.extend(resp.data)
+
+                    # Create EmbeddedChunk instances from chunks and their embeddings
+                    for chunk, data in zip(chunks, embeddings_data, strict=False):
+                        # Ensure embedding is a list of floats
+                        embedding = data.embedding
+                        if isinstance(embedding, str):
+                            # Handle case where embedding might be returned as a string (shouldn't normally happen)
+                            raise ValueError(f"Received string embedding instead of list: {embedding}")
+                        embedded_chunk = EmbeddedChunk(
+                            content=chunk.content,
+                            chunk_id=chunk.chunk_id,
+                            metadata=chunk.metadata,
+                            chunk_metadata=chunk.chunk_metadata,
+                            embedding=embedding,
+                            embedding_model=embedding_model,
+                            embedding_dimension=len(embedding),
+                        )
+                        embedded_chunks.append(embedded_chunk)
+
+                    # Check whether the file was detached, the store deleted, or a newer attach took over
+                    # before writing chunks to the vector DB.
+                    current = await self._load_openai_vector_store_file(vector_store_id, file_id)
+                    if not current or current.get("_attach_id") != attach_id:
+                        vector_store_file_object.status = "cancelled"
+                        return vector_store_file_object
+
+                    chunks_inserted = True
+                    await self.insert_chunks(
+                        InsertChunksRequest(
+                            vector_store_id=vector_store_id,
+                            chunks=embedded_chunks,
+                        )
+                    )
+                    # Only counted once chunks are actually inserted, so a failed
+                    # embed/insert never contributes to the store's usage total.
+                    vector_store_file_object.usage_bytes = sum(len(text.encode("utf-8")) for text in chunk_texts)
+                    vector_store_file_object.status = "completed"
+            except HTTPException as e:
+                logger.warning(
+                    "Failed to attach file to vector store",
+                    file_id=file_id,
+                    vector_store_id=vector_store_id,
+                    status_code=e.status_code,
+                    detail=e.detail,
                 )
-                full_content = content_from_data_and_mime_type(await response_body_bytes(content_response), mime_type)
-                await self._execute_contextual_chunk_transformation(chunks, full_content, chunking_strategy.contextual)
-            if not chunks:
+                vector_store_file_object.status = "failed"
+                vector_store_file_object.last_error = VectorStoreFileLastError(
+                    code="unsupported_file" if e.status_code == 422 else "server_error",
+                    message=e.detail if isinstance(e.detail, str) else str(e.detail),
+                )
+            except Exception as e:
+                logger.exception("Failed to attach file to vector store")
                 vector_store_file_object.status = "failed"
                 vector_store_file_object.last_error = VectorStoreFileLastError(
                     code="server_error",
-                    message="No chunks were generated from the file",
+                    message=str(e),
                 )
-            else:
-                # Validate embedding model and dimension are available
-                if not embedding_model:
-                    raise RuntimeError(f"Vector store {vector_store_id} is not properly configured for file processing")
-                if not embedding_dimension:
-                    raise RuntimeError(f"Vector store {vector_store_id} is not properly configured for file processing")
 
-                # Generate embeddings for all chunks before insertion
+            current = await self._load_openai_vector_store_file(vector_store_id, file_id)
+            if not current:
+                # The file was detached, or its store deleted, while it was processed.
+                if chunks_inserted:
+                    await self._delete_chunks_of_detached_file(vector_store_id, file_id, embedded_chunks)
+                vector_store_file_object.status = "cancelled"
+                return vector_store_file_object
+            if current.get("_attach_id") != attach_id:
+                # A newer attach of the same file took over; do not overwrite its metadata or delete
+                # its vector DB chunks (chunk IDs are deterministic per document/chunk content).
+                vector_store_file_object.status = "cancelled"
+                return vector_store_file_object
 
-                # Embed in batches: one embeddings request takes at most 2048 inputs,
-                # and a large file can produce more chunks than that.
-                chunk_texts = [interleaved_content_as_str(c.content) for c in chunks]
-                batch_size = self.vector_stores_config.file_ingestion_params.embedding_batch_size
-                embeddings_data: list[OpenAIEmbeddingData] = []
-                for start in range(0, len(chunk_texts), batch_size):
-                    params = OpenAIEmbeddingsRequestWithExtraBody(
-                        model=embedding_model,
-                        input=chunk_texts[start : start + batch_size],
-                        dimensions=embedding_dimension,
-                    )
-                    resp = await self.inference_api.openai_embeddings(params)
-                    embeddings_data.extend(resp.data)
+            # Save vector store file contents and update the file row AFTER insert_chunks
+            # so that chunks include the embeddings that were generated. Using UPDATE (not upsert)
+            # in SQL ensures a concurrent delete can never be resurrected by this write.
+            file_info = vector_store_file_object.model_dump()
+            file_info["filename"] = file_response.filename if file_response else ""
+            file_info["_attach_id"] = attach_id
 
-                # Create EmbeddedChunk instances from chunks and their embeddings
-                for chunk, data in zip(chunks, embeddings_data, strict=False):
-                    # Ensure embedding is a list of floats
-                    embedding = data.embedding
-                    if isinstance(embedding, str):
-                        # Handle case where embedding might be returned as a string (shouldn't normally happen)
-                        raise ValueError(f"Received string embedding instead of list: {embedding}")
-                    embedded_chunk = EmbeddedChunk(
-                        content=chunk.content,
-                        chunk_id=chunk.chunk_id,
-                        metadata=chunk.metadata,
-                        chunk_metadata=chunk.chunk_metadata,
-                        embedding=embedding,
-                        embedding_model=embedding_model,
-                        embedding_dimension=len(embedding),
-                    )
-                    embedded_chunks.append(embedded_chunk)
-
-                await self.insert_chunks(
-                    InsertChunksRequest(
-                        vector_store_id=vector_store_id,
-                        chunks=embedded_chunks,
-                    )
-                )
-                # Only counted once chunks are actually inserted, so a failed
-                # embed/insert never contributes to the store's usage total.
-                vector_store_file_object.usage_bytes = sum(len(text.encode("utf-8")) for text in chunk_texts)
-                vector_store_file_object.status = "completed"
-        except HTTPException as e:
-            logger.warning(
-                "Failed to attach file to vector store",
-                file_id=file_id,
-                vector_store_id=vector_store_id,
-                status_code=e.status_code,
-                detail=e.detail,
+            dict_chunks = [c.model_dump() for c in embedded_chunks]
+            await self._save_openai_vector_store_file_contents(
+                vector_store_id, file_id, dict_chunks, prune_trailing=bool(existing_file_info)
             )
-            vector_store_file_object.status = "failed"
-            vector_store_file_object.last_error = VectorStoreFileLastError(
-                code="unsupported_file" if e.status_code == 422 else "server_error",
-                message=e.detail if isinstance(e.detail, str) else str(e.detail),
-            )
-        except Exception as e:
-            logger.exception("Failed to attach file to vector store")
-            vector_store_file_object.status = "failed"
-            vector_store_file_object.last_error = VectorStoreFileLastError(
-                code="server_error",
-                message=str(e),
-            )
+            await self._update_openai_vector_store_file(vector_store_id, file_id, file_info)
 
-        if not await self._load_openai_vector_store_file(vector_store_id, file_id):
-            # The file was detached, or its store deleted, while it was processed.
-            await self._delete_chunks_of_detached_file(vector_store_id, file_id, embedded_chunks)
-            vector_store_file_object.status = "cancelled"
+            if self.metadata_store:
+                saved = await self._load_openai_vector_store_file(vector_store_id, file_id)
+                if not saved:
+                    await self._delete_openai_vector_store_file_contents_from_storage(vector_store_id, file_id)
+                    if chunks_inserted:
+                        await self._delete_chunks_of_detached_file(vector_store_id, file_id, embedded_chunks)
+                    vector_store_file_object.status = "cancelled"
+                    return vector_store_file_object
+                if saved.get("_attach_id") != attach_id:
+                    vector_store_file_object.status = "cancelled"
+                    return vector_store_file_object
+
             return vector_store_file_object
-
-        # Save vector store file to persistent storage AFTER insert_chunks
-        # so that chunks include the embeddings that were generated
-        file_info = vector_store_file_object.model_dump()
-        file_info["filename"] = file_response.filename if file_response else ""
-
-        dict_chunks = [c.model_dump() for c in embedded_chunks]
-        await self._save_openai_vector_store_file(vector_store_id, file_id, file_info, dict_chunks)
-
-        return vector_store_file_object
+        except asyncio.CancelledError:
+            try:
+                current = await self._load_openai_vector_store_file(vector_store_id, file_id)
+                if not current:
+                    if chunks_inserted:
+                        await self._delete_chunks_of_detached_file(vector_store_id, file_id, embedded_chunks)
+                elif current.get("_attach_id") == attach_id and current.get("status") == "in_progress":
+                    if chunks_inserted:
+                        await self._delete_chunks_of_detached_file(vector_store_id, file_id, embedded_chunks)
+                    await self._delete_openai_vector_store_file_from_storage(vector_store_id, file_id)
+            except Exception:
+                logger.warning(
+                    "Failed to clean up cancelled file attach",
+                    file_id=file_id,
+                    vector_store_id=vector_store_id,
+                    exc_info=True,
+                )
+            raise
 
     @staticmethod
     def _chunks_for_deletion(chunks: list[Chunk] | list[EmbeddedChunk]) -> list[ChunkForDeletion]:

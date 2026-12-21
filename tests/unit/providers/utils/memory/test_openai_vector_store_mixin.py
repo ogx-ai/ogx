@@ -6,13 +6,14 @@
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import inspect
 
 from ogx.core.access_control.access_control import default_policy
 from ogx.core.access_control.datatypes import Action
-from ogx.core.datatypes import TenancyConfig, TenancyMode
+from ogx.core.datatypes import TenancyConfig, TenancyMode, User
 from ogx.core.storage.sqlstore.authorized_sqlstore import AuthorizedSqlStore, set_default_tenancy_config
 from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
 from ogx.core.storage.sqlstore.sqlstore import SqliteSqlStoreConfig
@@ -28,6 +29,7 @@ from ogx.providers.utils.memory.openai_vector_store_mixin import (
 )
 from ogx_api import (
     OpenAICreateVectorStoreRequestWithExtraBody,
+    OpenAIUpdateVectorStoreFileRequest,
     OpenAIUpdateVectorStoreRequest,
     ResourceNotFoundError,
     VectorStoreChunkingStrategyAuto,
@@ -668,6 +670,7 @@ class TestMetadataStoreEnforcement:
         metadata_store.update = AsyncMock()
         metadata_store.delete = AsyncMock()
         metadata_store.sql_store.fetch_all = AsyncMock(return_value=MagicMock(data=[]))
+        metadata_store.sql_store.aggregate = AsyncMock(return_value=[])
 
         mixin = MockVectorStoreMixin(
             inference_api=AsyncMock(),
@@ -726,6 +729,7 @@ class TestMetadataStoreEnforcement:
         metadata_store.fetch_one = AsyncMock(side_effect=_fetch_one)
         metadata_store.sql_store = MagicMock()
         metadata_store.sql_store.fetch_all = AsyncMock(side_effect=_raw_fetch_all)
+        metadata_store.sql_store.delete_many = AsyncMock()
         metadata_store.delete = AsyncMock()
         metadata_store.upsert = AsyncMock()
 
@@ -739,11 +743,12 @@ class TestMetadataStoreEnforcement:
 
         assert result.deleted is True
         assert actions == [Action.DELETE]
-        metadata_store.delete.assert_awaited()
+        metadata_store.sql_store.delete_many.assert_awaited_once()
 
     async def test_initialize_succeeds_when_policy_and_metadata_store_set(self):
         metadata_store = MagicMock()
         metadata_store.create_table = AsyncMock()
+        metadata_store.create_index = AsyncMock()
         metadata_store.sql_store = AsyncMock()
         metadata_store.sql_store.fetch_all = AsyncMock(return_value=MagicMock(data=[]))
         metadata_store.fetch_all = AsyncMock(return_value=MagicMock(data=[]))
@@ -857,7 +862,8 @@ class TestFileRowsAcrossWorkers:
     async def metadata_store(self, tmp_path):
         sql_store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=str(tmp_path / "vector_stores.db")))
         store = AuthorizedSqlStore(sql_store, default_policy(), TenancyMode.DISABLED, None)
-        return store
+        yield store
+        await sql_store.shutdown()
 
     @pytest.fixture
     async def workers(self, metadata_store):
@@ -997,6 +1003,7 @@ class TestFileRowsAcrossWorkers:
         store_id = await self._create_store(a)
         started, release = asyncio.Event(), asyncio.Event()
         self._hold_processing(a, started, release)
+        a.insert_chunks = AsyncMock()
 
         attach = asyncio.create_task(
             a.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
@@ -1004,8 +1011,38 @@ class TestFileRowsAcrossWorkers:
         await started.wait()
         await b.openai_delete_vector_store_file(store_id, "file-1")
         release.set()
-        await attach
+        result = await attach
 
+        assert result.status == "cancelled"
+        a.insert_chunks.assert_not_awaited()
+        assert (await a.openai_list_files_in_vector_store(store_id)).data == []
+        assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILE_CONTENTS, store_id) == []
+
+    async def test_file_detached_during_insert_chunks_deletes_inserted_chunks(self, workers, metadata_store):
+        a, b = workers
+        store_id = await self._create_store(a)
+        inserting, release = asyncio.Event(), asyncio.Event()
+
+        async def _held_insert(request):
+            inserting.set()
+            await release.wait()
+
+        a.insert_chunks = AsyncMock(side_effect=_held_insert)
+        a.delete_chunks = AsyncMock()
+
+        attach = asyncio.create_task(
+            a.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
+        )
+        await inserting.wait()
+        await b.openai_delete_vector_store_file(store_id, "file-1")
+        release.set()
+        result = await attach
+
+        assert result.status == "cancelled"
+        a.delete_chunks.assert_awaited_once()
+        deleted_req = a.delete_chunks.await_args.args[0]
+        assert deleted_req.vector_store_id == store_id
+        assert [(c.chunk_id, c.document_id) for c in deleted_req.chunks] == [("file-1-chunk-0", "file-1")]
         assert (await a.openai_list_files_in_vector_store(store_id)).data == []
         assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILE_CONTENTS, store_id) == []
 
@@ -1044,8 +1081,9 @@ class TestFileRowsAcrossWorkers:
         await started.wait()
         await b.openai_delete_vector_store(store_id)
         release.set()
-        await attach
+        result = await attach
 
+        assert result.status == "cancelled"
         with pytest.raises(VectorStoreNotFoundError):
             await a.openai_retrieve_vector_store(store_id)
         assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILES, store_id) == []
@@ -1059,3 +1097,197 @@ class TestFileRowsAcrossWorkers:
             await a.openai_retrieve_vector_store_file(store_id, "file-missing")
         with pytest.raises(ResourceNotFoundError):
             await a.openai_delete_vector_store_file(store_id, "file-missing")
+
+    async def test_metadata_tables_create_lookup_indexes(self, workers, metadata_store):
+        engine = metadata_store.sql_store._engine
+        assert engine is not None
+        async with engine.connect() as conn:
+            file_indexes = await conn.run_sync(
+                lambda sync_conn: inspect(sync_conn).get_indexes(TABLE_VECTOR_STORE_FILES)
+            )
+            content_indexes = await conn.run_sync(
+                lambda sync_conn: inspect(sync_conn).get_indexes(TABLE_VECTOR_STORE_FILE_CONTENTS)
+            )
+
+        assert any(
+            idx["name"] == f"idx_{TABLE_VECTOR_STORE_FILES}_store_id" and idx["column_names"] == ["store_id"]
+            for idx in file_indexes
+        )
+        assert any(
+            idx["name"] == f"idx_{TABLE_VECTOR_STORE_FILE_CONTENTS}_store_file"
+            and idx["column_names"] == ["store_id", "file_id", "chunk_index"]
+            for idx in content_indexes
+        )
+
+    async def test_list_vector_stores_batches_file_summary_query(self, workers, metadata_store):
+        a, b = workers
+        real_aggregate = metadata_store.sql_store.aggregate
+        real_fetch_all = metadata_store.sql_store.fetch_all
+        aggregate_spy = AsyncMock(side_effect=real_aggregate)
+        fetch_all_spy = AsyncMock(side_effect=real_fetch_all)
+
+        with (
+            patch.object(metadata_store.sql_store, "aggregate", aggregate_spy),
+            patch.object(metadata_store.sql_store, "fetch_all", fetch_all_spy),
+        ):
+            vs_empty = await self._create_store(a)
+            vs_one = await self._create_store(a)
+            vs_two = await self._create_store(a)
+            # Empty store creation does not run an aggregate query.
+            assert aggregate_spy.await_count == 0
+
+            await a.openai_attach_file_to_vector_store(vs_one, OpenAIAttachFileRequest(file_id="file-1"))
+            await a.openai_attach_file_to_vector_store(vs_two, OpenAIAttachFileRequest(file_id="file-2"))
+            await a.openai_attach_file_to_vector_store(vs_two, OpenAIAttachFileRequest(file_id="file-3"))
+
+            aggregate_spy.reset_mock()
+            fetch_all_spy.reset_mock()
+
+            listed = await b.openai_list_vector_stores()
+
+        assert aggregate_spy.await_count == 1
+        assert not any(call.kwargs.get("table") == TABLE_VECTOR_STORE_FILES for call in fetch_all_spy.await_args_list)
+        by_id = {s.id: s for s in listed.data}
+        assert by_id[vs_empty].file_counts.total == 0
+        assert by_id[vs_empty].usage_bytes == 0
+        assert by_id[vs_one].file_counts.completed == 1
+        assert by_id[vs_one].usage_bytes == len(b"text of file-1")
+        assert by_id[vs_two].file_counts.completed == 2
+        assert by_id[vs_two].usage_bytes == len(b"text of file-2") + len(b"text of file-3")
+
+    async def test_detach_after_contents_write_does_not_resurrect_file(self, workers, metadata_store):
+        a, b = workers
+        store_id = await self._create_store(a)
+        a.delete_chunks = AsyncMock()
+
+        orig_save_contents = a._save_openai_vector_store_file_contents
+
+        async def _save_then_detach(sid, fid, contents, *, prune_trailing=False):
+            await orig_save_contents(sid, fid, contents, prune_trailing=prune_trailing)
+            if contents:
+                # Simulate a detach landing between chunk contents save and final file row UPDATE.
+                await b.openai_delete_vector_store_file(sid, fid)
+
+        a._save_openai_vector_store_file_contents = _save_then_detach
+
+        result = await a.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
+
+        assert result.status == "cancelled"
+        a.delete_chunks.assert_awaited_once()
+        assert (await a.openai_list_files_in_vector_store(store_id)).data == []
+        assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILES, store_id) == []
+        assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILE_CONTENTS, store_id) == []
+
+    async def test_concurrent_attach_does_not_clobber_newer_attach_or_delete_its_chunks(self, workers, metadata_store):
+        a, b = workers
+        store_id = await self._create_store(a)
+
+        # Pre-seed stale extra chunk row from an interrupted earlier attempt so retry prunes it.
+        await a._save_openai_vector_store_file(
+            store_id,
+            "file-1",
+            {
+                "id": "file-1",
+                "object": "vector_store.file",
+                "usage_bytes": 0,
+                "created_at": 1,
+                "vector_store_id": store_id,
+                "status": "in_progress",
+                "chunking_strategy": {"type": "auto"},
+            },
+            [
+                {"content": "stale 0", "metadata": {"document_id": "file-1"}},
+                {"content": "stale 1", "metadata": {"document_id": "file-1"}},
+            ],
+        )
+
+        inserting, release = asyncio.Event(), asyncio.Event()
+
+        async def _held_insert(request):
+            inserting.set()
+            await release.wait()
+
+        a.insert_chunks = AsyncMock(side_effect=_held_insert)
+        a.delete_chunks = AsyncMock()
+
+        attach_old = asyncio.create_task(
+            a.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
+        )
+        await inserting.wait()
+
+        # Newer attach on worker b takes over the in_progress file and finishes with 1 chunk.
+        result_new = await b.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
+        assert result_new.status == "completed"
+
+        release.set()
+        result_old = await attach_old
+
+        assert result_old.status == "cancelled"
+        a.delete_chunks.assert_not_awaited()
+        stored = await b.openai_retrieve_vector_store_file(store_id, "file-1")
+        assert stored.status == "completed"
+        content_rows = await self._rows(metadata_store, TABLE_VECTOR_STORE_FILE_CONTENTS, store_id)
+        assert len(content_rows) == 1
+
+    async def test_cancelled_attach_cleans_up_in_progress_row(self, workers, metadata_store):
+        a, _ = workers
+        store_id = await self._create_store(a)
+        inserting = asyncio.Event()
+
+        async def _block_in_insert(request):
+            inserting.set()
+            await asyncio.Future()
+
+        a.insert_chunks = AsyncMock(side_effect=_block_in_insert)
+        a.delete_chunks = AsyncMock()
+
+        attach = asyncio.create_task(
+            a.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
+        )
+        await inserting.wait()
+        attach.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await attach
+
+        a.delete_chunks.assert_awaited_once()
+        assert (await a.openai_list_files_in_vector_store(store_id)).data == []
+        assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILES, store_id) == []
+        assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILE_CONTENTS, store_id) == []
+
+    async def test_store_owner_can_manage_files_attached_by_another_user_without_reading_chunks_on_store_delete(
+        self, workers, metadata_store
+    ):
+        a, b = workers
+        alice_initial = User(principal="alice", attributes={"teams": ["alpha"]})
+        bob = User(principal="bob", attributes={"teams": ["alpha"]})
+        # Alice still owns the store, even without the shared team attribute.
+        alice_later = User(principal="alice", attributes={"teams": ["other"]})
+
+        with patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user") as mock_user:
+            mock_user.return_value = alice_initial
+            store_id = await self._create_store(a)
+
+            mock_user.return_value = bob
+            await b.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-1"))
+            await b.openai_attach_file_to_vector_store(store_id, OpenAIAttachFileRequest(file_id="file-2"))
+
+            mock_user.return_value = alice_later
+            updated = await a.openai_update_vector_store_file(
+                store_id, "file-1", OpenAIUpdateVectorStoreFileRequest(attributes={"reviewed": True})
+            )
+            assert updated.attributes == {"reviewed": True}
+
+            deleted_file = await a.openai_delete_vector_store_file(store_id, "file-1")
+            assert deleted_file.deleted is True
+
+            real_fetch_all = metadata_store.sql_store.fetch_all
+            fetch_all_spy = AsyncMock(side_effect=real_fetch_all)
+            with patch.object(metadata_store.sql_store, "fetch_all", fetch_all_spy):
+                deleted_store = await a.openai_delete_vector_store(store_id)
+
+            assert deleted_store.deleted is True
+            assert not any(
+                call.kwargs.get("table") == TABLE_VECTOR_STORE_FILE_CONTENTS for call in fetch_all_spy.await_args_list
+            )
+            assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILES, store_id) == []
+            assert await self._rows(metadata_store, TABLE_VECTOR_STORE_FILE_CONTENTS, store_id) == []

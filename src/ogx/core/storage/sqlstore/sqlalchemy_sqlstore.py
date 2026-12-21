@@ -10,6 +10,7 @@ from typing import Any, Literal, cast
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Column,
     DateTime,
@@ -24,11 +25,13 @@ from sqlalchemy import (
     and_,
     event,
     exists,
+    func,
     inspect,
     or_,
     select,
     text,
 )
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.postgresql.dml import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -44,7 +47,15 @@ from sqlalchemy.types import TypeEngine
 from ogx.core.storage.datatypes import PostgresSqlStoreConfig, SqlAlchemySqlStoreConfig, SqliteSqlStoreConfig
 from ogx.log import get_logger
 from ogx_api import PaginatedResponse
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation, SqlStore, SqlValue
+from ogx_api.internal.sqlstore import (
+    Aggregate,
+    ColumnDefinition,
+    ColumnType,
+    DeleteOperation,
+    JsonField,
+    SqlStore,
+    SqlValue,
+)
 
 logger = get_logger(name=__name__, category="providers::utils")
 
@@ -92,8 +103,27 @@ def _build_where_expr(column: ColumnElement[Any], value: Any) -> ColumnElement[A
             return cast(ColumnElement[Any], column >= operand)
         if op == "<=":
             return cast(ColumnElement[Any], column <= operand)
+        if op == "in":
+            if isinstance(operand, str | bytes) or not isinstance(operand, Sequence):
+                raise ValueError(f"'in' operator requires a sequence operand, got: {operand!r}")
+            return cast(ColumnElement[Any], column.in_(operand))
         raise ValueError(f"Unsupported operator '{op}' in where mapping")
     return cast(ColumnElement[Any], column == value)
+
+
+def _column_or_json_expr(table_obj: Table, ref: str | JsonField) -> ColumnElement[Any]:
+    if isinstance(ref, JsonField):
+        if ref.column not in table_obj.c:
+            raise ValueError(f"Column '{ref.column}' not found in table '{table_obj.name}'")
+        col = table_obj.c[ref.column]
+        if ref.value_type == "string":
+            return cast(ColumnElement[Any], col[ref.key].as_string())
+        if ref.value_type == "integer":
+            return cast(ColumnElement[Any], sql_cast(col[ref.key].as_string(), BigInteger))
+        raise ValueError(f"Unsupported JSON field value_type '{ref.value_type}'")
+    if ref not in table_obj.c:
+        raise ValueError(f"Column '{ref}' not found in table '{table_obj.name}'")
+    return cast(ColumnElement[Any], table_obj.c[ref])
 
 
 class SqlAlchemySqlStoreImpl(SqlStore):
@@ -471,6 +501,63 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         if not result.data:
             return None
         return result.data[0]
+
+    async def aggregate(
+        self,
+        table: str,
+        group_by: Sequence[str | JsonField],
+        aggregates: Sequence[Aggregate],
+        where: Mapping[str, SqlValue] | None = None,
+        where_sql: str | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
+    ) -> list[dict[str, SqlValue]]:
+        if not aggregates:
+            raise ValueError("aggregates must be non-empty")
+        await self._ensure_engine()  # Lazy init in current event loop
+        assert self.async_session is not None  # _ensure_engine guarantees this
+        async with self.async_session() as session:
+            table_obj = self.metadata.tables[table]
+
+            select_cols: list[Any] = []
+            group_exprs: list[ColumnElement[Any]] = []
+            for ref in group_by:
+                expr = _column_or_json_expr(table_obj, ref)
+                label = (ref.alias or ref.key) if isinstance(ref, JsonField) else ref
+                select_cols.append(expr.label(label))
+                group_exprs.append(expr)
+
+            for agg in aggregates:
+                if agg.func == "count":
+                    agg_expr: Any = (
+                        func.count() if agg.column is None else func.count(_column_or_json_expr(table_obj, agg.column))
+                    )
+                elif agg.func == "sum":
+                    if agg.column is None:
+                        raise ValueError(f"Aggregate '{agg.alias}' with func='sum' requires a column")
+                    sum_target = _column_or_json_expr(table_obj, agg.column)
+                    agg_expr = func.coalesce(func.sum(sum_target), 0)
+                    if (isinstance(agg.column, JsonField) and agg.column.value_type == "integer") or (
+                        isinstance(agg.column, str) and isinstance(table_obj.c[agg.column].type, Integer)
+                    ):
+                        agg_expr = sql_cast(agg_expr, BigInteger)
+                else:
+                    raise ValueError(f"Unsupported aggregate function '{agg.func}'")
+                select_cols.append(agg_expr.label(agg.alias))
+
+            query = select(*select_cols).select_from(table_obj)
+            if where:
+                for key, value in where.items():
+                    query = query.where(_build_where_expr(table_obj.c[key], value))
+            if where_sql:
+                clause = text(where_sql)
+                if where_sql_params:
+                    clause = clause.bindparams(**where_sql_params)
+                query = query.where(clause)
+            if group_exprs:
+                query = query.group_by(*group_exprs)
+
+            result = await session.execute(query)
+            return [dict(row._mapping) for row in result]
 
     async def update(
         self,
