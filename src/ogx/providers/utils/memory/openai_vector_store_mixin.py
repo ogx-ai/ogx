@@ -1064,7 +1064,12 @@ class OpenAIVectorStoreMixin(ABC):
                 else request.expires_after
             )
         if request.metadata is not None:
-            store_info["metadata"] = request.metadata
+            existing_metadata = store_info.get("metadata") or {}
+            new_metadata = dict(request.metadata)
+            for key in ("provider_id", "provider_vector_store_id", "embedding_model", "embedding_dimension"):
+                if key in existing_metadata:
+                    new_metadata[key] = existing_metadata[key]
+            store_info["metadata"] = new_metadata
 
         # Update last_active_at
         store_info["last_active_at"] = int(time.time())
