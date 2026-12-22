@@ -864,3 +864,74 @@ class TestRerankRecordReplay:
                 replayed = await adapter.rerank(request)
 
         assert [(d.index, d.relevance_score) for d in replayed.data] == [(1, 0.75), (0, 0.25)]
+
+
+async def test_openai_chat_completion_does_not_inject_default_max_tokens_when_max_completion_tokens_set(
+    vllm_inference_adapter,
+):
+    """The configured default max_tokens must not be injected when the request already
+    carries max_completion_tokens: strict OpenAI-compatible backends (e.g. OpenAI itself)
+    reject requests that set both parameters at the same time."""
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = AsyncMock(
+        return_value=OpenAIChatCompletion(
+            id="chatcmpl-test",
+            created=1,
+            model="mock-model",
+            choices=[
+                OpenAIChoice(
+                    message=OpenAIChatCompletionResponseMessage(content="ok"),
+                    finish_reason="stop",
+                    index=0,
+                )
+            ],
+        )
+    )
+
+    params = OpenAIChatCompletionRequestWithExtraBody(
+        model="mock-model",
+        messages=[{"role": "user", "content": "What is the capital of France?"}],
+        max_completion_tokens=512,
+        stream=False,
+    )
+
+    with patch.object(VLLMInferenceAdapter, "client", new_callable=PropertyMock) as mock_client_property:
+        mock_client_property.return_value = mock_client
+        await vllm_inference_adapter.openai_chat_completion(params)
+
+    call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+    assert "max_tokens" not in call_kwargs
+    assert call_kwargs["max_completion_tokens"] == 512
+
+
+async def test_openai_chat_completion_applies_default_max_tokens(vllm_inference_adapter):
+    """The configured default is still applied when the request carries neither
+    max_tokens nor max_completion_tokens."""
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = AsyncMock(
+        return_value=OpenAIChatCompletion(
+            id="chatcmpl-test",
+            created=1,
+            model="mock-model",
+            choices=[
+                OpenAIChoice(
+                    message=OpenAIChatCompletionResponseMessage(content="ok"),
+                    finish_reason="stop",
+                    index=0,
+                )
+            ],
+        )
+    )
+
+    params = OpenAIChatCompletionRequestWithExtraBody(
+        model="mock-model",
+        messages=[{"role": "user", "content": "What is the capital of France?"}],
+        stream=False,
+    )
+
+    with patch.object(VLLMInferenceAdapter, "client", new_callable=PropertyMock) as mock_client_property:
+        mock_client_property.return_value = mock_client
+        await vllm_inference_adapter.openai_chat_completion(params)
+
+    call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+    assert call_kwargs["max_tokens"] == 4096

@@ -130,7 +130,11 @@ class SGLangInferenceAdapter(AnthropicMixin, OpenAIMixin):
         params: OpenAIChatCompletionRequestWithExtraBody,
     ) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
         params = params.model_copy()
-        if params.max_tokens is None and self.config.max_tokens:
+        # Only inject the configured default when the request carries neither form
+        # of the output-token budget: strict OpenAI-compatible backends (e.g. OpenAI
+        # itself) reject requests that set both max_tokens and max_completion_tokens,
+        # and the Responses API already populates max_completion_tokens.
+        if params.max_tokens is None and params.max_completion_tokens is None and self.config.max_tokens:
             params.max_tokens = self.config.max_tokens
         result = await super().openai_chat_completion(params)
         if params.parallel_tool_calls is False:

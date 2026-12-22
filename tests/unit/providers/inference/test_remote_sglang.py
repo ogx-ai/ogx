@@ -4,7 +4,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import pytest
 from openai.types.chat import ChatCompletion
@@ -20,6 +20,8 @@ from ogx_api import (
     OpenAIChatCompletion,
     OpenAIChatCompletionChunk,
     OpenAIChatCompletionRequestWithExtraBody,
+    OpenAIChatCompletionResponseMessage,
+    OpenAIChoice,
     OpenAIUserMessageParam,
     SystemOneRequest,
     SystemOneResponse,
@@ -629,3 +631,43 @@ def test_construct_model_from_identifier_leaves_other_models_alone(identifier):
     model = _adapter().construct_model_from_identifier(identifier)
 
     assert model.model_type != ModelType.systemone
+
+
+async def test_openai_chat_completion_does_not_inject_default_max_tokens_when_max_completion_tokens_set():
+    """The configured default max_tokens must not be injected when the request already
+    carries max_completion_tokens: strict OpenAI-compatible backends reject requests
+    that set both parameters at the same time."""
+    adapter = _adapter(max_tokens=8192)
+    adapter.model_store = AsyncMock()
+    await adapter.initialize()
+
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = AsyncMock(
+        return_value=OpenAIChatCompletion(
+            id="chatcmpl-test",
+            created=1,
+            model="mock-model",
+            choices=[
+                OpenAIChoice(
+                    message=OpenAIChatCompletionResponseMessage(content="ok"),
+                    finish_reason="stop",
+                    index=0,
+                )
+            ],
+        )
+    )
+
+    params = OpenAIChatCompletionRequestWithExtraBody(
+        model="mock-model",
+        messages=[{"role": "user", "content": "What is the capital of France?"}],
+        max_completion_tokens=512,
+        stream=False,
+    )
+
+    with patch.object(SGLangInferenceAdapter, "client", new_callable=PropertyMock) as mock_client_property:
+        mock_client_property.return_value = mock_client
+        await adapter.openai_chat_completion(params)
+
+    call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+    assert "max_tokens" not in call_kwargs
+    assert call_kwargs["max_completion_tokens"] == 512
