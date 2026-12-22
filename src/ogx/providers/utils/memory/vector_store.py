@@ -374,8 +374,14 @@ class VectorStoreWithIndex:
         query_string = interleaved_content_as_str(request.query)
         log.debug("query_chunks", query=query_string, mode=mode, k=k, reranker_type=reranker_type)
 
+        # A positive model cutoff is unrelated to retrieval scores such as BM25.
+        # Preserve nonpositive thresholds, including the default, for models returning signed logits.
+        model_reranking = neural_reranking_enabled or reranker_type == RERANKER_TYPE_CLASSIFIER
+        filter_after_rerank = model_reranking and score_threshold > 0
+        retrieval_threshold = 0.0 if filter_after_rerank else score_threshold
+
         if mode == "keyword":
-            response = await self.index.query_keyword(query_string, k, score_threshold, filters)
+            response = await self.index.query_keyword(query_string, k, retrieval_threshold, filters)
 
         else:
             if "embedding_dimensions" in params:
@@ -398,10 +404,10 @@ class VectorStoreWithIndex:
             query_vector = np.array(embeddings_response.data[0].embedding, dtype=np.float32)
             if mode == "hybrid":
                 response = await self.index.query_hybrid(
-                    query_vector, query_string, k, score_threshold, reranker_type, reranker_params, filters
+                    query_vector, query_string, k, retrieval_threshold, reranker_type, reranker_params, filters
                 )
             else:
-                response = await self.index.query_vector(query_vector, k, score_threshold, filters)
+                response = await self.index.query_vector(query_vector, k, retrieval_threshold, filters)
 
         log.debug("query_chunks retrieved chunks before neural reranking", chunks_count=len(response.chunks))
         for i, (chunk, score) in enumerate(zip(response.chunks, response.scores, strict=False)):
@@ -423,6 +429,15 @@ class VectorStoreWithIndex:
             response = await self.apply_classifier_rerank(
                 query_string, response, desired_max_num_results, reranker_params
             )
+
+        # Apply the cutoff to fallback scores too if the model was unavailable.
+        if filter_after_rerank:
+            matches = [
+                (chunk, score)
+                for chunk, score in zip(response.chunks, response.scores, strict=True)
+                if score >= score_threshold
+            ]
+            return QueryChunksResponse(chunks=[c for c, _ in matches], scores=[s for _, s in matches])
 
         return response
 
