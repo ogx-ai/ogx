@@ -695,33 +695,6 @@ class TestOpenAIMixinAnthropicStreamingUsage:
         assert message_delta.usage.input_tokens == 25
         assert message_delta.usage.output_tokens == 3
 
-    async def test_streaming_keeps_translated_stream_options(self, mixin):
-        from ogx.providers.utils.inference import anthropic_translation
-
-        translate = anthropic_translation.anthropic_request_to_openai
-
-        def translate_with_stream_options(params, **kwargs):
-            openai_params = translate(params, **kwargs)
-            openai_params.stream_options = {"include_obfuscation": False}
-            return openai_params
-
-        mixin.openai_chat_completion = AsyncMock(side_effect=RuntimeError("stop after the request is built"))
-        with patch.object(anthropic_translation, "anthropic_request_to_openai", translate_with_stream_options):
-            with pytest.raises(RuntimeError):
-                await mixin.anthropic_messages(
-                    AnthropicCreateMessageRequest(
-                        model="gpt-4o",
-                        max_tokens=64,
-                        stream=True,
-                        messages=[AnthropicMessage(role="user", content="Hello")],
-                    )
-                )
-
-        assert mixin.openai_chat_completion.call_args[0][0].stream_options == {
-            "include_obfuscation": False,
-            "include_usage": True,
-        }
-
     async def test_non_streaming_request_sends_no_stream_options(self, mixin):
         completion = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content="Hi", tool_calls=None), finish_reason="stop")],
