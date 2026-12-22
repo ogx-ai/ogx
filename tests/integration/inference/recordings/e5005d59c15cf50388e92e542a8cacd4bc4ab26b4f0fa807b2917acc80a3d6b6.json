@@ -1,0 +1,110 @@
+{
+  "test_id": "tests/integration/inference/test_tools_with_schemas.py::TestOpenAICompatibility::test_openai_chat_completion_with_tools[openai_client-txt=llama-cpp-server/qwen3.5-0.8b]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What's the weather in Tokyo?"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather information",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "location": {
+                  "type": "string",
+                  "description": "City name"
+                }
+              },
+              "required": [
+                "location"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-e5005d59c15c",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": [
+                {
+                  "id": "AaWQNV9nybORcjTGEG2qbWdpRYDNLyJx",
+                  "function": {
+                    "arguments": "{\"location\":\"Tokyo\"}",
+                    "name": "get_weather"
+                  },
+                  "type": "function"
+                }
+              ],
+              "reasoning_content": "The user is asking for weather information in Tokyo. I have the get_weather tool which can take a city name as input. Tokyo is a well-known city, and I can use this to get the weather information.\n\nI'll call the get_weather function with \"Tokyo\" as the location parameter."
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 91,
+          "prompt_tokens": 279,
+          "total_tokens": 370,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 275,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 275,
+          "prompt_n": 4,
+          "prompt_ms": 27.382,
+          "prompt_per_token_ms": 6.8455,
+          "prompt_per_second": 146.08136732159812,
+          "predicted_n": 91,
+          "predicted_ms": 1717.73,
+          "predicted_per_token_ms": 19.08588888888889,
+          "predicted_per_second": 52.39473025446374
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

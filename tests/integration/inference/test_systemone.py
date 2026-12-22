@@ -33,9 +33,9 @@ import json
 import pytest
 import requests
 
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.testing_context import get_test_context
 from tests.integration.fixtures.common import _client_timeout
+from tests.integration.fixtures.thinking_off import is_library_client
 
 
 def _base_url(ogx_client) -> str:
@@ -45,7 +45,7 @@ def _base_url(ogx_client) -> str:
     on ``base_url``; the in-process library client has no HTTP surface, so the raw-wire tests skip
     there.
     """
-    if isinstance(ogx_client, OGXAsLibraryClient):
+    if is_library_client(ogx_client):
         pytest.skip("SystemOne wire tests need the server client; the in-process library client has no HTTP surface")
     return str(ogx_client.base_url)
 

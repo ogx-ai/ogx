@@ -166,9 +166,9 @@ jobs:
       # called from pull_request_target workflows.
       - name: Setup test environment
         if: ${{ matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client) }}
-        uses: ogx-ai/ogx/.github/actions/setup-test-environment@ea50dbac9bc9810d493fa28a9c3d59ae22404b77
+        uses: ogx-ai/ogx/.github/actions/setup-test-environment@4c20a572242fcad0756024243e114503964661fd
         env:
-          SGLANG_MODEL: ${{ matrix.config.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3-0.6B' }}
+          SGLANG_MODEL: ${{ matrix.config.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
         with:
           python-version: ${{ matrix.python-version }}
           client-version: ${{ matrix.client-version }}
@@ -178,7 +178,7 @@ jobs:
 
       - name: Setup Node.js for TypeScript client tests
         if: ${{ matrix.client == 'server' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{matrix.node-version}}
           cache: ${{ inputs.disable_cache && '' || 'npm' }}
@@ -188,13 +188,13 @@ jobs:
       - name: Setup TypeScript client
         if: ${{ matrix.client == 'server' }}
         id: setup-ts-client
-        uses: ogx-ai/ogx/.github/actions/setup-typescript-client@75ed067efcadcb30bf61df4684c5151aa2640cae
+        uses: ogx-ai/ogx/.github/actions/setup-typescript-client@4c20a572242fcad0756024243e114503964661fd
         with:
           client-version: ${{ matrix.client-version }}
 
       - name: Run tests
         if: ${{ matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client) }}
-        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@d4ffee2179c7035d3e1377fc0468e83936feb11a
+        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@4c20a572242fcad0756024243e114503964661fd
         env:
           OPENAI_API_KEY: dummy
           AZURE_API_KEY: replay-mode-dummy-key
@@ -212,6 +212,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ matrix.config.setup == 'anthropic' && 'replay-mode-dummy-key' || '' }}
           META_API_KEY: ${{ matrix.config.setup == 'meta' && 'replay-mode-dummy-key' || '' }}
           DEEPSEEK_API_KEY: ${{ matrix.config.setup == 'deepseek' && 'replay-mode-dummy-key' || '' }}
+          THEGRID_API_KEY: ${{ matrix.config.setup == 'thegrid' && 'replay-mode-dummy-key' || '' }}
           # Web search backends are only configured for their own web-search-* lane
           # (the provider_id in the web-search.yaml config is env-gated on the key).
           # The dummy value activates the provider in replay mode; the recorder

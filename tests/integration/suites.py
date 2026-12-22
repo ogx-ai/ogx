@@ -89,7 +89,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "VLLM_URL": "http://localhost:8000/v1",
         },
         defaults={
-            "text_model": "vllm/Qwen/Qwen3-0.6B",
+            "text_model": "vllm/Qwen/Qwen3.5-0.8B",
             "embedding_model": "sentence-transformers/nomic-ai/nomic-embed-text-v1.5",
         },
     ),
@@ -119,7 +119,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "SGLANG_URL": "http://localhost:30000/v1",
         },
         defaults={
-            "text_model": "sglang/Qwen/Qwen3-0.6B",
+            "text_model": "sglang/Qwen/Qwen3.5-0.8B",
             "embedding_model": "sentence-transformers/nomic-ai/nomic-embed-text-v1.5",
         },
     ),
@@ -168,11 +168,25 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         name="gpt",
         description="OpenAI GPT models for high-quality responses, tool calling, and reasoning effort tests",
         defaults={
-            "text_model": "openai/gpt-5-nano",
-            "vision_model": "openai/gpt-5-nano",
+            # gpt-5-nano was retired from the live model list; gpt-5.4-nano is
+            # the current nano-tier model.
+            "text_model": "openai/gpt-5.4-nano",
+            "vision_model": "openai/gpt-5.4-nano",
             "embedding_model": "openai/text-embedding-3-small",
             "embedding_dimension": 1536,
             "rerank_model": "sentence-transformers/Qwen/Qwen3-Reranker-0.6B",
+        },
+    ),
+    # No committed test recordings exist for The Grid AI and CI cannot
+    # record them (no THEGRID_API_KEY), so matrix_excluded keeps this
+    # setup out of ci_matrix.json. Re-enable by adding a thegrid lane
+    # to ci_matrix.json once recordings are committed.
+    "thegrid": Setup(
+        name="thegrid",
+        description="The Grid AI market instruments over its OpenAI-compatible API",
+        matrix_excluded=True,
+        defaults={
+            "text_model": "thegrid/text-standard",
         },
     ),
     # Kubernetes-auth access-control lane. Run only by
@@ -228,7 +242,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "TGI_URL": "http://localhost:8080",
         },
         defaults={
-            "text_model": "tgi/Qwen/Qwen3-0.6B",
+            "text_model": "tgi/Qwen/Qwen3.5-0.8B",
         },
     ),
     "together": Setup(
@@ -287,7 +301,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "DEEPSEEK_ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
         },
         defaults={
-            "text_model": "deepseek/deepseek-chat",
+            "text_model": "deepseek/deepseek-flash",
         },
     ),
     "llama-api": Setup(
@@ -320,8 +334,9 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "for a text model and an embedding model behind the llama-cpp-server provider. "
             "scripts/integration-tests.sh starts the backend on the setup's port when this "
             "setup is selected. Every chat completion replies with the fixed 'sentinel' "
-            "default, which tests assert on to prove a round-trip; keep it in sync with "
-            "scripts/mock_backend.py."
+            "default, which tests assert on to prove a round-trip; when the request carries "
+            "system messages, their content is echoed after the sentinel so tests can "
+            "assert on what OGX sent to the model; keep in sync with scripts/mock_backend.py."
         ),
         env={
             "LLAMA_CPP_SERVER_URL": "http://127.0.0.1:8090/v1",
@@ -347,7 +362,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
         defaults={
             # Model IDs are the router's INI section names; the provider strips the
             # "llama-cpp-server/" prefix and sends the section name as the model.
-            "text_model": "llama-cpp-server/qwen3-0.6b",
+            "text_model": "llama-cpp-server/qwen3.5-0.8b",
             "embedding_model": "llama-cpp-server/nomic-embed-text-v1.5",
             "embedding_dimension": 768,
             "rerank_model": "llama-cpp-server/bge-reranker-v2-m3",
@@ -514,6 +529,8 @@ base_roots = [
         "test_cases",
         "recordings",
         "responses",
+        "prompts",
+        "file_search",
         "messages",
         "interactions",
         "connect_cli",
@@ -555,6 +572,29 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
         name="responses",
         roots=["tests/integration/responses"],
         default_setup="gpt",
+    ),
+    # Prompt template expansion against the mock echo backend: the mock setup's
+    # backend echoes the system message it receives, so the tests assert on the
+    # wire-level expansion deterministically (sentinel plus expanded template in
+    # the reply, no unexpanded markers). The ci_matrix entry runs this suite
+    # live (inference_mode), so no recordings are ever needed.
+    "prompts": Suite(
+        name="prompts",
+        roots=["tests/integration/prompts"],
+        default_setup="mock",
+    ),
+    # File search mechanics suite. The retrieval mechanics live in the ogx
+    # server (embedding, vector-store search, chunk assembly, feeding the
+    # results back), so the mock backend drives the tool loop deterministically
+    # and the tests assert on the wire: a completed file_search_call item with
+    # store-sourced results, and the sentinel plus the echoed retrieval in the
+    # reply. The ci_matrix entry runs this suite live (inference_mode), so no
+    # recordings are ever needed; the real-model file search coverage stays in
+    # the responses suite.
+    "file_search": Suite(
+        name="file_search",
+        roots=["tests/integration/file_search"],
+        default_setup="mock",
     ),
     # Web search backend suite. Each web-search-* setup targets one search backend
     # via the ci-tests web-search.yaml config (see the setups above); the default
@@ -615,6 +655,15 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
         default_setup="auth",
     ),
     # Bedrock-specific tests with pre-recorded responses (no live API calls in CI)
+    # The Grid AI serves chat completions only: /v1/completions and /v1/embeddings
+    # both 404 upstream, so the suite is the OpenAI-compatible chat file. Excluded
+    # from the CI matrix via matrix_excluded on its setup (see above) until
+    # recordings are committed.
+    "thegrid": Suite(
+        name="thegrid",
+        roots=["tests/integration/inference/test_openai_completion.py"],
+        default_setup="thegrid",
+    ),
     "bedrock": Suite(
         name="bedrock",
         roots=[

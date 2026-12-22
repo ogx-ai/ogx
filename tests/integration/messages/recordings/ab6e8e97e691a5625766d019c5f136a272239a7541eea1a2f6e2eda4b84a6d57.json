@@ -1,0 +1,93 @@
+{
+  "test_id": "tests/integration/messages/test_messages.py::test_messages_tool_use_round_trip[txt=vllm/Qwen/Qwen3.5-0.8B]",
+  "request": {
+    "test_id": "tests/integration/messages/test_messages.py::test_messages_tool_use_round_trip[txt=vllm/Qwen/Qwen3.5-0.8B]",
+    "url": "http://localhost:8000/v1/messages",
+    "method": "POST",
+    "payload": {
+      "model": "Qwen/Qwen3.5-0.8B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Use the calculator tool to compute 15 * 7."
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "The user is asking me to use the calculator tool to compute 15 * 7. I can see there's a calculator tool available with the \"calculator\" function. I need to call this function with the expression \"15 * 7\".\n",
+              "signature": "65ae7ffdbc4045f3ba816137f4846af0"
+            },
+            {
+              "type": "tool_use",
+              "id": "chatcmpl-tool-a763d78bfd481a35",
+              "name": "calculator",
+              "input": {
+                "expression": "15 * 7"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "chatcmpl-tool-a763d78bfd481a35",
+              "content": "105"
+            }
+          ]
+        }
+      ],
+      "max_tokens": 2048,
+      "tools": [
+        {
+          "type": "custom",
+          "name": "calculator",
+          "description": "Perform basic arithmetic. Use this for any math question.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "expression": {
+                "type": "string",
+                "description": "The math expression to evaluate"
+              }
+            },
+            "required": [
+              "expression"
+            ]
+          }
+        }
+      ],
+      "stream": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "chatcmpl-96d101d2f69c6859",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "The calculator has responded with 105. I can now confidently provide the answer to the user without any additional tools needed.\n",
+          "signature": "6f04c41cb338447991399268e0896175"
+        },
+        {
+          "type": "text",
+          "text": "\n\nThe result of 15 * 7 is **105**."
+        }
+      ],
+      "model": "Qwen/Qwen3.5-0.8B",
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 396,
+        "output_tokens": 45
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

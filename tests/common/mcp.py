@@ -57,6 +57,7 @@ def default_tools():
     async def get_boiling_point(liquid_name: str, celsius: bool = True) -> int:
         """
         Returns the boiling point of a liquid in Celsius or Fahrenheit.
+        Example: get_boiling_point(liquid_name="myawesomeliquid", celsius=True)
 
         :param liquid_name: The name of the liquid
         :param celsius: Whether to return the boiling point in Celsius

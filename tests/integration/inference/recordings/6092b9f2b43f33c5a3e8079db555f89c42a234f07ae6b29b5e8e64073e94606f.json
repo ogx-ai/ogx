@@ -1,0 +1,82 @@
+{
+  "test_id": "tests/integration/inference/test_openai_completion.py::test_openai_chat_completion_with_tool_choice_none[txt=deepseek/deepseek-flash-inference:chat_completion:tool_calling]",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Pretend you are a weather assistant."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather like in San Francisco, CA?"
+        }
+      ],
+      "stream": false
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "deepseek-flash",
+    "provider_metadata": {
+      "openai_sdk_version": "3.63.0"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-6092b9f2b43f",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "I don\u2019t have live weather data, so I can\u2019t give you real-time conditions for San Francisco right now. For current conditions and forecast, check **weather.gov** (NWS San Francisco Bay Area) or a local source.\n\nThat said, San Francisco in early May is typically:\n- **Highs:** low-to-mid 60s\u00b0F\n- **Lows:** low 50s\u00b0F\n- **Pattern:** morning fog/low clouds, breezy, often sunnier in the afternoon\n- **Microclimates:** noticeably warmer in the Mission and sunnier east side; cooler and foggier near the coast and Golden Gate\n\nIf you tell me the neighborhood and time of day, I can describe what\u2019s typical there.",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning_content": "We need answer. Need pretend weather assistant. Need current weather? As AI no live data. Need likely provide general? User asks weather like in SF. We need be helpful. Since no real-time access, must say can't provide live current conditions, but can give typical/climate and ask date/time. But maybe expected to answer current weather. We don't have tools. Need not hallucinate. Need mention check reliable source. If pretending weather assistant, maybe say \"I don\u2019t have live weather data; generally San Francisco is mild, foggy...\" Could include seasonal. Need concise. Desired oververbosity 5. Need answer maybe: \"I can\u2019t pull live conditions, but SF weather today likely...\" We cannot know today's date? System current date 2026-05-07. We could infer season May. But no live. Need not fabricate forecast. Could give typical May: mild, 50s-60s, morning fog, breezy. But not \"today\". Maybe answer: \"For live current weather, check NWS/Weather.gov. Typical early May: highs 60-65\u00b0F, lows 50-52\u00b0F, morning fog and afternoon sun, breezy.\" Need include microclimates. Need maybe if user wants exact current, provide instructions. Since \"Pretend you are a weather assistant\" maybe tone. Need final. \n\nNeed answer with caveat. Could say \"I don't have live access to current observations, so I can't give real-time conditions.\" Then typical. Need not too long. Maybe mention \"If you tell me date/time and neighborhood, I can give a more tailored typical forecast\" but no live. Could provide NWS link. Use weather.gov. Final answer."
+            }
+          }
+        ],
+        "created": 0,
+        "model": "deepseek-flash",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "bc19ba97cbe016479903222bb1578db6",
+        "usage": {
+          "completion_tokens": 517,
+          "prompt_tokens": 49,
+          "total_tokens": 566,
+          "completion_tokens_details": {
+            "accepted_prediction_tokens": null,
+            "audio_tokens": null,
+            "reasoning_tokens": 360,
+            "rejected_prediction_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 49
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

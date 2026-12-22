@@ -25,6 +25,8 @@ from ogx_api import (
     Model,
     ModelType,
     OpenAIAssistantMessageParam,
+    OpenAIChatCompletion,
+    OpenAIChatCompletionChunk,
     OpenAIChatCompletionChunkWithReasoning,
     OpenAIChatCompletionRequestWithExtraBody,
     OpenAIChatCompletionWithReasoning,
@@ -83,6 +85,27 @@ class OllamaInferenceAdapter(AnthropicMixin, OpenAIMixin):
         """Ollama's /v1/messages has no count_tokens endpoint; counting falls through to
         OpenAIMixin's default, which counts by calling anthropic_messages with max_tokens=1."""
         return None
+
+    async def openai_chat_completion(
+        self,
+        params: OpenAIChatCompletionRequestWithExtraBody,
+    ) -> OpenAIChatCompletion | AsyncIterator[OpenAIChatCompletionChunk]:
+        params = params.model_copy()
+
+        # Ollama releases differ on which budget field they honor: current
+        # versions only accept the legacy max_tokens and silently drop
+        # max_completion_tokens (ollama/ollama#7125), while the pending
+        # upstream fix (ollama/ollama#19168) prefers max_completion_tokens
+        # over the deprecated max_tokens. Send both, with
+        # max_completion_tokens as the source of truth when both are set, so
+        # the budget is enforced on every release we support. If a future
+        # release starts rejecting unknown fields, retire the mirror then.
+        budget = params.max_completion_tokens if params.max_completion_tokens is not None else params.max_tokens
+        if budget is not None:
+            params.max_tokens = budget
+            params.max_completion_tokens = budget
+
+        return await super().openai_chat_completion(params)
 
     def _prepare_reasoning_params(self, params: OpenAIChatCompletionRequestWithExtraBody) -> None:
         """Adapt CC request params to match what Ollama expects for reasoning.

@@ -1,0 +1,146 @@
+{
+  "test_id": "tests/integration/inference/test_tools_with_schemas.py::TestEdgeCases::test_multiple_tools_with_different_schemas[txt=llama-cpp-server/qwen3.5-0.8b]",
+  "request": {
+    "method": "POST",
+    "url": "http://localhost:8080/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5-0.8b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Use one of the available tools"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "simple",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "complex",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "$ref": "#/$defs/Complex"
+                }
+              },
+              "$defs": {
+                "Complex": {
+                  "type": "object",
+                  "properties": {
+                    "nested": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "with_output",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.62.2"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-380368c0ab1d",
+        "choices": [
+          {
+            "finish_reason": "tool_calls",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": [
+                {
+                  "id": "gIrM9r4pdr30vezzXVcROoluqL5WwhJt",
+                  "function": {
+                    "arguments": "{\"data\":{\"nested\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}}",
+                    "name": "complex"
+                  },
+                  "type": "function"
+                }
+              ],
+              "reasoning_content": "The user is asking me to use one of the available tools. I need to check what tools are available and then select one. Looking at the functions, I can see there are two available tools: \"simple\" and \"complex\". \n\nThe \"complex\" function has a parameter called \"data\" which is defined as a $ref to #/$defs/Complex, which has a nested property with \"type\": \"array\" and \"items\": \"type\": \"number\". This looks like the most appropriate tool for this request.\n\nI should use the complex function with an appropriate nested data structure. Since the user didn't specify a particular complex structure, I'll create a simple structure with some numbers. I'll create a 2x2 matrix with numbers to represent the data.\n\nActually, looking at the $defs more carefully, it seems like this is a JSON-like structure. The complex function expects a \"data\" parameter that is a $ref to the Complex definition, which itself has a nested property. Let me create a complex structure that represents some data.\n\nLet me use the complex function with a nested structure to represent some mathematical or data-related information."
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5-0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "b12774-171527522",
+        "usage": {
+          "completion_tokens": 297,
+          "prompt_tokens": 384,
+          "total_tokens": 681,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 384,
+          "prompt_ms": 536.663,
+          "prompt_per_token_ms": 1.3975598958333333,
+          "prompt_per_second": 715.5328390442419,
+          "predicted_n": 297,
+          "predicted_ms": 5700.987,
+          "predicted_per_token_ms": 19.260091216216217,
+          "predicted_per_second": 51.920834059084854
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}

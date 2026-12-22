@@ -62,7 +62,6 @@ from ogx_api import (
     OpenAIResponseCompaction,
     OpenAIResponseError,
     OpenAIResponseInput,
-    OpenAIResponseInputFunctionToolCallOutput,
     OpenAIResponseInputMessageContentFile,
     OpenAIResponseInputMessageContentImage,
     OpenAIResponseInputMessageContentText,
@@ -114,6 +113,7 @@ STREAMING_PERSISTED_EVENT_TYPES = {
     "response.incomplete",
     "response.failed",
 }
+INPUT_ITEM_ID_PREFIXES = {"function_call": "fc", "compaction": "cmp"}
 
 
 @dataclass
@@ -727,18 +727,11 @@ class OpenAIResponsesImpl:
             input_items_data = [input_content_item]
         else:
             for input_item in input:
-                if isinstance(input_item, OpenAIResponseMessage):
-                    input_item_dict = input_item.model_dump()
-                    if not input_item_dict.get("id"):
-                        input_item_dict["id"] = f"msg_{uuid.uuid4()}"
-                    input_items_data.append(OpenAIResponseMessage(**input_item_dict))
-                elif isinstance(input_item, OpenAIResponseInputFunctionToolCallOutput):
-                    input_item_dict = input_item.model_dump()
-                    if not input_item_dict.get("id"):
-                        input_item_dict["id"] = f"msg_{uuid.uuid4()}"
-                    input_items_data.append(OpenAIResponseInputFunctionToolCallOutput(**input_item_dict))
-                else:
+                if input_item.id:
                     input_items_data.append(input_item)
+                else:
+                    prefix = INPUT_ITEM_ID_PREFIXES.get(input_item.type, "msg")
+                    input_items_data.append(input_item.model_copy(update={"id": f"{prefix}_{uuid.uuid4()}"}))
 
         return input_items_data
 

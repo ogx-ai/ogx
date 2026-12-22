@@ -5,6 +5,7 @@
 # the root directory of this source tree.
 
 import mimetypes
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, UploadFile
@@ -12,6 +13,7 @@ from fastapi import HTTPException, UploadFile
 from ogx.log import get_logger
 from ogx.providers.inline.file_processor.markitdown.config import MarkItDownFileProcessorConfig
 from ogx.providers.inline.file_processor.markitdown.markitdown_processor import (
+    MARKITDOWN_MIME_FALLBACKS,
     MARKITDOWN_MIME_TYPES,
     MarkItDownFileProcessor,
 )
@@ -121,6 +123,8 @@ class AutoFileProcessor:
     ) -> ProcessFileResponse:
         filename = await self._resolve_filename(request, file)
         mime_type, _ = mimetypes.guess_type(filename)
+        if mime_type is None:
+            mime_type = MARKITDOWN_MIME_FALLBACKS.get(Path(filename).suffix.lower())
         mime_category = mime_type.split("/")[0] if (mime_type and "/" in mime_type) else None
 
         if self._using_priority:

@@ -48,6 +48,16 @@ def skip_if_model_doesnt_support_openai_completion(client_with_models, model_id)
         "remote::llama-openai-compat",
         "remote::watsonx",  # WatsonX only has /v1/chat/completions, no /v1/completions
         "remote::deepseek",  # DeepSeek does not support /v1/completions
+        "remote::thegrid",  # The Grid AI does not serve /v1/completions
+        # api.meta.ai answers /v1/completions with a bare 404
+        # ({"error":{"message":"Error code: 404"}}) — muse-spark is
+        # chat-completions only.
+        "remote::meta",
+        # api.openai.com answers /v1/completions for gpt-5-class models with
+        # object="completion", which the openai SDK rejects (OpenAICompletion
+        # requires object="text_completion"), so the response can't be parsed
+        # — recorded or replayed. Streaming variants yield a raw dict instead.
+        "remote::openai",
     ):
         pytest.skip(f"Model {model_id} hosted by {provider.provider_type} doesn't support OpenAI completions.")
 
@@ -113,6 +123,12 @@ def skip_if_doesnt_support_n(client_with_models, model_id):
         "remote::databricks",  # Bad request: parameter "n" must be equal to 1 for streaming mode
         "remote::watsonx",
         "remote::deepseek",  # n > 1 is not supported
+        "remote::thegrid",  # n > 1 is accepted but only one choice is returned
+        # Error code: 400 - n must be 1 on serverless. To generate multiple
+        # samples, send separate requests.
+        "remote::fireworks",
+        # Error code: 400 - `n` must be 1, got 2
+        "remote::meta",
     ):
         pytest.skip(f"Model {model_id} hosted by {provider.provider_type} doesn't support n param.")
 
@@ -121,7 +137,16 @@ def skip_if_doesnt_support_n(client_with_models, model_id):
 # API surface, not to verify answer quality. For such a model the `n=2` test still asserts the
 # service returns two results (fewer would be a broken service), but skips the per-choice
 # content check, since a weak model is not expected to produce correct answers.
-_WEAK_MODEL_MARKERS = ("nemotron",)
+_WEAK_MODEL_MARKERS = (
+    "nemotron",
+    # 0.8B class model: occasionally hallucinates trivial facts and needs
+    # tool calls pinned to tool_choice="required" to call tools at all on the
+    # local engine lanes. Matched by full ID so the ollama recording of the
+    # same model keeps its content check.
+    "llama-cpp-server/qwen3.5-0.8b",
+    "vllm/Qwen/Qwen3.5-0.8B",
+    "sglang/Qwen/Qwen3.5-0.8B",
+)
 
 
 def is_weak_model(model_id: str) -> bool:
@@ -734,7 +759,13 @@ def test_openai_chat_completion_reasoning_passthrough(openai_client, client_with
     resp2 = openai_client.chat.completions.create(model=text_model_id, messages=messages, timeout=900)
     msg2 = resp2.choices[0].message
 
-    assert msg2.content, "Expected a non-empty response in turn 2"
+    # Reasoning models that don't terminate their thinking block answer in
+    # the reasoning field, leaving the visible content empty (e.g. Qwen3.5-0.8B
+    # on SGLang with --reasoning-parser). The test's point is that the
+    # reasoning field survives the round-trip and the model still answered, so
+    # a coherent answer in reasoning content is accepted too.
+    reasoning2 = (msg2.model_extra or {}).get("reasoning") or (msg2.model_extra or {}).get("reasoning_content")
+    assert msg2.content or reasoning2, "Expected a non-empty response in turn 2"
 
 
 def skip_if_doesnt_support_completions_stop_sequence(client_with_models, model_id):
@@ -842,26 +873,46 @@ def test_openai_completion_logprobs_streaming(client_with_models, openai_client,
             assert not choice.logprobs, "Logprobs should be empty"
 
 
+# Meta Muse's OpenAI-compatible endpoint rejects the "required" tool_choice
+# pinned by the suite with a 400: only `"auto"` is supported for
+# `tool_choice` ("none" is verified working, so only the pinned choice
+# needs adapting). Under "auto" the model may answer in plain text instead
+# of calling the tool; the assertions deliberately stay strict so that
+# shows up as a failure rather than passing silently.
+def _tool_choice_for_tool_tests(client_with_models, model_id) -> str:
+    if provider_from_model(client_with_models, model_id).provider_type == "remote::meta":
+        return "auto"
+    return "required"
+
+
 @pytest.mark.parametrize(
     "test_case",
     [
         "inference:chat_completion:tool_calling",
     ],
 )
-def test_openai_chat_completion_with_tools(openai_client, text_model_id, test_case):
+def test_openai_chat_completion_with_tools(openai_client, client_with_models, text_model_id, test_case):
     tc = TestCase(test_case)
+
+    # The suite tests tool handling with the call always required: weak models
+    # (see _WEAK_MODEL_MARKERS) do not spontaneously pick the tool under
+    # tool_choice="auto", and a pinned choice keeps the flow deterministic on
+    # every lane. Meta Muse's OpenAI-compatible endpoint rejects the pinned
+    # choice, so the meta setup sends "auto" instead (assertions stay strict).
+    tool_choice = _tool_choice_for_tool_tests(client_with_models, text_model_id)
 
     response = openai_client.chat.completions.create(
         model=text_model_id,
         messages=tc["messages"],
         tools=tc["tools"],
-        tool_choice="auto",
+        tool_choice=tool_choice,
         stream=False,
         **reasoning_effort_steering(text_model_id),
     )
     assert len(response.choices) == 1
-    assert len(response.choices[0].message.tool_calls) == 1
-    tool_call = response.choices[0].message.tool_calls[0]
+    tool_calls = response.choices[0].message.tool_calls
+    assert len(tool_calls) == 1
+    tool_call = tool_calls[0]
     assert tool_call.function.name == tc["tools"][0]["function"]["name"]
     assert "location" in tool_call.function.arguments
     assert tc["expected"]["location"] in tool_call.function.arguments
@@ -873,14 +924,21 @@ def test_openai_chat_completion_with_tools(openai_client, text_model_id, test_ca
         "inference:chat_completion:tool_calling",
     ],
 )
-def test_openai_chat_completion_with_tools_and_streaming(openai_client, text_model_id, test_case):
+def test_openai_chat_completion_with_tools_and_streaming(openai_client, client_with_models, text_model_id, test_case):
     tc = TestCase(test_case)
+
+    # The suite tests tool handling with the call always required: weak models
+    # (see _WEAK_MODEL_MARKERS) do not spontaneously pick the tool under
+    # tool_choice="auto", and a pinned choice keeps the flow deterministic on
+    # every lane. Meta Muse's OpenAI-compatible endpoint rejects the pinned
+    # choice, so the meta setup sends "auto" instead (assertions stay strict).
+    tool_choice = _tool_choice_for_tool_tests(client_with_models, text_model_id)
 
     response = openai_client.chat.completions.create(
         model=text_model_id,
         messages=tc["messages"],
         tools=tc["tools"],
-        tool_choice="auto",
+        tool_choice=tool_choice,
         stream=True,
         **reasoning_effort_steering(text_model_id),
     )

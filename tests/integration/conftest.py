@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from ogx.core.stack import run_config_from_dynamic_config_spec
 from ogx.log import get_logger
 from ogx.testing.api_recorder import patch_httpx_for_test_id
+from tests.integration.fixtures.thinking_off import check_for_isinstance_library_client
 
 from .stack_config import LIBRARY_CLIENT_ONLY_TEST_PATHS, SERVER_ONLY_TEST_PATHS, is_server_stack_config
 from .suites import SETUP_DEFINITIONS, SUITE_DEFINITIONS
@@ -48,6 +49,7 @@ def pytest_sessionstart(session):
         logger.info(f"Setting SQLITE_STORE_DIR: {os.environ['SQLITE_STORE_DIR']}")
 
     patch_httpx_for_test_id()
+    check_for_isinstance_library_client()
 
 
 @pytest.fixture(autouse=True)
@@ -179,6 +181,10 @@ def pytest_addoption(parser):
         help="comma-separated list of vision models. Fixture name: vision_model_id",
     )
     parser.addoption(
+        "--non-vision-model",
+        help="comma-separated list of text-only models (guaranteed no image input). Fixture name: non_vision_model_id",
+    )
+    parser.addoption(
         "--embedding-model",
         help="comma-separated list of embedding models. Fixture name: embedding_model_id",
     )
@@ -270,6 +276,7 @@ def pytest_generate_tests(metafunc):
     fixture_configs = {
         "text_model_id": ("--text-model", "txt"),
         "vision_model_id": ("--vision-model", "vis"),
+        "non_vision_model_id": ("--non-vision-model", "nv"),
         "embedding_model_id": ("--embedding-model", "emb"),
         "judge_model_id": ("--judge-model", "judge"),
         "embedding_dimension": ("--embedding-dimension", "dim"),

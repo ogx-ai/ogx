@@ -59,13 +59,15 @@ if no model is specified.
 - Available suites:
   - `base`: collects most tests (excludes responses)
   - `responses`: collects tests under `tests/integration/responses` (needs strong tool-calling models)
+  - `prompts`: collects tests under `tests/integration/prompts` (prompt template expansion against the mock echo backend; runs live on the `mock` setup, no recordings)
+  - `file_search`: collects tests under `tests/integration/file_search` (file search mechanics against the mock backend, which drives the tool loop deterministically; runs live on the `mock` setup, no recordings)
   - `vision`: collects only `tests/integration/inference/test_vision_inference.py`
   - `auth`: kubernetes-auth access-control tests. Its `auth` setup is `matrix_excluded`, so this suite only ever runs under the dedicated auth workflow (which stands up the k8s auth provider) and never in the standard CI matrix
   - `connect-cli`: drives the real agent CLIs (Claude Code, Codex, OpenCode) through `ogx connect <agent>` against the mock setup. The tests self-skip unless the CLIs are installed, so they only actually run under the dedicated connect-cli workflow
 - `--setup`: global configuration that can be used with any suite. Setups prefill model/env defaults; explicit CLI flags always win.
   - Available setups:
     - `ollama`: Local Ollama provider with lightweight models (sets OLLAMA_URL, uses qwen3.5:0.8b)
-    - `vllm`: vLLM provider running natively on the host (sets VLLM_URL, uses Qwen/Qwen3-0.6B)
+    - `vllm`: vLLM provider running natively on the host (sets VLLM_URL, uses Qwen/Qwen3.5-0.8B)
     - `gpt`: OpenAI GPT models for high-quality responses (uses gpt-4o)
     - `claude`: Anthropic Claude models for high-quality responses (uses claude-3-5-sonnet)
 
@@ -181,7 +183,7 @@ By default, the recording directory is `tests/integration/recordings`. You can o
 
 ### SGLang Recordings
 
-SGLang uses Qwen3-0.6B for the `sglang` setup and
+SGLang uses Qwen3.5-0.8B for the `sglang` setup and
 `togethercomputer/Tev1-0.8B-experimental` for `sglang-systemone`. Live recording
 uses the AMX backend of the pinned SGLang CPU image. An AVX-512-only
 runner can pass import but hit an illegal instruction in Qwen3 Q/K norm; Tev1
@@ -194,7 +196,7 @@ require AMX or a running SGLang server.
 
 ### vLLM SystemOne Recordings
 
-The `vllm` setup uses Qwen/Qwen3-0.6B, and `vllm-systemone` uses
+The `vllm` setup uses Qwen/Qwen3.5-0.8B, and `vllm-systemone` uses
 `togethercomputer/Tev1-0.8B-experimental`, served natively (no container) by
 the pinned vLLM 0.34.0 CPU wheel against vLLM's structured decisions API
 (`/v1/systemone`). Both checkpoints are pinned to immutable HuggingFace

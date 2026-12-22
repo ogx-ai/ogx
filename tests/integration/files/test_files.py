@@ -12,7 +12,6 @@ import requests
 from ogx_client import OgxClient
 
 from ogx.core.access_control.conditions import User
-from ogx.core.library_client import OGXAsLibraryClient
 from ogx.core.request_headers import RequestProviderDataContext
 from ogx.core.testing_context import get_test_context
 from ogx_api import OpenAIFilePurpose
@@ -184,29 +183,24 @@ def test_expires_after_requests(openai_client):
                 pass
 
 
-def _client_for_user(ogx_client, user: User):
-    if isinstance(ogx_client, OGXAsLibraryClient):
-        return ogx_client
+def _client_for_user(server_client, user: User):
     provider_data = {"__test_authenticated_user": user.model_dump()}
     return OgxClient(
-        base_url=ogx_client.base_url,
+        base_url=server_client.base_url,
         default_headers={"X-OGX-Provider-Data": json.dumps(provider_data)},
         timeout=30,
     )
 
 
-def test_files_authentication_isolation(ogx_client):
+def test_files_authentication_isolation(server_client):
     """Test that users can only access their own files."""
-    if isinstance(ogx_client, OGXAsLibraryClient):
-        pytest.skip("Library mode does not propagate per-request user identity")
-
     from ogx_client import NotFoundError
 
     # Create two test users
     user1 = User("user1", {"roles": ["role-a"], "teams": ["team-a"]})
     user2 = User("user2", {"roles": ["role-b"], "teams": ["team-b"]})
-    user1_client = _client_for_user(ogx_client, user1)
-    user2_client = _client_for_user(ogx_client, user2)
+    user1_client = _client_for_user(server_client, user1)
+    user2_client = _client_for_user(server_client, user2)
 
     # User 1 uploads a file
     test_content_1 = b"User 1's private file content"
@@ -297,15 +291,12 @@ def test_files_authentication_isolation(ogx_client):
         raise e
 
 
-def test_files_authentication_shared_attributes(ogx_client, provider_type_is_openai):
+def test_files_authentication_shared_attributes(server_client, provider_type_is_openai):
     """Test access control with users having identical attributes."""
-    if isinstance(ogx_client, OGXAsLibraryClient):
-        pytest.skip("Library mode does not propagate per-request user identity")
-
     user_a = User("user-a", {"roles": ["user"], "teams": ["shared-team"]})
     user_b = User("user-b", {"roles": ["user"], "teams": ["shared-team"]})
-    user_a_client = _client_for_user(ogx_client, user_a)
-    user_b_client = _client_for_user(ogx_client, user_b)
+    user_a_client = _client_for_user(server_client, user_a)
+    user_b_client = _client_for_user(server_client, user_b)
 
     test_content = b"Shared attributes file content"
 

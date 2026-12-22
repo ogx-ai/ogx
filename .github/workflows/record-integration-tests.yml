@@ -251,18 +251,39 @@ jobs:
             suite: messages
           - setup: ollama-systemone
             suite: systemone
+          # The local-engine lanes serve Qwen3.5-0.8B, a thinking model: its
+          # default reasoning can run long on the CPU runners, so each lane
+          # raises the per-request client timeout the same way the ollama base
+          # entry does (reasoning plus answer must fit under the budget).
           - setup: llama-cpp-server
             suite: inference
+            ogx_client_timeout: 900
+            # The thinking profile makes every generation several minutes
+            # long (reasoning alone runs thousands of tokens on the CPU
+            # runner), so a full re-record of the inference suite outlasts
+            # the 60/90-minute job budget. This only stretches the record
+            # lane; replay runs never start this server.
+            timeout_minutes: 240
           - setup: llama-cpp-server-systemone
             suite: systemone
           - setup: vllm
             suite: inference
+            # 1800 (not 900): the structured-output prompt makes this model
+            # think 10-15k tokens before answering; at ~15 tok/s on the CPU
+            # runners that races the 900s client timeout (one request's
+            # worst case is the full 16k context).
+            ogx_client_timeout: 1800
+            timeout_minutes: 90
           - setup: vllm
             suite: reasoning
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: vllm-systemone
             suite: systemone
           - setup: sglang
             suite: inference
+            ogx_client_timeout: 900
+            timeout_minutes: 90
           - setup: sglang-systemone
             suite: systemone
           - setup: text-embeddings-inference
@@ -274,7 +295,7 @@ jobs:
           - setup: gpt
             suite: reasoning
           - setup: azure
-            suite: responses
+            suite: inference
           - setup: gemini
             suite: interactions
           - setup: vllm
@@ -287,6 +308,29 @@ jobs:
             suite: messages
           - setup: deepseek
             suite: messages
+          # Key-holder inference lanes (#7159 row 4): every API-key provider
+          # runs the low-level inference suite, the surface where a remote
+          # provider does provider-specific work. Azure's lane rides with the
+          # row-7 move PR (responses cell -> inference cell). This block
+          # covers the five providers whose recordings the base repo can
+          # produce today; bedrock, watsonx, gemini, and vertexai are held
+          # out pending their coverage work (#7159) — bedrock/watsonx need
+          # secrets plus matrix entries, gemini needs its API key
+          # provisioned, and vertexai rejects fork-PR runs by design. These
+          # lanes only run via workflow_dispatch (providers=<setup>,...);
+          # the env block below already wires each setup's key. Dormant
+          # providers (together, cerebras, databricks, groq) have no keys
+          # provisioned and get no lanes until they do.
+          - setup: anthropic
+            suite: inference
+          - setup: deepseek
+            suite: inference
+          - setup: fireworks
+            suite: inference
+          - setup: gpt
+            suite: inference
+          - setup: meta
+            suite: inference
           # Web search backend lanes (web_search suite). Each records the
           # model-driven search round-trip against one live backend using that
           # backend's real API key (recorded in the lane's env block below); the
@@ -378,9 +422,9 @@ jobs:
 
       - name: Setup test environment
         if: steps.should_run.outputs.run == 'true'
-        uses: ogx-ai/ogx/.github/actions/setup-test-environment@ea50dbac9bc9810d493fa28a9c3d59ae22404b77
+        uses: ogx-ai/ogx/.github/actions/setup-test-environment@4c20a572242fcad0756024243e114503964661fd
         env:
-          SGLANG_MODEL: ${{ matrix.provider.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3-0.6B' }}
+          SGLANG_MODEL: ${{ matrix.provider.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
         with:
           python-version: "3.13"
           client-version: "latest"
@@ -417,7 +461,7 @@ jobs:
 
       - name: Run and record tests
         if: steps.should_run.outputs.run == 'true'
-        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@d4ffee2179c7035d3e1377fc0468e83936feb11a
+        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@4c20a572242fcad0756024243e114503964661fd
         env:
           OPENAI_API_KEY: ${{ matrix.provider.setup == 'gpt' && secrets.OPENAI_API_KEY || '' }}
           AZURE_API_KEY: ${{ matrix.provider.setup == 'azure' && secrets.AZURE_API_KEY || '' }}
