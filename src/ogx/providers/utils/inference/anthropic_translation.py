@@ -267,10 +267,7 @@ def _reasoning_text(obj: Any) -> str | None:
 
 
 def anthropic_request_to_openai(
-    request: AnthropicCreateMessageRequest,
-    *,
-    reasoning_capable: bool = False,
-    supports_stream_options: bool = True,
+    request: AnthropicCreateMessageRequest, *, reasoning_capable: bool = False
 ) -> OpenAIChatCompletionRequestWithExtraBody:
     """Convert an Anthropic CreateMessage request to OpenAI chat completion params.
 
@@ -280,7 +277,7 @@ def anthropic_request_to_openai(
     Streaming requests set ``stream_options.include_usage`` so the backend sends the
     final usage chunk: Anthropic streams always report usage in ``message_delta``, but
     OpenAI-compatible backends skip it unless asked. Backends that reject the parameter
-    (``supports_stream_options=False``) get no ``stream_options`` at all.
+    drop it in their adapter's request sanitization.
     """
     thinking = request.thinking
     reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
@@ -313,7 +310,7 @@ def anthropic_request_to_openai(
         extra_body["top_k"] = request.top_k
 
     stream_options: dict[str, Any] | None = None
-    if request.stream and supports_stream_options:
+    if request.stream:
         stream_options = {"include_usage": True}
 
     return OpenAIChatCompletionRequestWithExtraBody(

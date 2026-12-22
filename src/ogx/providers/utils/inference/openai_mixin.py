@@ -70,7 +70,10 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
     The behavior of this class can be customized by child classes in the following ways:
     - overwrite_completion_id: If True, overwrites the 'id' field in OpenAI responses
     - download_images: If True, downloads images and converts to base64 for providers that require it
-    - supports_stream_options: If False, disables stream_options injection for providers that don't support it
+    - _add_telemetry_stream_options: Adds the telemetry stream_options for
+      streaming requests; backends that reject the parameter override it to
+      skip the injection, and strip client- or translation-provided values in
+      their own request sanitization
     - embedding_model_metadata: A dictionary mapping model IDs to their embedding metadata
     - construct_model_from_identifier: Method to construct a Model instance corresponding to the given identifier
     - provider_data_api_key_field: Optional field name in provider data to look for API key
@@ -100,10 +103,6 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
     # Allow subclasses to control whether to download images and convert to base64
     # for providers that require base64 encoded images instead of URLs.
     download_images: bool = False
-
-    # Allow subclasses to control whether the provider supports stream_options parameter
-    # Set to False for providers that don't support stream_options (e.g., Ollama, vLLM)
-    supports_stream_options: bool = True
 
     # Some providers (e.g. Gemini's OpenAI-compatible endpoint) violate the OpenAI spec by
     # including usage in every streaming chunk instead of only the final empty-choices chunk.
@@ -389,6 +388,18 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
                 resp.id = f"cltsd-{uuid.uuid4()}"
             return resp
 
+    def _add_telemetry_stream_options(
+        self, stream_options: dict[str, Any] | None, is_streaming: bool
+    ) -> dict[str, Any] | None:
+        """Finalize stream_options for the wire, adding the telemetry usage request.
+
+        Backends that reject the stream_options parameter override this to skip
+        the injection (they strip any client- or translation-provided value in
+        their own request sanitization). Because this is the injection point,
+        an earlier strip in the adapter can never be undone by the mixin.
+        """
+        return get_stream_options_for_telemetry(stream_options, is_streaming)
+
     async def openai_completion(
         self,
         params: OpenAICompletionRequestWithExtraBody,
@@ -397,9 +408,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         Direct OpenAI completion API call.
         """
         # Inject stream_options when streaming and telemetry is active
-        stream_options = get_stream_options_for_telemetry(
-            params.stream_options, params.stream or False, self.supports_stream_options
-        )
+        stream_options = self._add_telemetry_stream_options(params.stream_options, params.stream or False)
 
         provider_model_id = params.model
         self._validate_model_allowed(provider_model_id)
@@ -440,9 +449,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         Direct OpenAI chat completion API call.
         """
         # Inject stream_options when streaming and telemetry is active
-        stream_options = get_stream_options_for_telemetry(
-            params.stream_options, params.stream or False, self.supports_stream_options
-        )
+        stream_options = self._add_telemetry_stream_options(params.stream_options, params.stream or False)
 
         provider_model_id = params.model
         self._validate_model_allowed(provider_model_id)
@@ -669,11 +676,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         # reasoning_capable must reflect the model, not whether thinking was
         # requested: an explicit thinking-disable (type "disabled") still needs
         # the model's reasoning capability to map to a wire-level off.
-        openai_params = anthropic_request_to_openai(
-            params,
-            reasoning_capable=supports_reasoning(params.model),
-            supports_stream_options=self.supports_stream_options,
-        )
+        openai_params = anthropic_request_to_openai(params, reasoning_capable=supports_reasoning(params.model))
         self._validate_model_allowed(openai_params.model)
 
         result = await self.openai_chat_completion(openai_params)
