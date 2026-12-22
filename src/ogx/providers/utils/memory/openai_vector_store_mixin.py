@@ -1642,10 +1642,13 @@ class OpenAIVectorStoreMixin(ABC):
             for raw_chunk in dict_chunks:
                 chunk_dict = raw_chunk.copy()
                 metadata = (chunk_dict.get("metadata") or {}).copy()
+                protected_keys = ("filename", "file_id", "document_id")
                 for key in old_attributes:
-                    if key not in ("filename", "file_id", "document_id"):
+                    if key not in protected_keys:
                         metadata.pop(key, None)
-                metadata.update(new_attributes)
+                for key, value in new_attributes.items():
+                    if key not in protected_keys:
+                        metadata[key] = value
                 chunk_dict["metadata"] = metadata
                 updated_dict_chunks.append(chunk_dict)
 

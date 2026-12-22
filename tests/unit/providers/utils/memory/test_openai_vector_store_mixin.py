@@ -986,10 +986,24 @@ class TestUpdateVectorStoreFileAttributes:
         updated = await mixin.openai_update_vector_store_file(
             vector_store_id=store_id,
             file_id=file_id,
-            request=OpenAIUpdateVectorStoreFileRequest(attributes={"category": "published", "region": "us"}),
+            request=OpenAIUpdateVectorStoreFileRequest(
+                attributes={
+                    "category": "published",
+                    "region": "us",
+                    "filename": "spoofed.txt",
+                    "file_id": "spoofed_file",
+                    "document_id": "spoofed_doc",
+                }
+            ),
         )
 
-        assert updated.attributes == {"category": "published", "region": "us"}
+        assert updated.attributes == {
+            "category": "published",
+            "region": "us",
+            "filename": "spoofed.txt",
+            "file_id": "spoofed_file",
+            "document_id": "spoofed_doc",
+        }
 
         mixin.delete_chunks.assert_called_once()
         del_req = mixin.delete_chunks.call_args[0][0]
