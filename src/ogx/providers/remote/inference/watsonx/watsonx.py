@@ -43,8 +43,12 @@ class WatsonXInferenceAdapter(OpenAIMixin):
 
     provider_data_api_key_field: str = "watsonx_api_key"
 
-    # WatsonX does not support stream_options
-    supports_stream_options: bool = False
+    def _add_telemetry_stream_options(
+        self, stream_options: dict[str, Any] | None, is_streaming: bool
+    ) -> dict[str, Any] | None:
+        # WatsonX does not support stream_options, so the mixin must not inject
+        # it; the strip in openai_chat_completion handles the value's removal.
+        return stream_options
 
     def __init__(self, config: WatsonXConfig):
         super().__init__(config=config)
@@ -218,6 +222,10 @@ class WatsonXInferenceAdapter(OpenAIMixin):
         # Strip parallel_tool_calls — WatsonX doesn't support it
         if params.parallel_tool_calls is not None:
             params = params.model_copy(update={"parallel_tool_calls": None})
+
+        # Strip stream_options (client- or translation-provided) — WatsonX doesn't support it
+        if params.stream_options is not None:
+            params = params.model_copy(update={"stream_options": None})
 
         await self._refresh_iam_token(self._get_api_key_or_raise())
         params = self._inject_project_id(params)

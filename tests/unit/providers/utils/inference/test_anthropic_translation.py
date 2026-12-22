@@ -1395,13 +1395,10 @@ class TestStreamOptionsTranslation:
     """Anthropic streams always report usage; OpenAI streams need to be asked for it."""
 
     def test_streaming_request_requests_usage(self):
+        # Backends that reject the parameter drop it in their adapter
+        # (see OpenAIMixin._add_telemetry_stream_options), not in the translation.
         result = anthropic_request_to_openai(_stream_request(True))
         assert result.stream_options == {"include_usage": True}
-
-    def test_streaming_request_to_a_backend_without_stream_options_support_sends_none(self):
-        # Backends that reject the parameter (e.g. WatsonX) must not receive it.
-        result = anthropic_request_to_openai(_stream_request(True), supports_stream_options=False)
-        assert result.stream_options is None
 
     @pytest.mark.parametrize("stream", [False, None])
     def test_non_streaming_request_sends_no_stream_options(self, stream):

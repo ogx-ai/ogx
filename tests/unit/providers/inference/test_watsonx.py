@@ -5,16 +5,56 @@
 # the root directory of this source tree.
 
 import time
+from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
 
 from ogx.providers.remote.inference.watsonx.config import WatsonXConfig
 from ogx.providers.remote.inference.watsonx.watsonx import WATSONX_API_VERSION, WatsonXInferenceAdapter
+from ogx.providers.utils.inference.openai_mixin import OpenAIMixin
+from ogx_api import OpenAIChatCompletionRequestWithExtraBody
 
 
 def _make_adapter() -> WatsonXInferenceAdapter:
     return WatsonXInferenceAdapter(config=WatsonXConfig(base_url="https://us-south.ml.cloud.ibm.com"))
+
+
+def test_watsonx_skips_the_telemetry_stream_options_injection():
+    # WatsonX's OpenAI-compatible endpoint rejects the stream_options parameter,
+    # so the adapter overrides the mixin's injection point to skip it.
+    adapter = _make_adapter()
+    assert adapter._add_telemetry_stream_options({"include_usage": True}, True) == {"include_usage": True}
+
+
+async def test_watsonx_strips_stream_options_before_super(monkeypatch: pytest.MonkeyPatch):
+    # Client- or translation-provided stream_options are stripped in the adapter's
+    # request sanitization, next to the parallel_tool_calls strip, so the wire
+    # request never carries the parameter WatsonX rejects.
+    adapter = WatsonXInferenceAdapter(
+        config=WatsonXConfig(base_url="https://us-south.ml.cloud.ibm.com", api_key="test-key")
+    )
+    monkeypatch.setattr(WatsonXInferenceAdapter, "_refresh_iam_token", AsyncMock())
+    monkeypatch.setattr(WatsonXInferenceAdapter, "get_request_provider_data", lambda self: None)
+    captured: dict[str, Any] = {}
+
+    async def fake_openai_chat_completion(self: WatsonXInferenceAdapter, params: Any) -> Any:
+        captured["params"] = params
+        return None
+
+    monkeypatch.setattr(OpenAIMixin, "openai_chat_completion", fake_openai_chat_completion)
+
+    await adapter.openai_chat_completion(
+        OpenAIChatCompletionRequestWithExtraBody(
+            model="gpt-4o",
+            messages=[{"role": "user", "content": "Hello"}],
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+    )
+
+    assert captured["params"].stream_options is None
 
 
 # ---------------------------------------------------------------------------
