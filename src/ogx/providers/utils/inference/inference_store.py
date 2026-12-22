@@ -22,6 +22,7 @@ from ogx.log import get_logger
 from ogx_api import (
     ChatCompletionMessage,
     ChatCompletionMessageList,
+    ChatCompletionNotFoundError,
     ListOpenAIChatCompletionResponse,
     OpenAIChatCompletion,
     OpenAIChatCompletionContentPartImageParam,
@@ -319,7 +320,7 @@ class InferenceStore:
         if not row:
             # SecureSqlStore will return None if record doesn't exist OR access is denied
             # This provides security by not revealing whether the record exists
-            raise ValueError(f"Chat completion with id {completion_id} not found") from None
+            raise ChatCompletionNotFoundError(completion_id)
 
         return OpenAICompletionWithInputMessages(
             id=row["id"],
