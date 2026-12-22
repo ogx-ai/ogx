@@ -171,7 +171,8 @@ def _chunk_windows(
     # starts_char[j] is True when a window may start or end before token j.
     starts_char = [True] * (num_tokens + 1)
     for j in range(1, num_tokens):
-        starts_char[j] = (token_bytes[j][0] & 0xC0) != 0x80
+        # An empty token (never produced by tiktoken today) is treated as a boundary.
+        starts_char[j] = not token_bytes[j] or (token_bytes[j][0] & 0xC0) != 0x80
 
     windows: list[tuple[int, int]] = []
     start = 0

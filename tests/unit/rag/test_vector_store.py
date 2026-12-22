@@ -17,6 +17,7 @@ from tiktoken import get_encoding
 from ogx.core.datatypes import RerankerModel, VectorStoresConfig
 from ogx.providers.utils.memory.vector_store import (
     VectorStoreWithIndex,
+    _chunk_windows,
     _validate_embedding,
     make_overlapped_chunks,
 )
@@ -246,6 +247,13 @@ class TestVectorStore:
             assert 0 < chunk.chunk_metadata.content_token_count <= window_len
         if overlap_len == 0:
             assert "".join(chunk.content for chunk in chunks) == text
+
+    def test_chunk_windows_treats_empty_token_bytes_as_a_boundary(self):
+        class EmptyTokenEncoding:
+            def decode_tokens_bytes(self, tokens):
+                return [b"a", b"", b"b", b""]
+
+        assert _chunk_windows(EmptyTokenEncoding(), [1, 2, 3, 4], 2, 0) == [(0, 2), (2, 4)]
 
     def test_raise_overlapped_chunks_metadata_serialization_error(self):
         document_id = "test_doc_ex"
