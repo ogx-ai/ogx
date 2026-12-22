@@ -329,7 +329,10 @@ class OAuth2TokenAuthProvider(AuthProvider):
                 fields = response.json()
                 if not fields["active"]:
                     raise ValueError("Token not active")
-                principal = fields["sub"] or fields["username"]
+                # RFC 7662 makes both "sub" and "username" optional, so either may be absent.
+                principal = fields.get("sub") or fields.get("username")
+                if not principal:
+                    raise ValueError("Token introspection response has neither 'sub' nor 'username'")
                 access_attributes = get_attributes_from_claims(fields, self.config.claims_mapping)
 
                 tenant_id: str | None = None
