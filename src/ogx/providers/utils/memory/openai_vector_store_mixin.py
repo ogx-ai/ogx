@@ -1849,9 +1849,9 @@ class OpenAIVectorStoreMixin(ABC):
             await self._save_openai_vector_store_file_batch(batch_id, batch_info)
 
         except asyncio.CancelledError:
-            logger.info("File batch processing cancelled for batch", batch_id=batch_id)
-            batch_info["status"] = "cancelled"
-            await self._save_openai_vector_store_file_batch(batch_id, batch_info)
+            # Shutdown also cancels this task, and the batch must stay in_progress for the next start to
+            # resume it. A user's cancel request sets the cancelled status itself.
+            logger.info("Stopped processing file batch", batch_id=batch_id)
             raise
         except Exception:
             logger.exception("Failed to process file batch", batch_id=batch_id)
