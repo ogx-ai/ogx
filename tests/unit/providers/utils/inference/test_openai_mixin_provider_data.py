@@ -4,13 +4,17 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import asyncio
+import gc
 import json
 from collections.abc import Iterable
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from openai import DefaultAsyncHttpxClient
 
 from ogx.core.request_headers import request_provider_data_context
+from ogx.providers.utils.inference import openai_mixin
 from ogx.providers.utils.inference.model_registry import RemoteInferenceProviderConfig
 from tests.unit.providers.utils.inference.openai_mixin_helpers import (
     CustomListProviderModelIdsImplementation,
@@ -233,3 +237,52 @@ class TestOpenAIMixinProviderDataApiKey:
 
         assert all(client.is_closed() for client in clients)
         assert self._client_for_key(mixin_with_provider_data_field, "key-a") is not clients[0]
+
+    def test_cache_drops_the_least_recently_used_client(self, mixin_with_provider_data_field, monkeypatch):
+        """The number of cached clients is bounded, and reusing a key keeps its client cached."""
+        monkeypatch.setattr(openai_mixin, "MAX_CACHED_CLIENTS", 2)
+        mixin = mixin_with_provider_data_field
+        client_a = self._client_for_key(mixin, "key-a")
+        client_b = self._client_for_key(mixin, "key-b")
+        assert self._client_for_key(mixin, "key-a") is client_a
+
+        self._client_for_key(mixin, "key-c")
+
+        assert len(mixin._clients) == 2
+        assert self._client_for_key(mixin, "key-a") is client_a
+        assert self._client_for_key(mixin, "key-b") is not client_b
+
+    async def test_evicted_client_closes_only_after_its_last_user(self, mixin_with_provider_data_field, monkeypatch):
+        """An evicted client stays open while a request holds it and is closed afterwards."""
+        monkeypatch.setattr(openai_mixin, "MAX_CACHED_CLIENTS", 1)
+        client = self._client_for_key(mixin_with_provider_data_field, "key-a")
+        http_client = client._client
+        in_flight = client.chat.completions
+        del client
+
+        self._client_for_key(mixin_with_provider_data_field, "key-b")
+        gc.collect()
+        await asyncio.sleep(0)
+        assert not http_client.is_closed
+
+        del in_flight
+        gc.collect()
+        await asyncio.gather(*openai_mixin._pending_closes)
+        assert http_client.is_closed
+
+    async def test_evicting_a_client_keeps_a_provider_supplied_http_client_open(
+        self, mixin_with_provider_data_field, monkeypatch
+    ):
+        """An http_client from get_extra_client_params() may be shared, so eviction leaves it open."""
+        monkeypatch.setattr(openai_mixin, "MAX_CACHED_CLIENTS", 1)
+        async with DefaultAsyncHttpxClient() as shared:
+            monkeypatch.setattr(
+                OpenAIMixinWithProviderData, "get_extra_client_params", lambda self: {"http_client": shared}
+            )
+            self._client_for_key(mixin_with_provider_data_field, "key-a")
+
+            self._client_for_key(mixin_with_provider_data_field, "key-b")
+            gc.collect()
+            await asyncio.gather(*openai_mixin._pending_closes)
+
+            assert not shared.is_closed

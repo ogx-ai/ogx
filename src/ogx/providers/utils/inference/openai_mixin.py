@@ -8,7 +8,9 @@ import asyncio
 import base64
 import ssl
 import uuid
+import weakref
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
@@ -57,6 +59,26 @@ from ogx_api.messages.models import (
 )
 
 logger = get_logger(name=__name__, category="providers::utils")
+
+# Upper bound on the clients one provider keeps for different (api_key, base_url) pairs.
+MAX_CACHED_CLIENTS = 128
+
+# asyncio only holds weak references to tasks, so keep the pending closes alive here.
+_pending_closes: set[asyncio.Task[None]] = set()
+
+
+def _close_http_client(http_client: httpx2.AsyncClient) -> None:
+    """Close the HTTP client of a garbage-collected AsyncOpenAI client."""
+    if http_client.is_closed:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        # Not on an event loop, so aclose() can't run; the sockets close when they are collected.
+        return
+    task = loop.create_task(http_client.aclose())
+    _pending_closes.add(task)
+    task.add_done_callback(_pending_closes.discard)
 
 
 class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
@@ -130,7 +152,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
     # Trade-off: SSL context changes require server restart
     shared_ssl_context: ssl.SSLContext | bool = Field(default_factory=ssl.create_default_context, exclude=True)
 
-    _clients: dict[tuple[str, str], AsyncOpenAI] = PrivateAttr(default_factory=dict)
+    _clients: OrderedDict[tuple[str, str], AsyncOpenAI] = PrivateAttr(default_factory=OrderedDict)
 
     # these are injected by the distribution system at runtime to provide model registry functionality
     __provider_id__: str
@@ -242,7 +264,9 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
 
         Caches one client per (api_key, base_url) for connection reuse, so
         requests that switch between keys (e.g. per-request provider_data)
-        reuse the client already built for their key.
+        reuse the client already built for their key. Past MAX_CACHED_CLIENTS,
+        the least recently used client is dropped. Its connections are closed
+        once nothing uses it, so requests and streams in flight can finish.
         """
 
         api_key = self._get_api_key_from_config_or_provider_data()
@@ -260,10 +284,14 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
 
         cached_client = self._clients.get(cache_key)
         if cached_client is not None:
+            self._clients.move_to_end(cache_key)
             return cached_client
 
         extra_params = self.get_extra_client_params()
         network_kwargs = build_network_client_kwargs(self.config.network)
+        # A provider may pass one http_client to every OpenAI client (e.g. Bedrock SigV4),
+        # so evicting one of them must not close it.
+        owns_http_client = "http_client" not in extra_params
 
         if "http_client" in extra_params:
             if network_kwargs:
@@ -281,7 +309,12 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
             **extra_params,
         )
 
+        if owns_http_client:
+            weakref.finalize(client, _close_http_client, extra_params["http_client"]).atexit = False
+
         self._clients[cache_key] = client
+        if len(self._clients) > MAX_CACHED_CLIENTS:
+            self._clients.popitem(last=False)
         return client
 
     def _build_httpx_client_kwargs(self, default_timeout: float | None = None) -> dict[str, Any]:
