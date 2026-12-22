@@ -673,7 +673,7 @@ class OpenAIMixin(NeedsRequestProviderData, ABC, BaseModel):
         if openai_params.stream and self.supports_stream_options:
             # Anthropic streams always report usage in message_delta, but OpenAI-compatible
             # backends only send the usage chunk when include_usage is requested.
-            openai_params.stream_options = {"include_usage": True}
+            openai_params.stream_options = {**(openai_params.stream_options or {}), "include_usage": True}
         self._validate_model_allowed(openai_params.model)
 
         result = await self.openai_chat_completion(openai_params)
