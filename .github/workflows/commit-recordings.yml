@@ -273,27 +273,10 @@ jobs:
             fi
           fi
 
-      - name: Set up uv
-        if: steps.pr-info.outputs.skip != 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # Pin to 3.13: new enough to sync PR branches that have raised
-          # requires-python to >=3.13, old enough that every locked dependency
-          # (e.g. onnxruntime 1.31.1) still ships a wheel. Without an explicit
-          # pin, uv falls back to the runner image's system python (3.14 on
-          # Ubuntu 26), where onnxruntime has no wheel and `uv sync` fails.
-          python-version: "3.13"
-
-      - name: Sync dev dependencies
-        if: steps.pr-info.outputs.skip != 'true'
-        run: uv sync --group dev
-
-      # Model-list recordings accumulate a new digest whenever a provider's
-      # catalog drifts between recordings. Prune the redundant digests here so
-      # the pushed commit is already a fixed point of the CI cleanup check.
-      - name: Prune redundant model-list recordings
-        if: steps.pr-info.outputs.skip != 'true'
-        run: PYTHONPATH=$PWD uv run --no-sync --group dev ./scripts/cleanup_recordings.py --model-lists-only --delete
+      # The model-list prune step (and the uv setup/sync it required) was removed
+      # from this workflow. It executed repository-supplied code; on fork PRs that
+      # code is untrusted, and this job is privileged. Model-list cleanup is handled
+      # by a dedicated trusted job (follow-up). Do not re-add it here.
 
       - name: Commit and push recordings
         id: commit
