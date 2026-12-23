@@ -118,6 +118,7 @@ _category_levels: dict[str, int] = dict.fromkeys(CATEGORIES, DEFAULT_LOG_LEVEL)
 
 # Track whether structlog has been configured
 _structlog_configured = False
+_logging_configured = False
 
 # Shared structlog processors stashed by _configure_structlog() so that
 # setup_logging() can reuse them in the ProcessorFormatter's foreign_pre_chain.
@@ -130,11 +131,12 @@ _logger_categories: dict[str, str] = {}
 
 def _reset_logging_state() -> None:
     """Reset module-level logging state. For use in tests only."""
-    global _category_levels, _logger_categories, _shared_processors, _structlog_configured
+    global _category_levels, _logger_categories, _logging_configured, _shared_processors, _structlog_configured
     _category_levels.clear()
     _category_levels.update(dict.fromkeys(CATEGORIES, DEFAULT_LOG_LEVEL))
     _logger_categories.clear()
     _structlog_configured = False
+    _logging_configured = False
     _shared_processors = None
     for handler in logging.root.handlers[:]:
         logging.root.removeHandler(handler)
@@ -379,7 +381,7 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
         log_file (str | None): Path to a log file to additionally pipe the logs into.
             If None, reads from OGX_LOG_FILE environment variable.
     """
-    global _category_levels
+    global _category_levels, _logging_configured
     # Read from environment variables if not explicitly provided
     if category_levels is None:
         category_levels = dict.fromkeys(CATEGORIES, DEFAULT_LOG_LEVEL)
@@ -546,6 +548,7 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
         },
     }
     dictConfig(logging_config)
+    _logging_configured = True
 
     # Re-apply category levels to loggers created before setup_logging was called
     for name, category in _logger_categories.items():
@@ -563,6 +566,13 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
         if isinstance(log_obj, logging.Logger) and name not in _logger_categories:
             if not name.startswith(("uvicorn", "fastapi")):
                 log_obj.setLevel(root_level)
+
+
+def get_configured_category_levels() -> dict[str, int] | None:
+    """Return a snapshot of the configured levels for a spawned process."""
+    if not _logging_configured:
+        return None
+    return {**_category_levels, "root": logging.root.level}
 
 
 def get_logger(

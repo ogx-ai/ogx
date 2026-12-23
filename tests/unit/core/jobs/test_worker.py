@@ -7,15 +7,20 @@
 """Unit tests for worker job execution (the in-process pieces of the worker loop)."""
 
 import asyncio
+import json
+import logging  # allow-direct-logging
 import multiprocessing as mp
 import os
 import signal
 import time
+from contextlib import redirect_stderr
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from ogx.core.access_control.conditions import User
 from ogx.core.jobs import worker
+from ogx.core.jobs.models import JobRecord
 from ogx.core.jobs.queue import JobQueue
 from ogx.core.jobs.worker import WorkerConfig, WorkerPool, _execute_job, _worker_main
 from ogx.core.request_headers import get_authenticated_user
@@ -290,9 +295,98 @@ def test_worker_main_reraises_fatal_error(monkeypatch) -> None:
         raise RuntimeError("bootstrap exploded")
 
     monkeypatch.setattr(asyncio, "run", fail)
+    monkeypatch.setattr(worker, "setup_logging", lambda levels: None)
 
     with pytest.raises(RuntimeError, match="bootstrap exploded"):
         _worker_main(WorkerConfig(jobs_backend="sql_default"), object())
+
+
+async def _run_logging_worker(config, stop_event) -> None:
+    queue = AsyncMock(spec=JobQueue)
+    queue.claim_cleanup.return_value = []
+    record = JobRecord(
+        job_id="job-x",
+        api="file_processors",
+        provider_id="p1",
+        method="process_file",
+        payload={"request": {"file_id": "f1"}},
+    )
+    worker.logger.debug("Worker debug")
+    await _execute_job(queue, record, _StubProcessor(fail=True), "worker-A")
+    raise RuntimeError("bootstrap exploded")
+
+
+def _logging_worker_process(config: WorkerConfig, stop_event, stderr_path: str) -> None:
+    with (
+        open(stderr_path, "w") as stderr,
+        redirect_stderr(stderr),
+        patch.object(worker, "_run_worker", _run_logging_worker),
+    ):
+        try:
+            _worker_main(config, stop_event)
+        except RuntimeError as exc:
+            if str(exc) != "bootstrap exploded":
+                raise
+
+
+@pytest.mark.parametrize(
+    ("category_levels", "env_levels", "debug_expected"),
+    [
+        (None, "core=info", False),
+        ({"core": logging.DEBUG, "root": logging.WARNING}, "core=error", True),
+    ],
+)
+def test_spawned_worker_uses_configured_logging(tmp_path, monkeypatch, category_levels, env_levels, debug_expected):
+    stderr_path = tmp_path / "stderr.log"
+    log_path = tmp_path / "worker.log"
+    monkeypatch.setenv("OGX_LOG_FORMAT", "json")
+    monkeypatch.setenv("OGX_LOGGING", env_levels)
+    monkeypatch.setenv("OGX_LOG_FILE", str(log_path))
+    config = WorkerConfig(jobs_backend="sql_default", category_levels=category_levels)
+    ctx = mp.get_context("spawn")
+    stop_event = ctx.Event()
+    process = ctx.Process(target=_logging_worker_process, args=(config, stop_event, str(stderr_path)))
+    process.start()
+    process.join(timeout=60)
+    if process.is_alive():
+        process.kill()
+        process.join()
+        pytest.fail("worker did not exit")
+    assert process.exitcode == 0
+
+    records = [json.loads(line) for line in stderr_path.read_text().splitlines()]
+    events = {record["event"]: record for record in records}
+    assert ("Worker debug" in events) is debug_expected
+    assert events["Job execution failed"]["error"] == "processing exploded"
+    assert events["Job execution failed"]["job_id"] == "job-x"
+    assert "bootstrap exploded" in events["Worker process crashed"]["traceback"]
+    assert "processing exploded" in log_path.read_text()
+
+
+def test_worker_pool_passes_configured_category_levels(monkeypatch) -> None:
+    levels = {"core": logging.DEBUG, "root": logging.WARNING}
+    monkeypatch.setattr(worker, "get_configured_category_levels", lambda: levels)
+    pool = WorkerPool(jobs_backend="sql_default", jobs_table="jobs", num_workers=1)
+    pool.register(
+        worker.ProviderDescriptor(
+            api="file_processors",
+            provider_id="p1",
+            provider_type="inline::pypdf",
+            module="provider.module",
+            config_class="provider.Config",
+        )
+    )
+    captured = []
+
+    def fail_spawn():
+        captured.append(pool._config)
+        raise RuntimeError("spawn failed")
+
+    monkeypatch.setattr(pool, "_spawn_process", fail_spawn)
+    with pytest.raises(RuntimeError, match="spawn failed"):
+        pool.start()
+    assert captured[0] is not None
+    assert captured[0].category_levels == levels
 
 
 class _FakeProcess:

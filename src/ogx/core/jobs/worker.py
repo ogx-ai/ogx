@@ -33,7 +33,7 @@ from ogx.core.request_headers import RequestProviderDataContext
 from ogx.core.storage.datatypes import SqlStoreReference, StorageBackendConfig
 from ogx.core.storage.sqlstore.sqlstore import get_system_sqlstore, register_sqlstore_backends
 from ogx.core.utils.dynamic import instantiate_class_type
-from ogx.log import get_logger
+from ogx.log import get_configured_category_levels, get_logger, setup_logging
 from ogx_api import Api
 
 from .dispatch import get_dispatcher
@@ -57,6 +57,7 @@ class WorkerConfig(BaseModel):
     poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS
     maintenance_interval_seconds: float = DEFAULT_MAINTENANCE_INTERVAL_SECONDS
     descriptors: list[ProviderDescriptor] = Field(default_factory=list)
+    category_levels: dict[str, int] | None = None
 
 
 async def _build_impl(descriptor: ProviderDescriptor) -> object:
@@ -238,6 +239,7 @@ async def _run_worker(config: WorkerConfig, stop_event: EventType) -> None:
 
 def _worker_main(config: WorkerConfig, stop_event: EventType) -> None:
     """Process entrypoint (must be module-level for the spawn start method)."""
+    setup_logging(config.category_levels)
     try:
         asyncio.run(_run_worker(config, stop_event))
     except Exception as e:
@@ -343,6 +345,7 @@ class WorkerPool:
             jobs_table=self.jobs_table,
             lease_ttl_seconds=self.lease_ttl_seconds,
             descriptors=self._descriptors,
+            category_levels=get_configured_category_levels(),
         )
         ctx = mp.get_context("spawn")
         self._ctx = ctx
