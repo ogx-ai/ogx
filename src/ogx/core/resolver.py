@@ -301,6 +301,22 @@ def sort_providers_by_deps(
     return sorted_providers
 
 
+def _wire_file_deletion_into_vector_stores(
+    impls: dict[Api, Any], sibling_impls_by_api: dict[str, dict[str, Any]]
+) -> None:
+    """Let files providers remove a deleted file from every vector store, as OpenAI's DELETE /v1/files does.
+
+    Files providers cannot depend on vector_io directly, since vector_io providers already depend
+    on files, so the vector_io router's cleanup is handed to them after both are instantiated.
+    """
+    remove_from_vector_stores = getattr(impls.get(Api.vector_io), "remove_file_from_all_vector_stores", None)
+    if remove_from_vector_stores is None:
+        return
+    for files_impl in sibling_impls_by_api.get(Api.files.value, {}).values():
+        if hasattr(files_impl, "remove_file_from_vector_stores"):
+            files_impl.remove_file_from_vector_stores = remove_from_vector_stores
+
+
 async def instantiate_providers(
     sorted_providers: list[tuple[str, ProviderWithSpec]],
     router_apis: set[Api],
@@ -350,6 +366,8 @@ async def instantiate_providers(
         vector_stores_routing_table = impls[Api.vector_stores]
         if hasattr(vector_stores_routing_table, "vector_io_router"):
             vector_stores_routing_table.vector_io_router = vector_io_router
+
+    _wire_file_deletion_into_vector_stores(impls, sibling_impls_by_api)
 
     # Post-instantiation: Inject complete sibling sets
     for _api_str, siblings in sibling_impls_by_api.items():

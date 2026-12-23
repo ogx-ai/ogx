@@ -384,10 +384,21 @@ class OpenAIVectorStoreMixin(ABC):
 
         await self.kvstore.set(key=OPENAI_VECTOR_STORES_SQL_MIGRATION_KEY, value="1")
 
-    async def _save_openai_vector_store(self, store_id: str, store_info: dict[str, Any]) -> None:
+    def _metadata_writer(self, bypass_access_control: bool) -> Any:
+        """The metadata store to write through: the raw store skips per-row access checks.
+
+        Only internal bookkeeping that the caller was already authorized for elsewhere (such as
+        purging a deleted file) bypasses them; on conflict the raw upsert keeps the row's owner.
+        """
+        assert self.metadata_store is not None
+        return self.metadata_store.sql_store if bypass_access_control else self.metadata_store
+
+    async def _save_openai_vector_store(
+        self, store_id: str, store_info: dict[str, Any], *, bypass_access_control: bool = False
+    ) -> None:
         """Save vector store metadata to persistent storage."""
         if self.metadata_store:
-            await self.metadata_store.upsert(
+            await self._metadata_writer(bypass_access_control).upsert(
                 table=TABLE_VECTOR_STORES,
                 data={"id": store_id, "store_data": store_info},
                 conflict_columns=["id"],
@@ -587,15 +598,16 @@ class OpenAIVectorStoreMixin(ABC):
             key = f"{OPENAI_VECTOR_STORES_FILES_PREFIX}{store_id}:{file_id}"
             await self.kvstore.set(key=key, value=json.dumps(file_info))
 
-    async def _delete_openai_vector_store_file_from_storage(self, store_id: str, file_id: str) -> None:
+    async def _delete_openai_vector_store_file_from_storage(
+        self, store_id: str, file_id: str, *, bypass_access_control: bool = False
+    ) -> None:
         """Delete vector store file metadata from persistent storage."""
         if self.metadata_store:
-            await self.metadata_store.delete(
+            writer = self._metadata_writer(bypass_access_control)
+            await writer.delete(
                 table=TABLE_VECTOR_STORE_FILE_CONTENTS, where={"store_id": store_id, "file_id": file_id}
             )
-            await self.metadata_store.delete(
-                table=TABLE_VECTOR_STORE_FILES, where={"store_id": store_id, "file_id": file_id}
-            )
+            await writer.delete(table=TABLE_VECTOR_STORE_FILES, where={"store_id": store_id, "file_id": file_id})
         else:
             assert self.kvstore
             meta_key = f"{OPENAI_VECTOR_STORES_FILES_PREFIX}{store_id}:{file_id}"
@@ -1644,6 +1656,47 @@ class OpenAIVectorStoreMixin(ABC):
         if file_id not in store_info["file_ids"]:
             raise ValueError(f"File {file_id} not found in vector store {vector_store_id}")
 
+        await self._remove_file_from_vector_store(vector_store_id, file_id, bypass_access_control=False)
+
+        return VectorStoreFileDeleteResponse(
+            id=file_id,
+            deleted=True,
+        )
+
+    async def remove_file_from_all_vector_stores(self, file_id: str) -> None:
+        """Remove a file's chunks and records from every vector store of this provider that holds it.
+
+        Called when the file itself is deleted through the Files API, after the files provider has
+        authorized that deletion. The file's owner may not own every store it was attached to, so
+        this purges it without per-store access checks: no deleted file stays searchable anywhere.
+        """
+        for store_id in await self._vector_store_ids_holding_file(file_id):
+            await self._remove_file_from_vector_store(store_id, file_id, bypass_access_control=True)
+
+    async def _vector_store_ids_holding_file(self, file_id: str) -> list[str]:
+        """Return the ids of this provider's vector stores that the file is attached to, across all owners."""
+        if not self.metadata_store:
+            return [store_id for store_id, info in self.openai_vector_stores.items() if file_id in info["file_ids"]]
+
+        store_ids = []
+        rows = await self._fetch_all_metadata_rows_unfiltered(
+            table=TABLE_VECTOR_STORE_FILES, where={"file_id": file_id}
+        )
+        for store_id in {str(row["store_id"]) for row in rows}:
+            # Refresh the cached store, which another worker may have created or changed.
+            store_row = await self._fetch_one_metadata_row_unfiltered(table=TABLE_VECTOR_STORES, where={"id": store_id})
+            if store_row:
+                self.openai_vector_stores[store_id] = cast(dict[str, Any], store_row["store_data"])
+                store_ids.append(store_id)
+            else:
+                # The store is gone; only its leftover file rows remain.
+                await self._delete_openai_vector_store_file_from_storage(store_id, file_id, bypass_access_control=True)
+        return store_ids
+
+    async def _remove_file_from_vector_store(
+        self, vector_store_id: str, file_id: str, *, bypass_access_control: bool
+    ) -> None:
+        """Delete a file's chunks from the index and its records, and update the store's counts."""
         file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
         file = VectorStoreFileObject(**file_info)
 
@@ -1670,13 +1723,18 @@ class OpenAIVectorStoreMixin(ABC):
                 )
             )
 
-        await self._delete_openai_vector_store_file_from_storage(vector_store_id, file_id)
+        await self._delete_openai_vector_store_file_from_storage(
+            vector_store_id, file_id, bypass_access_control=bypass_access_control
+        )
 
         # Update file_ids, file_counts, and usage_bytes in vector store metadata.
         # Use lock to prevent a lost update racing with a concurrent attach/delete
         # (mirrors the locking in openai_attach_file_to_vector_store).
         async with self._get_vector_store_lock(vector_store_id):
             store_info = self.openai_vector_stores[vector_store_id].copy()
+            if file_id not in store_info["file_ids"]:
+                # A concurrent delete already updated the counts.
+                return
             # Deep copy file_counts and file_ids to avoid mutating shared collections
             store_info["file_counts"] = store_info["file_counts"].copy()
             store_info["file_ids"] = store_info["file_ids"].copy()
@@ -1687,12 +1745,9 @@ class OpenAIVectorStoreMixin(ABC):
             self.openai_vector_stores[vector_store_id] = store_info
 
             # Save updated vector store to persistent storage
-            await self._save_openai_vector_store(vector_store_id, store_info)
-
-        return VectorStoreFileDeleteResponse(
-            id=file_id,
-            deleted=True,
-        )
+            await self._save_openai_vector_store(
+                vector_store_id, store_info, bypass_access_control=bypass_access_control
+            )
 
     async def openai_create_vector_store_file_batch(
         self,
