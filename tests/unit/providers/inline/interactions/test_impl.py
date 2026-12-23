@@ -156,6 +156,19 @@ class TestRequestTranslation:
         result = _build_and_translate(impl, request)
         assert result.stream is True
 
+    def test_streaming_request_requests_usage(self, impl):
+        # interaction.complete reports usage, which OpenAI-compatible backends
+        # only stream back when stream_options.include_usage is set.
+        request = GoogleCreateInteractionRequest(model="m", input="Hi", stream=True)
+        result = _build_and_translate(impl, request)
+        assert result.stream_options == {"include_usage": True}
+
+    @pytest.mark.parametrize("stream", [False, None])
+    def test_non_streaming_request_sends_no_stream_options(self, impl, stream):
+        request = GoogleCreateInteractionRequest(model="m", input="Hi", stream=stream)
+        result = _build_and_translate(impl, request)
+        assert result.stream_options is None
+
     def test_multi_content_turn(self, impl):
         request = GoogleCreateInteractionRequest(
             model="m",
