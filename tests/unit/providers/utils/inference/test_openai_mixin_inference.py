@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from ogx.providers.utils.inference.model_registry import RemoteInferenceProviderConfig
 from ogx_api import (
     OpenAIChatCompletionChunk,
     OpenAIChatCompletionRequestWithExtraBody,
@@ -26,6 +27,7 @@ from ogx_api.messages.models import (
     AnthropicThinkingConfig,
     AnthropicUsage,
 )
+from tests.unit.providers.utils.inference.openai_mixin_helpers import OpenAIMixinImpl
 
 
 class TestOpenAIMixinAllowedModelsInference:
@@ -283,10 +285,17 @@ class TestOpenAIMixinStreamOptionsInjection:
                 # Telemetry must override False to ensure complete metrics
                 assert call_kwargs["stream_options"]["include_usage"] is True
 
-    async def test_no_injection_when_provider_doesnt_support_stream_options(self, mixin, mock_client_context):
+    async def test_no_injection_when_provider_doesnt_support_stream_options(self, mock_client_context):
         """Test that stream_options is NOT injected when provider doesn't support it"""
-        # Set supports_stream_options to False (like Ollama/vLLM)
-        mixin.supports_stream_options = False
+
+        # A provider whose backend rejects stream_options (like WatsonX) overrides
+        # the mixin's telemetry injection point to skip it; it strips any
+        # client-provided value in its own request sanitization.
+        class _SkippingMixin(OpenAIMixinImpl):
+            def _add_telemetry_stream_options(self, stream_options, is_streaming):
+                return stream_options
+
+        mixin = _SkippingMixin(config=RemoteInferenceProviderConfig())
 
         mock_client = MagicMock()
         mock_client.chat.completions.create = AsyncMock(return_value=MagicMock())
@@ -311,8 +320,12 @@ class TestOpenAIMixinStreamOptionsInjection:
         self, mixin, mock_client_context
     ):
         """Test that stream_options is NOT injected for completion when provider doesn't support it"""
-        # Set supports_stream_options to False (like Ollama/vLLM)
-        mixin.supports_stream_options = False
+
+        class _SkippingMixin(OpenAIMixinImpl):
+            def _add_telemetry_stream_options(self, stream_options, is_streaming):
+                return stream_options
+
+        mixin = _SkippingMixin(config=RemoteInferenceProviderConfig())
 
         mock_client = MagicMock()
         mock_client.completions.create = AsyncMock(return_value=MagicMock())
