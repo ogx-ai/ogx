@@ -5,6 +5,7 @@
 # the root directory of this source tree.
 
 import io
+import mimetypes
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -139,4 +140,18 @@ async def test_allows_owner_encrypted_pdf(pypdf_processor):
         result = await pypdf_processor.process_file(file=file)
 
     assert result is not None
+    assert len(result.chunks) >= 1
+
+
+async def test_text_without_filename_is_sniffed_as_text(pypdf_processor):
+    # A nameless upload used to be named "<uuid>.pdf" and dispatched as a PDF.
+    file = UploadFile(filename=None, file=io.BytesIO(b"Just some plain text."))
+    result = await pypdf_processor.process_file(file=file)
+    assert len(result.chunks) >= 1
+
+
+async def test_text_dispatch_does_not_depend_on_os_mime_database(pypdf_processor, monkeypatch):
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *args, **kwargs: (None, None))
+    file = UploadFile(filename="README.md", file=io.BytesIO(b"# Title\n\nBody text."))
+    result = await pypdf_processor.process_file(file=file)
     assert len(result.chunks) >= 1
