@@ -446,7 +446,7 @@ class TestNeuralRerank:
         )
 
         # Ash falls below the cutoff during retrieval but meets it after reranking.
-        assert retrieve.call_args.args[3 if mode == "hybrid" else 2] == 0.0
+        assert retrieve.call_args.args[3 if mode == "hybrid" else 2] is None
         # Failed reranking falls back to retrieval scores, with the same minimum.
         expected = [("Oak", 0.8)] if unavailable else [("Ash", 0.7)]
         assert [(c.content, s) for c, s in zip(result.chunks, result.scores, strict=True)] == expected

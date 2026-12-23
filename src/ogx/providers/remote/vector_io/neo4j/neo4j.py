@@ -275,7 +275,7 @@ class Neo4jIndex(EmbeddingIndex):
             )
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Filter | None = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         filter_clause, filter_params = _translate_filters(filters)
         filter_cypher = f" AND {filter_clause}" if filter_clause else ""
@@ -285,7 +285,7 @@ class Neo4jIndex(EmbeddingIndex):
                 f"""
                 CALL db.index.vector.queryNodes($index_name, $candidate_limit, $embedding)
                 YIELD node, score
-                WHERE score >= $score_threshold{filter_cypher}
+                WHERE ($score_threshold IS NULL OR score >= $score_threshold){filter_cypher}
                 RETURN node.chunk_content AS chunk_content, score
                 ORDER BY score DESC
                 LIMIT $limit
@@ -305,7 +305,7 @@ class Neo4jIndex(EmbeddingIndex):
         )
 
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         filter_clause, filter_params = _translate_filters(filters)
         filter_cypher = f" AND {filter_clause}" if filter_clause else ""
@@ -315,7 +315,7 @@ class Neo4jIndex(EmbeddingIndex):
                 f"""
                 CALL db.index.fulltext.queryNodes($index_name, $search_query, {{limit: $candidate_limit}})
                 YIELD node, score
-                WHERE score >= $score_threshold{filter_cypher}
+                WHERE ($score_threshold IS NULL OR score >= $score_threshold){filter_cypher}
                 RETURN node.chunk_content AS chunk_content, score
                 ORDER BY score DESC
                 LIMIT $limit
@@ -339,7 +339,7 @@ class Neo4jIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -362,9 +362,15 @@ class Neo4jIndex(EmbeddingIndex):
         chunk_map = {chunk.chunk_id: chunk for chunk in vector_response.chunks + keyword_response.chunks}
         ranked = heapq.nlargest(k, combined_scores.items(), key=lambda item: item[1])
         chunks = [
-            chunk_map[chunk_id] for chunk_id, score in ranked if score >= score_threshold and chunk_id in chunk_map
+            chunk_map[chunk_id]
+            for chunk_id, score in ranked
+            if chunk_id in chunk_map and (score_threshold is None or score >= score_threshold)
         ]
-        scores = [score for chunk_id, score in ranked if score >= score_threshold and chunk_id in chunk_map]
+        scores = [
+            score
+            for chunk_id, score in ranked
+            if chunk_id in chunk_map and (score_threshold is None or score >= score_threshold)
+        ]
         return QueryChunksResponse(chunks=chunks, scores=scores)
 
     async def expand_graph(

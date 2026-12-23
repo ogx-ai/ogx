@@ -93,7 +93,7 @@ class ChromaIndex(EmbeddingIndex):
         )
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Any = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Any = None
     ) -> QueryChunksResponse:
         # Filters are not yet implemented for Chroma provider
         if filters is not None:
@@ -118,7 +118,7 @@ class ChromaIndex(EmbeddingIndex):
                 continue
 
             score = 1.0 / float(dist) if dist != 0 else float("inf")
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
 
             chunks.append(chunk)
@@ -133,7 +133,7 @@ class ChromaIndex(EmbeddingIndex):
         self,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         filters: ComparisonFilter | CompoundFilter | None = None,
     ) -> QueryChunksResponse:
         """
@@ -176,7 +176,7 @@ class ChromaIndex(EmbeddingIndex):
 
             score = 1.0 / (1.0 + float(dist)) if dist is not None else 1.0
 
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
 
             chunks.append(chunk)
@@ -194,7 +194,7 @@ class ChromaIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: ComparisonFilter | CompoundFilter | None = None,
@@ -240,7 +240,9 @@ class ChromaIndex(EmbeddingIndex):
         top_k_items = heapq.nlargest(k, combined_scores.items(), key=lambda x: x[1])
 
         # Filter by score threshold
-        filtered_items = [(doc_id, score) for doc_id, score in top_k_items if score >= score_threshold]
+        filtered_items = [
+            (doc_id, score) for doc_id, score in top_k_items if score_threshold is None or score >= score_threshold
+        ]
 
         # Create a map of chunk_id to chunk for both responses
         chunk_map = {c.chunk_id: c for c in vector_response.chunks + keyword_response.chunks}

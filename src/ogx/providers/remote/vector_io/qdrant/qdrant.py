@@ -127,7 +127,7 @@ class QdrantIndex(EmbeddingIndex):
             raise
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Any = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Any = None
     ) -> QueryChunksResponse:
         if filters is not None:
             raise NotImplementedError("Qdrant provider does not yet support native filtering")
@@ -162,7 +162,7 @@ class QdrantIndex(EmbeddingIndex):
         self,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         filters: ComparisonFilter | CompoundFilter | None = None,
     ) -> QueryChunksResponse:
         """
@@ -224,7 +224,7 @@ class QdrantIndex(EmbeddingIndex):
 
             # For keyword search, use a fixed score of 1.0 since we're not doing vector similarity
             score = 1.0
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
 
             chunks.append(chunk)
@@ -237,7 +237,7 @@ class QdrantIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: ComparisonFilter | CompoundFilter | None = None,

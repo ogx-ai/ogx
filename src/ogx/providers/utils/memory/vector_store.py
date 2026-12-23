@@ -245,7 +245,11 @@ def _validate_embedding(embedding: EmbeddingSequence, index: int, expected_dimen
 
 
 class EmbeddingIndex(ABC):
-    """Abstract base class for vector embedding storage and retrieval backends."""
+    """Abstract base class for vector embedding storage and retrieval backends.
+
+    Query methods accept None to skip score filtering before model reranking.
+    A numeric zero can exclude valid candidates with nonpositive similarity.
+    """
 
     @abstractmethod
     async def add_chunks(self, embedded_chunks: list[EmbeddedChunk]):
@@ -261,13 +265,13 @@ class EmbeddingIndex(ABC):
 
     @abstractmethod
     async def query_vector(
-        self, embedding: "NDArray", k: int, score_threshold: float, filters: Filter | None = None
+        self, embedding: "NDArray", k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         raise NotImplementedError()
 
     @abstractmethod
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         raise NotImplementedError()
 
@@ -277,7 +281,7 @@ class EmbeddingIndex(ABC):
         embedding: "NDArray",
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -378,7 +382,7 @@ class VectorStoreWithIndex:
         # Preserve nonpositive thresholds, including the default, for models returning signed logits.
         model_reranking = neural_reranking_enabled or reranker_type == RERANKER_TYPE_CLASSIFIER
         filter_after_rerank = model_reranking and score_threshold > 0
-        retrieval_threshold = 0.0 if filter_after_rerank else score_threshold
+        retrieval_threshold = None if filter_after_rerank else score_threshold
 
         if mode == "keyword":
             response = await self.index.query_keyword(query_string, k, retrieval_threshold, filters)
