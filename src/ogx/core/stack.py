@@ -474,7 +474,11 @@ def replace_env_vars(config: Any, path: str = "", ignore_unresolved: bool = Fals
                         resolved_provider_id = replace_env_vars(
                             v["provider_id"], f"{path}[{i}].provider_id", ignore_unresolved
                         )
-                        if resolved_provider_id == "__disabled__":
+                        # list-deps (ignore_unresolved) still needs the provider types of unset providers
+                        unset_provider = (
+                            not ignore_unresolved and "provider_type" in v and resolved_provider_id in (None, "")
+                        )
+                        if resolved_provider_id == "__disabled__" or unset_provider:
                             logger.debug(
                                 "Skipping config env variable expansion for disabled provider",
                                 v_get_provider_id=v.get("provider_id", ""),
