@@ -351,16 +351,30 @@ class SQLiteVecIndex(EmbeddingIndex):
                 emb_list = embedding.tolist() if isinstance(embedding, _get_numpy().ndarray) else list(embedding)
                 emb_blob = serialize_vector(emb_list)
 
-                # Build query with optional filter clause
+                if filter_clause:
+                    # The vec0 KNN scan (MATCH ... AND k = ?) picks the k nearest rows
+                    # before the join, so a metadata filter on the joined table would
+                    # only prune those k rows and drop matches ranked below them. Rank
+                    # the rows that pass the filter instead.
+                    query_sql = f"""
+                        SELECT m.id, m.chunk, vec_distance_l2(v.embedding, ?) AS distance
+                        FROM [{self.vector_table}] AS v
+                        JOIN [{self.metadata_table}] AS m ON m.id = v.id
+                        WHERE ({filter_clause})
+                        ORDER BY distance
+                        LIMIT ?;
+                    """
+                    cur.execute(query_sql, (emb_blob, *filter_params, k))
+                    return cur.fetchall()
+
                 query_sql = f"""
                     SELECT m.id, m.chunk, v.distance
                     FROM [{self.vector_table}] AS v
                     JOIN [{self.metadata_table}] AS m ON m.id = v.id
                     WHERE v.embedding MATCH ? AND k = ?
-                    {"AND (" + filter_clause + ")" if filter_clause else ""}
                     ORDER BY v.distance;
                 """
-                cur.execute(query_sql, (emb_blob, k, *filter_params))
+                cur.execute(query_sql, (emb_blob, k))
                 return cur.fetchall()
             finally:
                 cur.close()
