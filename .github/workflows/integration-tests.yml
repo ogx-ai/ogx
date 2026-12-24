@@ -12,21 +12,10 @@ on:
       - main
       - 'release-[0-9]+.[0-9]+.x'
     types: [opened, synchronize, reopened]
-    paths:
-      - 'src/ogx/**'
-      - '!src/ogx_ui/**'
-      - 'tests/**'
-      - 'uv.lock'
-      - 'pyproject.toml'
-      - '.github/workflows/integration-tests.yml' # This workflow
-      - '.github/actions/setup-llamacpp/action.yml'
-      - '.github/actions/setup-ollama/action.yml'
-      - '.github/actions/setup-sglang/action.yml'
-      - '.github/actions/setup-tei/action.yml'
-      - '.github/actions/setup-test-environment/action.yml'
-      - '.github/actions/run-and-record-tests/action.yml'
-      - 'scripts/integration-tests.sh'
-      - 'scripts/generate_ci_matrix.py'
+    # No path filter: this workflow must fire on every PR so the fixed-name
+    # "Integration Tests (gate)" job below always exists as a check for branch
+    # protection. The matrix generator decides which lanes run — it emits a
+    # single no-op lane for docs-only diffs instead of the real matrix.
   merge_group:
     branches:
       - main
@@ -157,6 +146,7 @@ jobs:
 
     steps:
       - name: Checkout repository
+        if: ${{ matrix.config.noop != true }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.pr_head_sha || github.event.pull_request.head.sha || github.sha }}
@@ -165,7 +155,7 @@ jobs:
       # a trusted commit, not from PR checkout. This is critical for security when
       # called from pull_request_target workflows.
       - name: Setup test environment
-        if: ${{ matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client) }}
+        if: ${{ matrix.config.noop != true && (matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client)) }}
         uses: ogx-ai/ogx/.github/actions/setup-test-environment@4c20a572242fcad0756024243e114503964661fd
         env:
           SGLANG_MODEL: ${{ matrix.config.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
@@ -177,7 +167,7 @@ jobs:
           inference-mode: ${{ matrix.config.inference_mode || 'replay' }}
 
       - name: Setup Node.js for TypeScript client tests
-        if: ${{ matrix.client == 'server' }}
+        if: ${{ matrix.config.noop != true && matrix.client == 'server' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{matrix.node-version}}
@@ -186,14 +176,14 @@ jobs:
           package-manager-cache: ${{ !inputs.disable_cache }}
 
       - name: Setup TypeScript client
-        if: ${{ matrix.client == 'server' }}
+        if: ${{ matrix.config.noop != true && matrix.client == 'server' }}
         id: setup-ts-client
         uses: ogx-ai/ogx/.github/actions/setup-typescript-client@4c20a572242fcad0756024243e114503964661fd
         with:
           client-version: ${{ matrix.client-version }}
 
       - name: Run tests
-        if: ${{ matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client) }}
+        if: ${{ matrix.config.noop != true && (matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client)) }}
         uses: ogx-ai/ogx/.github/actions/run-and-record-tests@4c20a572242fcad0756024243e114503964661fd
         env:
           OPENAI_API_KEY: dummy
@@ -242,3 +232,37 @@ jobs:
           suite: ${{ matrix.config.suite }}
           target-branch: ${{ inputs.pr_head_ref || '' }}
           is-fork-pr: ${{ inputs.is_fork_pr && 'true' || (github.event_name != 'merge_group' && github.event.pull_request.head.repo.full_name != github.repository && 'true' || 'false') }}
+
+      - name: No-op lane summary
+        if: ${{ matrix.config.noop == true }}
+        run: |
+          echo "Docs-only diff: no integration lanes selected; this no-op lane exists so the Integration Tests gate check is always present."
+
+  integration-gate:
+    # Fixed-name rollup of the matrix above — the single integration check
+    # branch protection requires. It is event-driven: it starts when the
+    # matrix finishes and costs no wall-clock watch time (unlike the old
+    # ci-status polling watcher it replaces). always() so a failed or
+    # skipped-upstream matrix still produces a verdict here instead of
+    # silently dropping the required check.
+    name: Integration Tests (gate)
+    needs: [generate-matrix, run-replay-mode-tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate matrix results
+        env:
+          GEN_RESULT: ${{ needs.generate-matrix.result }}
+          MATRIX_RESULT: ${{ needs.run-replay-mode-tests.result }}
+        run: |
+          echo "generate-matrix: $GEN_RESULT"
+          echo "run-replay-mode-tests: $MATRIX_RESULT"
+          case "$GEN_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::matrix generation ended with '$GEN_RESULT'"; exit 1 ;;
+          esac
+          case "$MATRIX_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::integration matrix ended with '$MATRIX_RESULT'"; exit 1 ;;
+          esac
