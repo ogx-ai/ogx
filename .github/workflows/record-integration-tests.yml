@@ -411,6 +411,28 @@ jobs:
           ref: ${{ needs.compute-pr-info.outputs.pr_head_sha }}
           fetch-depth: 0
 
+      # Pre-run verification: the test suite may only run against the exact
+      # commit this run was created for. The reference is the run record from
+      # the GitHub API (fixed at run creation), cross-checked against the
+      # event payload, not the fork-supplied pr-info artifact. On mismatch
+      # (e.g. the branch moved after the run was created) abort before any
+      # fork-supplied code runs and before the cloud credential exchange below.
+      - name: Verify checked-out commit matches the recorded run
+        if: steps.should_run.outputs.run == 'true' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+          RECORDED_SHA="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq .head_sha)"
+          if [ -z "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$EVENT_HEAD_SHA" ]; then
+            echo "::error::Failed to verify the checked-out commit ${CHECKED_OUT_SHA} against the recorded run's commit ${RECORDED_SHA} (event: ${EVENT_HEAD_SHA}); refusing to run the test suite."
+            exit 1
+          fi
+          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
+
       - name: Authenticate to Google Cloud (Vertex AI)
         id: vertex_auth
         if: steps.should_run.outputs.run == 'true' && matrix.provider.setup == 'vertexai' && needs.compute-pr-info.outputs.is_fork_pr != 'true'
@@ -533,6 +555,27 @@ jobs:
           repository: ${{ needs.compute-pr-info.outputs.pr_head_repo }}
           ref: ${{ needs.compute-pr-info.outputs.pr_head_sha }}
           fetch-depth: 0
+
+      # Pre-run verification: the test suite may only run against the exact
+      # commit this run was created for. The reference is the run record from
+      # the GitHub API (fixed at run creation), cross-checked against the
+      # event payload, not the fork-supplied pr-info artifact. On mismatch
+      # abort before the fork-supplied setup action and auth tests below.
+      - name: Verify checked-out commit matches the recorded run
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+          RECORDED_SHA="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq .head_sha)"
+          if [ -z "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$EVENT_HEAD_SHA" ]; then
+            echo "::error::Failed to verify the checked-out commit ${CHECKED_OUT_SHA} against the recorded run's commit ${RECORDED_SHA} (event: ${EVENT_HEAD_SHA}); refusing to run the test suite."
+            exit 1
+          fi
+          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
 
       - name: Install dependencies
         uses: ./.github/actions/setup-runner
