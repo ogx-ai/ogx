@@ -158,3 +158,30 @@ async def test_cancelled_file_batch_stays_cancelled_after_restart(kvstore: KVSto
         assert processor.started == []
     finally:
         await server.shutdown()
+
+
+async def test_file_batch_is_stored_as_cancelled_before_its_task_stops(kvstore: KVStore) -> None:
+    """A server that dies while a cancel request stops the task must not resume the batch."""
+    processor = _FileProcessor(blocked={"file_2"})
+    server = await _start_server(kvstore, processor)
+    batch_id = await _batch_with_one_file_left(server, processor)
+
+    status_when_stopped: list[str] = []
+
+    async def process_until_stopped() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            status_when_stopped.append((await _stored_batch(kvstore, batch_id))["status"])
+
+    original_task = server._file_batch_tasks[batch_id]
+    server._file_batch_tasks[batch_id] = asyncio.create_task(process_until_stopped())
+    await asyncio.sleep(0)
+    try:
+        cancelled = await server.openai_cancel_vector_store_file_batch(batch_id, STORE_ID)
+        assert cancelled.status == "cancelled"
+        assert status_when_stopped == ["cancelled"]
+    finally:
+        original_task.cancel()
+        await asyncio.gather(original_task, return_exceptions=True)
+        await server.shutdown()

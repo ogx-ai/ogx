@@ -1981,6 +1981,11 @@ class OpenAIVectorStoreMixin(ABC):
         if batch_info["status"] in ["completed", "failed"]:
             raise ValueError(f"Cannot cancel batch {batch_id} with status {batch_info['status']}")
 
+        # Store the cancelled status before stopping the task, so that a server that goes down in between
+        # does not resume the batch on its next start.
+        batch_info["status"] = "cancelled"
+        await self._save_openai_vector_store_file_batch(batch_id, batch_info)
+
         # Cancel the background task if running
         if batch_id in self._file_batch_tasks:
             task = self._file_batch_tasks[batch_id]
@@ -1992,6 +1997,7 @@ class OpenAIVectorStoreMixin(ABC):
                     pass
             del self._file_batch_tasks[batch_id]
 
+        # The task may have stored another status before it stopped, so store the cancelled status again.
         batch_info["status"] = "cancelled"
         await self._save_openai_vector_store_file_batch(batch_id, batch_info)
 
