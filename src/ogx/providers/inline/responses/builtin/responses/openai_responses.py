@@ -1699,9 +1699,10 @@ class OpenAIResponsesImpl:
         return segments
 
     def _count_with_encoding(self, encoding: tiktoken.Encoding, input: str | list[OpenAIResponseInput]) -> int:
+        # encode() raises on text that spells out a special token, e.g. "<|endoftext|>"
         if isinstance(input, str):
-            return len(encoding.encode(input))
-        return sum(len(encoding.encode(s)) for s in self._extract_text_segments(input))
+            return len(encoding.encode_ordinary(input))
+        return sum(len(encoding.encode_ordinary(s)) for s in self._extract_text_segments(input))
 
     def _estimate_tokens_by_chars(self, input: str | list[OpenAIResponseInput]) -> int:
         if isinstance(input, str):
