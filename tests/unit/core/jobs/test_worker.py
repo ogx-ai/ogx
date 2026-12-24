@@ -416,14 +416,42 @@ def _orphan_test_server(handoff: mp.Queue, config: WorkerConfig) -> None:
     time.sleep(600)
 
 
+def _proc_state(pid: int) -> str | None:
+    """The process state character from /proc/<pid>/stat, or None if unavailable.
+
+    'Z' means the process has exited but has not been reaped by its parent
+    yet; 'R', 'S', 'D', 'T' and the rest mean it is still running.
+    """
+    try:
+        with open(f"/proc/{pid}/stat") as stat_file:
+            # Fields are "pid (comm) state ..."; comm may contain spaces and
+            # parentheses, so split on the last ')' to reach the state field.
+            return stat_file.read().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return None
+
+
 def _proc_alive(pid: int) -> bool:
+    """Whether the process is still running.
+
+    An exited-but-not-yet-reaped process (a zombie) still answers signal 0.
+    When the stand-in server is SIGKILLed the worker is re-parented to an
+    init-like process that may not reap it promptly under load, so without
+    consulting the process state a worker that exited on time can read as
+    alive for the whole polling window.
+    """
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    return True
+    state = _proc_state(pid)
+    if state is None:
+        # No /proc (non-Linux), or the process was reaped between the two
+        # calls; signal 0 alone is the best available answer.
+        return True
+    return state != "Z"
 
 
 def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
@@ -461,10 +489,29 @@ def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
 
         os.kill(server.pid, signal.SIGKILL)
 
+        # While waiting, report the runner's load and the worker's process
+        # state so a failure carries the environment it happened in: state
+        # 'Z' means the worker exited and its re-parent target has not reaped
+        # it yet, while 'R'/'S'/'D' under high load would mean it is still
+        # genuinely running.
         deadline = time.monotonic() + 60
+        last_report = 0.0
         while _proc_alive(worker_pid) and time.monotonic() < deadline:
+            now = time.monotonic()
+            if now - last_report >= 5.0:
+                load1, load5, load15 = os.getloadavg()
+                print(
+                    f"worker {worker_pid} has not exited yet: "
+                    f"state={_proc_state(worker_pid)} "
+                    f"loadavg={load1:.2f},{load5:.2f},{load15:.2f} "
+                    f"cpus={os.cpu_count()}"
+                )
+                last_report = now
             time.sleep(0.1)
-        assert not _proc_alive(worker_pid), "worker outlived its server"
+        assert not _proc_alive(worker_pid), (
+            f"worker outlived its server: state={_proc_state(worker_pid)} "
+            f"loadavg={os.getloadavg()} cpus={os.cpu_count()}"
+        )
     finally:
         if worker_pid is not None and _proc_alive(worker_pid):
             os.kill(worker_pid, signal.SIGKILL)
