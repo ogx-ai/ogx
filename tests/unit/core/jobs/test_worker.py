@@ -292,7 +292,7 @@ def test_worker_main_reraises_fatal_error(monkeypatch) -> None:
     monkeypatch.setattr(asyncio, "run", fail)
 
     with pytest.raises(RuntimeError, match="bootstrap exploded"):
-        _worker_main(WorkerConfig(jobs_backend="sql_default"), object())
+        _worker_main(WorkerConfig(jobs_backend="sql_default"), object(), 999_999)
 
 
 class _FakeProcess:
@@ -410,7 +410,7 @@ def _orphan_test_server(handoff: mp.Queue, config: WorkerConfig) -> None:
     """
     ctx = mp.get_context("spawn")
     stop_event = ctx.Event()
-    proc = ctx.Process(target=_worker_main, args=(config, stop_event), daemon=True)
+    proc = ctx.Process(target=_worker_main, args=(config, stop_event, os.getpid()), daemon=True)
     proc.start()
     handoff.put(proc.pid)
     time.sleep(600)
@@ -454,6 +454,31 @@ def _proc_alive(pid: int) -> bool:
     return state != "Z"
 
 
+def _proc_report(pid: int) -> str:
+    """Best-effort snapshot of a process for diagnosing a worker that will not exit.
+
+    ppid shows whether the kernel re-parented the worker after its server
+    died; wchan names the kernel function it is sleeping in — a timer or
+    futex wait means the poll loop is turning (and the recorded-parent
+    check is passing), while an I/O wait would point at a hung store
+    operation.
+    """
+    state, ppid = "?", "?"
+    try:
+        with open(f"/proc/{pid}/stat") as stat_file:
+            fields = stat_file.read().rsplit(")", 1)[1].split()
+        state, ppid = fields[0], fields[1]
+    except (OSError, IndexError):
+        pass
+    try:
+        with open(f"/proc/{pid}/wchan") as wchan_file:
+            wchan = wchan_file.read().strip() or "-"
+    except OSError:
+        wchan = "?"
+    load1, load5, load15 = os.getloadavg()
+    return f"state={state} ppid={ppid} wchan={wchan} loadavg={load1:.2f},{load5:.2f},{load15:.2f} cpus={os.cpu_count()}"
+
+
 def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
     """A worker whose server dies exits on its own instead of running forever.
 
@@ -463,8 +488,8 @@ def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
     harness port-kill) and asserts the worker — which only its dead parent
     could have signalled — detects the re-parenting and exits on its own.
     Waits for the queue file first, because the spawn child only becomes a
-    production worker (queue initialized, parent PID captured) once it has
-    connected to the store, well after the process exists.
+    production worker (queue initialized) once it has connected to the
+    store, well after the process exists.
     """
     config = WorkerConfig(
         backends={"sql_default": SqliteSqlStoreConfig(db_path=str(tmp_path / "jobs.db"))},
@@ -489,29 +514,20 @@ def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
 
         os.kill(server.pid, signal.SIGKILL)
 
-        # While waiting, report the runner's load and the worker's process
-        # state so a failure carries the environment it happened in: state
-        # 'Z' means the worker exited and its re-parent target has not reaped
-        # it yet, while 'R'/'S'/'D' under high load would mean it is still
-        # genuinely running.
+        # While waiting, report the worker's state, re-parent pid, sleep
+        # channel, and the runner's load, so a failure carries the evidence:
+        # a timer/futex wchan under a changed ppid means the poll loop is
+        # turning while the recorded-parent check passes; an I/O wchan would
+        # mean a hung store operation.
         deadline = time.monotonic() + 60
         last_report = 0.0
         while _proc_alive(worker_pid) and time.monotonic() < deadline:
             now = time.monotonic()
             if now - last_report >= 5.0:
-                load1, load5, load15 = os.getloadavg()
-                print(
-                    f"worker {worker_pid} has not exited yet: "
-                    f"state={_proc_state(worker_pid)} "
-                    f"loadavg={load1:.2f},{load5:.2f},{load15:.2f} "
-                    f"cpus={os.cpu_count()}"
-                )
+                print(f"worker {worker_pid} has not exited yet: {_proc_report(worker_pid)}")
                 last_report = now
             time.sleep(0.1)
-        assert not _proc_alive(worker_pid), (
-            f"worker outlived its server: state={_proc_state(worker_pid)} "
-            f"loadavg={os.getloadavg()} cpus={os.cpu_count()}"
-        )
+        assert not _proc_alive(worker_pid), f"worker outlived its server: {_proc_report(worker_pid)}"
     finally:
         if worker_pid is not None and _proc_alive(worker_pid):
             os.kill(worker_pid, signal.SIGKILL)
@@ -519,3 +535,32 @@ def test_worker_exits_when_parent_server_dies(tmp_path) -> None:
         if server.is_alive():
             server.kill()
             server.join(timeout=5)
+
+
+def test_worker_exits_when_recorded_parent_is_not_its_parent(tmp_path) -> None:
+    """A worker whose recorded parent pid is not its actual parent exits promptly.
+
+    Regression for the startup capture race: the worker used to record
+    os.getppid() after queue initialization, so a parent that died during
+    startup left it holding the re-parent target's pid — a value its own
+    check can never detect as changed — and it kept running forever while
+    polling an empty queue. The spawner now passes its pid explicitly; this
+    test hands the worker a pid that was never its parent's and asserts it
+    exits on its own, unprompted, without any signal.
+    """
+    config = WorkerConfig(
+        backends={"sql_default": SqliteSqlStoreConfig(db_path=str(tmp_path / "jobs.db"))},
+        jobs_backend="sql_default",
+    )
+    ctx = mp.get_context("spawn")
+    stop_event = ctx.Event()
+    proc = ctx.Process(target=_worker_main, args=(config, stop_event, 999_999), daemon=True)
+    proc.start()
+    try:
+        proc.join(timeout=60)
+        assert not proc.is_alive(), "worker with a non-parent recorded pid never exited"
+        assert proc.exitcode == 0, f"worker exited abnormally: {proc.exitcode}"
+    finally:
+        if proc.is_alive():
+            proc.kill()
+            proc.join(timeout=5)
