@@ -89,6 +89,14 @@ on:
     branches:
       - main
       - "release-**"
+  merge_group:
+    # Branch protection requires the Build/Test check names, and required
+    # checks only gate the merge queue when the workflow has this trigger,
+    # so the build and test jobs also run on merge groups. The publish
+    # jobs are guarded by event name and stay skipped here.
+    branches:
+      - main
+      - "release-**"
   release:
     types:
       - published
