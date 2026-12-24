@@ -11,14 +11,9 @@ on:
     branches:
       - main
       - 'release-[0-9]+.[0-9]+.x'
-    paths:
-      - 'src/ogx/**'
-      - '!src/ogx_ui/**'
-      - 'tests/unit/**'
-      - 'uv.lock'
-      - 'pyproject.toml'
-      - 'requirements.txt'
-      - '.github/workflows/unit-tests.yml' # This workflow
+    # No path filter: "unit-tests (3.13)" is a required check for branch
+    # protection, and a required check must exist on every PR or the PR can
+    # never merge. Docs-only PRs pay one unit-suite run for that guarantee.
   merge_group:
     branches:
       - main
