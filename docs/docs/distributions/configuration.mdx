@@ -656,7 +656,7 @@ created by users sharing a team with them:
       description: users can create resources other than models and read and delete those they own
     - permit:
         actions: [read]
-      when: user in owner teams
+      when: user in owners teams
       description: any user has read access to any resource created by a user with the same team
 ```
 
@@ -970,7 +970,7 @@ server:
 
 This provides user-level isolation through access control but does not
 create a hard tenant boundary. If two users share an attribute value
-(e.g., `teams=["engineering"]`), a policy using `user in owner teams`
+(e.g., `teams=["engineering"]`), a policy using `user in owners teams`
 could grant cross-user access. For production multi-tenant deployments,
 use `server.tenancy.mode: "multi"` instead.
 

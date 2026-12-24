@@ -95,7 +95,7 @@ class AccessRule(BaseModel):
       description: user-2 has read access to model-1 only
     - permit:
         actions: [read]
-      when: user in owner teams
+      when: user in owners teams
       description: any user has read access to any resource created by a member of their team
     - forbid:
         actions: [create, read, delete]
