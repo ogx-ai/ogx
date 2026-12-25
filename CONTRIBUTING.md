@@ -8,6 +8,8 @@ possible.
 We use [uv](https://github.com/astral-sh/uv) to manage python dependencies and virtual environments.
 You can install `uv` by following this [guide](https://docs.astral.sh/uv/getting-started/installation/).
 
+**Windows users:** the lockfile supports only Linux and macOS, so `uv sync` fails on native Windows. Use [WSL](https://learn.microsoft.com/windows/wsl/install) and clone the repository inside the Linux file system.
+
 You can install the dependencies by running:
 
 ```bash
