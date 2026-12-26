@@ -495,6 +495,22 @@ class PGVectorIndex(EmbeddingIndex):
         else:
             raise ValueError(f"Unknown filter type: {type(filter_obj)}")
 
+    @staticmethod
+    def _typed_comparison(key: str, json_type: str, cast: str, comparison: str, other_types_match: bool) -> str:
+        """Compare a metadata value as `cast`, only on rows that store that key as `json_type`.
+
+        A single chunk storing the key with another JSON type (e.g. year "unknown" next to
+        year 2024) must not make the cast raise for the whole query. CASE guarantees the cast
+        only runs on matching rows, which an AND guard does not. Rows with another type match
+        only negated operators (ne, nin); rows without the key match nothing, as before.
+        """
+        value = f"document->'metadata'->'{key}'"
+        other = f"{value} IS NOT NULL" if other_types_match else "false"
+        return (
+            f"CASE WHEN jsonb_typeof({value}) = '{json_type}' "
+            f"THEN (document->'metadata'->>'{key}')::{cast} {comparison} ELSE {other} END"
+        )
+
     def _translate_comparison_filter(self, filter_obj: ComparisonFilter, param_idx: int) -> tuple[str, list[Any], int]:
         """Translate a comparison filter to PostgreSQL WHERE clause using JSONB operators."""
         key, value, op_type = filter_obj.key, filter_obj.value, filter_obj.type
@@ -504,24 +520,33 @@ class PGVectorIndex(EmbeddingIndex):
 
         if op_type in _PG_SQL_OPS:
             sql_op = _PG_SQL_OPS[op_type]
+            negated = op_type == "ne"
             # Check bool before int since bool is a subclass of int in Python
             if isinstance(value, bool):
-                return f"({expr})::boolean {sql_op} ${param_idx}", [value], param_idx + 1
+                clause = self._typed_comparison(key, "boolean", "boolean", f"{sql_op} ${param_idx}", negated)
+                return clause, [value], param_idx + 1
             elif isinstance(value, int | float):
-                return f"({expr})::numeric {sql_op} ${param_idx}", [value], param_idx + 1
+                clause = self._typed_comparison(key, "number", "numeric", f"{sql_op} ${param_idx}", negated)
+                return clause, [value], param_idx + 1
             else:
                 return f"{expr} {sql_op} ${param_idx}", [value], param_idx + 1
         elif op_type in ("in", "nin"):
             if not isinstance(value, list):
                 raise ValueError(f"'{op_type}' filter requires a list value, got {type(value)}")
-            sql_op = "IN" if op_type == "in" else "NOT IN"
+            negated = op_type == "nin"
+            if not value:
+                # IN () is a syntax error: an empty in matches nothing, an empty nin every row with the key.
+                return (f"document->'metadata'->'{key}' IS NOT NULL" if negated else "false"), [], param_idx
+            sql_op = "NOT IN" if negated else "IN"
             placeholders = ", ".join(f"${param_idx + i}" for i in range(len(value)))
             # Mirror the typed casts used for scalar comparisons so that e.g. [True] matches JSON true
             # and [1] matches a stored 1.0, instead of comparing Python str() output against JSON text.
-            if value and all(isinstance(v, bool) for v in value):
-                return f"({expr})::boolean {sql_op} ({placeholders})", list(value), param_idx + len(value)
-            if value and all(isinstance(v, int | float) and not isinstance(v, bool) for v in value):
-                return f"({expr})::numeric {sql_op} ({placeholders})", list(value), param_idx + len(value)
+            if all(isinstance(v, bool) for v in value):
+                clause = self._typed_comparison(key, "boolean", "boolean", f"{sql_op} ({placeholders})", negated)
+                return clause, list(value), param_idx + len(value)
+            if all(isinstance(v, int | float) and not isinstance(v, bool) for v in value):
+                clause = self._typed_comparison(key, "number", "numeric", f"{sql_op} ({placeholders})", negated)
+                return clause, list(value), param_idx + len(value)
             return f"{expr} {sql_op} ({placeholders})", [str(v) for v in value], param_idx + len(value)
         else:
             raise ValueError(f"Unknown comparison operator: {op_type}")
