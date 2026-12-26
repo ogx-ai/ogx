@@ -297,13 +297,17 @@ class BuiltinMessagesImpl(Messages):
             if idx is not None:
                 batches = batches[idx + 1 :]
 
+        before_found = False
         if request.before_id:
             idx = next((i for i, b in enumerate(batches) if b.id == request.before_id), None)
             if idx is not None:
                 batches = batches[:idx]
+                before_found = True
 
         has_more = len(batches) > request.limit
-        batches = batches[: request.limit]
+        # A before_id cursor asks for the page immediately preceding it, so keep the
+        # batches closest to the cursor rather than the head of the list.
+        batches = batches[-request.limit :] if before_found else batches[: request.limit]
 
         return ListMessageBatchesResponse(
             data=batches,
