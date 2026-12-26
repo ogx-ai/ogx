@@ -45,6 +45,7 @@ from ogx_api import (
     ConversationItemNotFoundError,
     ConversationNotFoundError,
     InvalidParameterError,
+    ItemAlreadyInConversationError,
     OpenAIResponseInputMessageContentText,
     OpenAIResponseMessage,
 )
@@ -656,7 +657,7 @@ async def test_add_items_rejects_id_already_in_conversation(service):
     conversation = await service.create_conversation(CreateConversationRequest())
     item_id = (await service.add_items(conversation.id, AddItemsRequest(items=[_message("first")]))).data[0].id
 
-    with pytest.raises(InvalidParameterError, match="Invalid value for 'items'.*Item already in conversation"):
+    with pytest.raises(ItemAlreadyInConversationError, match="Item already in conversation"):
         await service.add_items(
             conversation.id, AddItemsRequest(items=[_message("new item"), _message("second", item_id)])
         )
@@ -681,7 +682,7 @@ async def test_create_conversation_with_rejected_items_writes_nothing(service):
     item_id = (await service.add_items(conv_a.id, AddItemsRequest(items=[_message("hello from A")]))).data[0].id
     conversations_before = len((await service.sql_store.fetch_all(table="openai_conversations")).data)
 
-    with pytest.raises(InvalidParameterError, match="Item already in conversation"):
+    with pytest.raises(ItemAlreadyInConversationError, match="Item already in conversation"):
         await service.create_conversation(
             CreateConversationRequest(items=[_message("copy", item_id), _message("copy again", item_id)])
         )

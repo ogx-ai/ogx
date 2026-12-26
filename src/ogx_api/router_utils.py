@@ -169,6 +169,41 @@ def create_path_dependency[T: BaseModel](model_class: type[T]) -> Callable[..., 
     return dependency_func
 
 
+class EnvelopedHTTPException(HTTPException):
+    """HTTPException carrying optional OpenAI error envelope metadata."""
+
+    error_type: str | None
+    code: str | None
+    param: str | None
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: str,
+        *,
+        error_type: str | None = None,
+        code: str | None = None,
+        param: str | None = None,
+    ) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.error_type = error_type
+        self.code = code
+        self.param = param
+
+
+def build_openai_error_response(http_exc: HTTPException, exc: Exception) -> OpenAIErrorResponse:
+    """Build an OpenAI-compatible error envelope preserving metadata from OGXError or HTTPException."""
+    source: OGXError | EnvelopedHTTPException | None = (
+        exc if isinstance(exc, OGXError) else http_exc if isinstance(http_exc, EnvelopedHTTPException) else None
+    )
+    return OpenAIErrorResponse.from_message(
+        http_exc.detail,
+        type=source.error_type if source is not None else None,
+        code=source.code if source is not None else None,
+        param=source.param if source is not None else None,
+    )
+
+
 def try_translate_to_http_exception(exc: Exception) -> HTTPException | None:
     """Try to translate an exception to an HTTPException.
 
@@ -183,6 +218,14 @@ def try_translate_to_http_exception(exc: Exception) -> HTTPException | None:
     """
     if isinstance(exc, HTTPException):
         return exc
+    if isinstance(exc, OGXError):
+        return EnvelopedHTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+            error_type=exc.error_type,
+            code=exc.code,
+            param=exc.param,
+        )
     status_code = getattr(exc, "status_code", None)
     if isinstance(status_code, int):
         return HTTPException(status_code=status_code, detail=str(exc))
@@ -218,9 +261,7 @@ class ExceptionTranslatingRoute(APIRoute):
                 if http_exc is not None:
                     return JSONResponse(
                         status_code=http_exc.status_code,
-                        content=OpenAIErrorResponse.from_message(
-                            http_exc.detail, code=exc.code if isinstance(exc, OGXError) else None
-                        ).to_dict(),
+                        content=build_openai_error_response(http_exc, exc).to_dict(),
                     )
                 raise
             return resp

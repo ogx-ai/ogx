@@ -9,6 +9,8 @@ import httpx2
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
+from starlette.routing import Router
+from starlette.testclient import TestClient
 
 from ogx.core.exceptions.mapping import translate_exception_to_http
 from ogx.core.exceptions.translation import translate_exception
@@ -16,10 +18,12 @@ from ogx_api.common.errors import (
     BatchNotFoundError,
     ClientListCommand,
     ConflictError,
+    ContextLengthExceededError,
     ConversationItemNotFoundError,
     ConversationNotFoundError,
     InternalServerError,
     InvalidParameterError,
+    ItemAlreadyInConversationError,
     ModelNotFoundError,
     ModelTypeError,
     OGXError,
@@ -30,6 +34,11 @@ from ogx_api.common.errors import (
     ServiceNotEnabledError,
     TokenValidationError,
     UnsupportedModelError,
+)
+from ogx_api.router_utils import (
+    ExceptionTranslatingRoute,
+    build_openai_error_response,
+    try_translate_to_http_exception,
 )
 
 
@@ -473,3 +482,84 @@ class TestTranslateException:
             assert isinstance(result.detail, dict)
             assert "errors" in result.detail
             assert len(result.detail["errors"]) > 0
+
+    def test_item_already_in_conversation_error_plumbing(self):
+        exc = ItemAlreadyInConversationError()
+        result = translate_exception(exc)
+        assert result.status_code == httpx2.codes.BAD_REQUEST
+        resp = build_openai_error_response(result, exc).to_dict()
+        assert resp == {
+            "error": {
+                "message": "Item already in conversation.",
+                "type": "invalid_request_error",
+                "code": "item_already_in_conversation",
+                "param": "items",
+            }
+        }
+
+    def test_ogx_error_envelope_omits_none_fields(self):
+        exc = OGXError("unadorned error")
+        result = translate_exception(exc)
+        assert result.status_code == httpx2.codes.INTERNAL_SERVER_ERROR
+        assert build_openai_error_response(result, exc).to_dict() == {"error": {"message": "unadorned error"}}
+
+    def test_try_translate_to_http_exception_carries_envelope_fields(self):
+        exc = ItemAlreadyInConversationError()
+        result = try_translate_to_http_exception(exc)
+        assert result is not None
+        assert result.status_code == httpx2.codes.BAD_REQUEST
+        translated = translate_exception(result)
+        assert translated is result
+        assert build_openai_error_response(translated, result).to_dict() == {
+            "error": {
+                "message": "Item already in conversation.",
+                "type": "invalid_request_error",
+                "code": "item_already_in_conversation",
+                "param": "items",
+            }
+        }
+
+    def test_context_length_exceeded_error_carries_code(self):
+        exc = ContextLengthExceededError("prompt too long")
+        result = translate_exception(exc)
+        assert result.status_code == httpx2.codes.BAD_REQUEST
+        assert build_openai_error_response(result, exc).to_dict() == {
+            "error": {
+                "message": "prompt too long",
+                "code": "context_length_exceeded",
+            }
+        }
+
+    def test_exception_translating_route_preserves_envelope_fields(self):
+        async def _duplicate():
+            raise ItemAlreadyInConversationError()
+
+        async def _invalid_param():
+            raise InvalidParameterError("items", "item_1", "Invalid item.")
+
+        router = Router(
+            routes=[
+                ExceptionTranslatingRoute("/duplicate", endpoint=_duplicate, methods=["GET"]),
+                ExceptionTranslatingRoute("/invalid-param", endpoint=_invalid_param, methods=["GET"]),
+            ]
+        )
+        client = TestClient(router, raise_server_exceptions=False)
+
+        dup_resp = client.get("/duplicate")
+        assert dup_resp.status_code == httpx2.codes.BAD_REQUEST
+        assert dup_resp.json() == {
+            "error": {
+                "message": "Item already in conversation.",
+                "type": "invalid_request_error",
+                "code": "item_already_in_conversation",
+                "param": "items",
+            }
+        }
+
+        param_resp = client.get("/invalid-param")
+        assert param_resp.status_code == httpx2.codes.BAD_REQUEST
+        assert param_resp.json() == {
+            "error": {
+                "message": "Invalid value for 'items': item_1. Invalid item.",
+            }
+        }
