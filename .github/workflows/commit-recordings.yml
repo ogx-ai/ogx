@@ -234,23 +234,14 @@ jobs:
           git remote set-url origin "https://github.com/${HEAD_REPO}.git"
           mv /tmp/recordings-temp recordings-temp 2>/dev/null || true
 
-      # TOCTOU guard: both checkouts above resolve the PR branch by name, which is
-      # mutable. The recording run recorded against a specific commit, so verify the
-      # commit actually checked out is that one. The reference is the completed run's
-      # head sha (trusted GitHub event context), not the fork-supplied pr-info.json.
-      # If the branch moved after recording, refuse to commit stale recordings onto it.
-      - name: Verify checked-out commit matches the recorded run
-        if: steps.pr-info.outputs.skip != 'true'
-        env:
-          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
-          if [ "$CHECKED_OUT_SHA" != "$RUN_HEAD_SHA" ]; then
-            echo "::error::Checked-out commit ${CHECKED_OUT_SHA} does not match the recorded run's commit ${RUN_HEAD_SHA}; the branch moved after recording. Refusing to proceed."
-            exit 1
-          fi
-          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
-
+      # No checkout-verification step here: the former one compared the checkout
+      # against the triggering run's head sha, which is only the PR head for
+      # pull_request-created runs — dispatched record runs carry the dispatch
+      # ref's head by design, so the comparison can never pass for them. The
+      # protection it stood for already exists with the correct reference: the
+      # pr-info step above skips stale artifacts when the PR head moved since
+      # recording (API check), and the push below is non-force, so it is
+      # rejected if the branch moves again before the push lands.
       - name: Copy recordings to repo
         if: steps.pr-info.outputs.skip != 'true'
         run: |
@@ -303,9 +294,14 @@ jobs:
         id: commit
         if: steps.pr-info.outputs.skip != 'true'
         env:
-          # Branch mode and fork pushes need RELEASE_PAT: it can push to the base repo and,
-          # for branch mode, lets the opened PR trigger CI (github.token-created PRs don't).
-          GH_TOKEN: ${{ (steps.pr-info.outputs.is_fork_pr == 'true' || steps.pr-info.outputs.commit_to_branch == 'true') && secrets.RELEASE_PAT || github.token }}
+          # The loop-closing push must emit workflow events so the replay
+          # re-runs: GITHUB_TOKEN pushes create no workflow events, so every
+          # push (same-repo and fork alike) uses RELEASE_PAT. Fork pushes also
+          # need it because github.token cannot write to another repo. No
+          # feedback risk: the record workflow is dispatch-only (no
+          # pull_request trigger), so a recordings push can only re-run the
+          # replay.
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
           PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
           HEAD_REPO: ${{ steps.pr-info.outputs.head_repo }}
           HEAD_REF: ${{ steps.pr-info.outputs.head_ref }}
