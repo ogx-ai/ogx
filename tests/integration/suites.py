@@ -21,11 +21,7 @@ CLI examples:
   pytest tests/integration --suite=base --setup=vllm
 """
 
-from pathlib import Path
-
 from pydantic import BaseModel, Field
-
-this_dir = Path(__file__).parent
 
 
 class Suite(BaseModel):
@@ -518,24 +514,31 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
 }
 
 
+# Directories under tests/integration that are not a root of any suite. Every other
+# directory must be listed in a suite's roots (tests/unit/test_integration_suite_roots.py
+# checks this), so a new test directory joins a lane because someone put it there.
+SUPPORT_DIRS = {
+    "client-typescript",  # jest tests of the TypeScript client, run by scripts/integration-tests.sh
+    "common",  # the recorder's default storage directory
+    "fixtures",
+    "openresponses",  # recordings for the OpenResponses conformance workflow
+    "recordings",
+    "test_cases",
+}
+
 base_roots = [
-    str(p)
-    for p in this_dir.glob("*")
-    if p.is_dir()
-    and p.name
-    not in (
-        "__pycache__",
-        "fixtures",
-        "test_cases",
-        "recordings",
-        "responses",
-        "prompts",
-        "file_search",
-        "messages",
-        "interactions",
-        "connect_cli",
-        "web_search",
-    )
+    "tests/integration/admin",
+    "tests/integration/agents",
+    "tests/integration/batches",
+    "tests/integration/conversations",
+    "tests/integration/file_processors",
+    "tests/integration/files",
+    "tests/integration/inference",
+    "tests/integration/inspect",
+    "tests/integration/models",
+    "tests/integration/providers",
+    "tests/integration/telemetry",
+    "tests/integration/vector_io",
 ]
 
 SUITE_DEFINITIONS: dict[str, Suite] = {
