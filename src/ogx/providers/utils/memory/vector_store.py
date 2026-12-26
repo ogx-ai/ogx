@@ -173,13 +173,14 @@ def make_overlapped_chunks(
     encoding_name = chunk_tokenizer_encoding
     encoding = _get_encoding(encoding_name)
     chunk_tokenizer_name = f"tiktoken:{encoding_name}"
-    tokens = encoding.encode(text)
+    # encode() raises on text that spells out a special token, e.g. "<|endoftext|>"
+    tokens = encoding.encode_ordinary(text)
     try:
         metadata_string = str(metadata)
     except Exception as e:
         raise ValueError("Failed to serialize metadata to string") from e
 
-    metadata_tokens = encoding.encode(metadata_string)
+    metadata_tokens = encoding.encode_ordinary(metadata_string)
 
     chunks = []
     for i in range(0, len(tokens), window_len - overlap_len):

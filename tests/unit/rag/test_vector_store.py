@@ -232,6 +232,13 @@ class TestVectorStore:
 
         assert [c.chunk_metadata.chunk_window for c in chunks] == expected_windows
 
+    def test_make_overlapped_chunks_accepts_special_token_text(self):
+        text = "GPT-2 separates documents with <|endoftext|> during training."
+
+        chunks = make_overlapped_chunks("test_doc", text, 800, 400, {"title": "What is <|endoftext|>?"})
+
+        assert [c.content for c in chunks] == [text]
+
     def test_raise_overlapped_chunks_metadata_serialization_error(self):
         document_id = "test_doc_ex"
         text = "Some text"
