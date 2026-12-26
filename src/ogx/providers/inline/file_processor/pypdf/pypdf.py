@@ -6,7 +6,6 @@
 
 import asyncio
 import io
-import mimetypes
 import time
 import uuid
 from typing import Any
@@ -16,6 +15,7 @@ from fastapi import HTTPException, UploadFile
 from pypdf import PdfReader
 
 from ogx.log import get_logger
+from ogx.providers.utils.files.file_type import detect_mime_type
 from ogx.providers.utils.files.response import response_body_bytes
 from ogx.providers.utils.memory.vector_store import make_overlapped_chunks
 from ogx_api.file_processors import ProcessFileResponse
@@ -72,7 +72,7 @@ class PyPDFFileProcessor:
             )
             content = await response_body_bytes(content_response)
 
-        mime_type, _ = mimetypes.guess_type(filename)
+        mime_type = detect_mime_type(filename, content)
         mime_category = mime_type.split("/")[0] if (mime_type and "/" in mime_type) else None
 
         if mime_type == "application/pdf":
