@@ -4,7 +4,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from botocore.exceptions import ClientError
@@ -106,6 +106,31 @@ class TestS3FilesImpl:
         with pytest.raises(ClientError) as exc_info:
             s3_client.head_object(Bucket=s3_config.bucket_name, Key=uploaded.id)
         assert exc_info.value.response["Error"]["Code"] == "404"
+
+    async def test_delete_file_removes_it_from_vector_stores_first(self, s3_provider, sample_text_file):
+        """Deleting a file asks vector_io to purge it before the file goes, so a failure can be retried."""
+        sample_text_file.filename = "test_delete_file_cascade"
+        uploaded = await s3_provider.openai_upload_file(
+            request=UploadFileRequest(purpose=OpenAIFilePurpose.ASSISTANTS),
+            file=sample_text_file,
+        )
+        s3_provider.remove_file_from_vector_stores = AsyncMock(side_effect=RuntimeError("vector store unavailable"))
+
+        with pytest.raises(RuntimeError, match="vector store unavailable"):
+            await s3_provider.openai_delete_file(request=DeleteFileRequest(file_id=uploaded.id))
+
+        s3_provider.remove_file_from_vector_stores.assert_awaited_once_with(uploaded.id)
+        assert (
+            await s3_provider.openai_retrieve_file(request=RetrieveFileRequest(file_id=uploaded.id))
+        ).id == uploaded.id
+
+    async def test_delete_missing_file_does_not_touch_vector_stores(self, s3_provider):
+        s3_provider.remove_file_from_vector_stores = AsyncMock()
+
+        with pytest.raises(ResourceNotFoundError):
+            await s3_provider.openai_delete_file(request=DeleteFileRequest(file_id="file-does-not-exist"))
+
+        s3_provider.remove_file_from_vector_stores.assert_not_awaited()
 
     async def test_list_files(self, s3_provider, sample_text_file, sample_text_file2):
         """Test listing files after uploading some."""
