@@ -51,18 +51,26 @@ class InteractionsStore:
         model: str,
         messages: list[dict[str, Any]],
         output_text: str,
+        output_message: dict[str, Any] | None = None,
     ) -> None:
-        """Persist a completed interaction for future chaining."""
+        """Persist a completed interaction for future chaining.
+
+        ``output_message`` is the assistant message (text and tool calls) that a
+        chained interaction replays as history.
+        """
+        interaction_data: dict[str, Any] = {
+            "messages": messages,
+            "output_text": output_text,
+        }
+        if output_message is not None:
+            interaction_data["output_message"] = output_message
         await self.sql_store.insert(
             self.reference.table_name,
             {
                 "id": interaction_id,
                 "created_at": created_at,
                 "model": model,
-                "interaction_data": {
-                    "messages": messages,
-                    "output_text": output_text,
-                },
+                "interaction_data": interaction_data,
             },
         )
 
