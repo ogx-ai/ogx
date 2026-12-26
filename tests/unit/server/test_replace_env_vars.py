@@ -317,6 +317,58 @@ def test_auth_provider_with_complex_config(setup_env_vars):
         del os.environ["KEYCLOAK_URL"]
 
 
+def _conditional_provider(provider_id: str) -> dict:
+    return {
+        "providers": {
+            "vector_io": [
+                {
+                    "provider_id": provider_id,
+                    "provider_type": "remote::milvus",
+                    "config": {"uri": "${env.MILVUS_URL}"},
+                }
+            ]
+        }
+    }
+
+
+def test_provider_with_unset_conditional_id_skipped(monkeypatch):
+    """Test that a provider disabled by an unset conditional env var does not expand its config."""
+    monkeypatch.delenv("MILVUS_URL", raising=False)
+    result = replace_env_vars(_conditional_provider("${env.MILVUS_URL:+milvus}"))
+    assert result["providers"]["vector_io"] == []
+
+
+def test_provider_with_set_conditional_id_expanded(monkeypatch):
+    """Test that a provider enabled by a conditional env var has its config expanded."""
+    monkeypatch.setenv("MILVUS_URL", "http://milvus:19530")
+    result = replace_env_vars(_conditional_provider("${env.MILVUS_URL:+milvus}"))
+    provider = result["providers"]["vector_io"][0]
+    assert provider["provider_id"] == "milvus"
+    assert provider["config"]["uri"] == "http://milvus:19530"
+
+
+def test_enabled_provider_with_unset_required_var_raises(monkeypatch):
+    """Test that an enabled provider still fails on a missing required env var."""
+    monkeypatch.delenv("MILVUS_URL", raising=False)
+    with pytest.raises(EnvVarError) as exc_info:
+        replace_env_vars(_conditional_provider("milvus"))
+    assert exc_info.value.var_name == "MILVUS_URL"
+
+
+def test_provider_with_disabled_id_skipped(monkeypatch):
+    """Test that a provider with the __disabled__ id is skipped."""
+    monkeypatch.delenv("MILVUS_URL", raising=False)
+    result = replace_env_vars(_conditional_provider("__disabled__"))
+    assert result["providers"]["vector_io"] == []
+
+
+def test_unresolved_pass_keeps_provider_with_unset_conditional_id(monkeypatch):
+    """Test that ignore_unresolved keeps conditional providers so their dependencies can be listed."""
+    monkeypatch.delenv("MILVUS_URL", raising=False)
+    result = replace_env_vars(_conditional_provider("${env.MILVUS_URL:+milvus}"), ignore_unresolved=True)
+    assert result["providers"]["vector_io"][0]["provider_type"] == "remote::milvus"
+
+
 class TestExtractEnvVarReferences:
     def test_simple_string_reference(self):
         refs = extract_env_var_references("${env.FOO}")
