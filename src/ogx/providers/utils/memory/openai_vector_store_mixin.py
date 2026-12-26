@@ -1064,7 +1064,15 @@ class OpenAIVectorStoreMixin(ABC):
                 else request.expires_after
             )
         if request.metadata is not None:
-            store_info["metadata"] = request.metadata
+            # create_vector_store keeps the provider and embedding settings in metadata and
+            # file attachment reads them back, so they survive a metadata replacement.
+            old_metadata = store_info.get("metadata") or {}
+            store_config = {
+                key: old_metadata[key]
+                for key in ("provider_id", "provider_vector_store_id", "embedding_model", "embedding_dimension")
+                if key in old_metadata
+            }
+            store_info["metadata"] = {**request.metadata, **store_config}
 
         # Update last_active_at
         store_info["last_active_at"] = int(time.time())
