@@ -353,6 +353,8 @@ def openai_response_to_anthropic(
 
         if message and message.content:
             content.append(AnthropicTextBlock(text=message.content))
+        elif message and getattr(message, "refusal", None):
+            content.append(AnthropicTextBlock(text=message.refusal))
 
         if message and message.tool_calls:
             for tc in message.tool_calls:
@@ -460,7 +462,8 @@ async def _translate_openai_stream_events(
                     delta=_ThinkingDelta(thinking=reasoning),
                 )
 
-            if delta and delta.content:
+            text_delta = (delta.content or getattr(delta, "refusal", None)) if delta else None
+            if text_delta:
                 if open_block == "thinking":
                     yield ContentBlockStopEvent(index=content_block_index)
                     yield PingEvent()
@@ -475,7 +478,7 @@ async def _translate_openai_stream_events(
 
                 yield ContentBlockDeltaEvent(
                     index=content_block_index,
-                    delta=_TextDelta(text=delta.content),
+                    delta=_TextDelta(text=text_delta),
                 )
 
             if delta and delta.tool_calls:
