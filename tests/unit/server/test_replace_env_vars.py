@@ -5,10 +5,17 @@
 # the root directory of this source tree.
 
 import os
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 
-from ogx.core.stack import EnvVarError, extract_env_var_references, replace_env_vars
+from ogx.core.datatypes import ModelInput
+from ogx.core.stack import EnvVarError, extract_env_var_references, register_resources, replace_env_vars
+from ogx_api import Api
 
 
 @pytest.fixture
@@ -359,3 +366,50 @@ class TestExtractEnvVarReferences:
     def test_non_string_iterables(self):
         refs = extract_env_var_references({"num": 123, "flag": True, "nothing": None})
         assert refs == []
+
+
+# --- Conditional model registration examples from configuration.mdx (issue #7308) ---
+
+CONFIGURATION_DOC = Path(__file__).resolve().parents[3] / "docs/docs/distributions/configuration.mdx"
+
+
+def _conditional_model_examples() -> list[dict]:
+    doc = CONFIGURATION_DOC.read_text()
+    section = doc.split("If you need to conditionally register a model")[1].split("\n## ")[0]
+    return [yaml.safe_load(block) for block in re.findall(r"```yaml\n(.*?)```", section, flags=re.DOTALL)]
+
+
+def test_documented_model_gate_registers_only_when_variable_is_set(monkeypatch):
+    example = _conditional_model_examples()[0]
+
+    monkeypatch.delenv("INFERENCE_MODEL", raising=False)
+    assert replace_env_vars(example) == {"models": []}
+
+    monkeypatch.setenv("INFERENCE_MODEL", "llama3.2")
+    (model,) = replace_env_vars(example)["models"]
+    assert model["model_id"] == "llama3.2"
+    assert model["provider_model_id"] == "llama3.2"
+
+
+async def test_documented_provider_gate_skips_model_registration(monkeypatch):
+    example = _conditional_model_examples()[1]
+    models_api = SimpleNamespace(register_model=AsyncMock(), list_models=AsyncMock())
+
+    def _run_config() -> SimpleNamespace:
+        models = [ModelInput(**entry) for entry in replace_env_vars(example)["models"]]
+        return SimpleNamespace(registered_resources=SimpleNamespace(models=models, vector_stores=[]))
+
+    monkeypatch.delenv("OLLAMA_URL", raising=False)
+    await register_resources(_run_config(), {Api.models: models_api})
+    models_api.register_model.assert_not_called()
+
+    monkeypatch.setenv("OLLAMA_URL", "http://localhost:11434")
+    await register_resources(_run_config(), {Api.models: models_api})
+    models_api.register_model.assert_called_once()
+
+
+def test_unsupported_bare_colon_default_is_left_unsubstituted(monkeypatch):
+    # Only := and :+ are operators; guard against docs reintroducing ${env.VAR:default}.
+    monkeypatch.setenv("INFERENCE_MODEL", "llama3.2")
+    assert replace_env_vars("${env.INFERENCE_MODEL:__disabled__}") == "${env.INFERENCE_MODEL:__disabled__}"
+    assert "${env.INFERENCE_MODEL:__disabled__}" not in CONFIGURATION_DOC.read_text()

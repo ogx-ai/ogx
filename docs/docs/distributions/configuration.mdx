@@ -253,17 +253,27 @@ Examples:
 - Config: `model_id: my-llama`, `provider_id: vllm-inference`, `provider_model_id: llama-3-2-3b`
   → Access as: `vllm-inference/llama-3-2-3b` (the `model_id` is not used in the identifier)
 
-If you need to conditionally register a model in the configuration, such as only when specific environment variable(s) are set, this can be accomplished by utilizing a special `__disabled__` string as the default value of an environment variable substitution, as shown below:
+If you need to conditionally register a model in the configuration, such as only when specific environment variable(s) are set, give the `model_id` substitution an empty default. An entry whose `model_id` resolves to an empty string is dropped from the configuration:
 
 ```yaml
 models:
 - metadata: {}
-  model_id: ${env.INFERENCE_MODEL:__disabled__}
+  model_id: ${env.INFERENCE_MODEL:=}
   provider_id: ollama
-  provider_model_id: ${env.INFERENCE_MODEL:__disabled__}
+  provider_model_id: ${env.INFERENCE_MODEL:=}
 ```
 
 The snippet above will only register this model if the environment variable `INFERENCE_MODEL` is set and non-empty. If the environment variable is not set, the model will not get registered at all.
+
+To tie a model to whether its provider is enabled instead, make the `provider_id` conditional. A `provider_id` that resolves to an empty string or to the special value `__disabled__` disables the provider, and models registered against it are skipped:
+
+```yaml
+models:
+- metadata: {}
+  model_id: llama3.2:3b
+  provider_id: ${env.OLLAMA_URL:+ollama}
+  provider_model_id: llama3.2:3b
+```
 
 ## Server Configuration
 
