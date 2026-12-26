@@ -5,6 +5,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import re
 from pathlib import Path
 
 import yaml
@@ -19,8 +20,13 @@ def parse_workflow_file(file_path):
             content = yaml.safe_load(f)
 
         name = content.get("name", "Unknown")
-        # run-name is optional in GitHub Actions workflows
+        # run-name is optional in GitHub Actions workflows. Context
+        # expressions (${{ ... }}) are evaluated by GitHub at run time and
+        # are noise in the docs table; drop them, including a "#" that
+        # only introduces an expression.
         run_name = content.get("run-name", name)
+        run_name = re.sub(r"\s*#\s*\$\{\{.*?\}\}", "", run_name)
+        run_name = re.sub(r"\$\{\{.*?\}\}", "", run_name).strip() or name
 
         return name, run_name
     except Exception as e:
