@@ -40,7 +40,7 @@ def resolve_config_or_distro(
     # Strategy 2: Try as distribution name (if no .yaml extension)
     if not config_or_distro.endswith(".yaml"):
         distro_config = _get_distro_config_path(config_or_distro)
-        if distro_config.exists():
+        if distro_config.is_file():
             logger.debug("Using distribution", distro_config=distro_config)
             return distro_config
 
@@ -50,18 +50,18 @@ def resolve_config_or_distro(
     if "::" in config_or_distro:
         distro_name, config_name = config_or_distro.split("::")
         distro_config = _get_distro_config_path(distro_name, config_name)
-        if distro_config.exists():
+        if distro_config.is_file():
             logger.info("Using distribution", distro_config=distro_config)
             return distro_config
 
     # Strategy 4: Try as built distribution name
     distrib_config = DISTRIBS_BASE_DIR / f"ogx-{config_or_distro}" / f"{config_or_distro}-config.yaml"
-    if distrib_config.exists():
+    if distrib_config.is_file():
         logger.debug("Using built distribution", distrib_config=distrib_config)
         return distrib_config
 
     distrib_config = DISTRIBS_BASE_DIR / f"{config_or_distro}" / "config.yaml"
-    if distrib_config.exists():
+    if distrib_config.is_file():
         logger.debug("Using built distribution", distrib_config=distrib_config)
         return distrib_config
 
@@ -70,10 +70,16 @@ def resolve_config_or_distro(
 
 
 def _get_distro_config_path(distro_name: str, path: str | None = None) -> Path:
-    """Get the config file path for a distro."""
+    """Get the config file path for a distro, ensuring it stays within DISTRO_DIR."""
     if not path or not path.endswith(".yaml"):
         path = "config.yaml"
-    return DISTRO_DIR / distro_name / path
+
+    distro_dir = DISTRO_DIR.resolve()
+    config_path = DISTRO_DIR / distro_name / path
+    resolved_path = config_path.resolve()
+    if not resolved_path.is_relative_to(distro_dir):
+        raise ValueError(f"Failed to resolve distro config path: {resolved_path} is outside DISTRO_DIR ({distro_dir})")
+    return config_path
 
 
 def _format_resolution_error(config_or_distro: str) -> str:
