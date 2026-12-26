@@ -54,6 +54,32 @@ CORE_PATHS = [
     "tests/integration/conftest",
 ]
 
+# Diffs consisting solely of these paths need no test lanes at all. The
+# integration-tests workflow fires on every PR (no path filter) so branch
+# protection can require its fixed-name gate check; when the whole diff is
+# docs-only we emit a single no-op lane instead of the real matrix.
+# Deliberately narrow: nested .md files (e.g. src/ogx/README.md) and anything
+# under src/, tests/, scripts/, or .github/ stay in the conservative
+# full-matrix path.
+NOOP_PATH_PREFIXES = (
+    "docs/",
+    ".github/ISSUE_TEMPLATE/",
+    ".github/pull_request_template.md",
+)
+NOOP_FILENAMES = ("LICENSE", "LICENSE.txt")
+
+# Emitted when the whole diff is docs-only. The workflow's steps short-circuit
+# on the "noop" flag, so the lane checks out nothing and runs no tests.
+NOOP_MATRIX_CONFIG: dict[str, object] = {"suite": "noop", "setup": "noop", "noop": True}
+
+
+def _is_noop_file(filepath: str) -> bool:
+    """Whether a changed file can never affect test outcomes."""
+    if filepath.startswith(NOOP_PATH_PREFIXES):
+        return True
+    # Top-level files only: LICENSE and any top-level *.md (README.md etc.).
+    return "/" not in filepath and (filepath.endswith(".md") or filepath in NOOP_FILENAMES)
+
 
 def _setups_from_changed_files(changed_files: list[str]) -> set[str] | None:
     """Determine which test setups are needed based on changed files.
@@ -94,7 +120,8 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
 
     Args:
         schedule: GitHub cron schedule string (e.g., "1 0 * * 0" for weekly)
-        test_setup: Manual test setup input (e.g., "ollama", "gpt")
+        test_setup: Manual test setup input (e.g., "ollama", "gpt"); when
+            non-empty only that setup's matrix lanes are generated
         matrix_key: Matrix configuration key from ci_matrix.json (e.g., "default")
         changed_files: List of changed file paths for targeted PR testing
 
@@ -113,8 +140,23 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
     else:
         matrix = DEFAULT_MATRIX
 
+    # Manual setup selection (workflow_dispatch --test-setup): run only the
+    # lanes for that setup — the escape hatch for running a lane that PR
+    # filtering or the merge-only exclusion keeps out of the default matrix.
+    # An unknown setup name is a typo, so fail loudly instead of silently
+    # running the full matrix.
+    if test_setup:
+        selected = [config for config in matrix if config.get("setup") == test_setup]
+        if not selected:
+            available = sorted({str(config.get("setup")) for config in matrix})
+            raise ValueError(f"Unknown test setup '{test_setup}'. Available setups: {', '.join(available)}")
+        matrix = selected
+
     # For PRs with changed files, filter to only relevant provider tests
     if changed_files is not None:
+        if changed_files and all(_is_noop_file(f) for f in changed_files):
+            print("Docs-only diff; emitting no-op matrix lane", file=sys.stderr)
+            return json.dumps({"include": [dict(NOOP_MATRIX_CONFIG)]})
         setups = _setups_from_changed_files(changed_files)
         if setups is not None:
             filtered = _filter_matrix_by_setups(matrix, setups)
