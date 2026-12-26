@@ -376,6 +376,12 @@ class BuiltinInteractionsImpl(Interactions):
 
         tools = self._convert_tools_to_openai(request.tools) if request.tools else None
 
+        # interaction.complete always carries usage, but OpenAI-compatible backends
+        # only send the final usage chunk when the request asks for it.
+        stream_options: dict[str, Any] | None = None
+        if request.stream:
+            stream_options = {"include_usage": True}
+
         params = OpenAIChatCompletionRequestWithExtraBody(
             model=request.model,
             messages=messages,  # type: ignore[arg-type]
@@ -383,6 +389,7 @@ class BuiltinInteractionsImpl(Interactions):
             temperature=gen_config.temperature,
             top_p=gen_config.top_p,
             stream=request.stream or False,
+            stream_options=stream_options,
             tools=tools,
             **(extra_body or {}),
         )
