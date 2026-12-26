@@ -89,6 +89,14 @@ on:
     branches:
       - main
       - "release-**"
+  merge_group:
+    # Branch protection requires the Build/Test check names, and required
+    # checks only gate the merge queue when the workflow has this trigger,
+    # so the build and test jobs also run on merge groups. The publish
+    # jobs are guarded by event name and stay skipped here.
+    branches:
+      - main
+      - "release-**"
   release:
     types:
       - published
@@ -1090,7 +1098,7 @@ jobs:
           trivy-config: 'trivy.yaml'
 
       - name: Upload Trivy image scan results to GitHub Security
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v3
         if: always()
         with:
           sarif_file: 'trivy-image-${{ matrix.distro }}.sarif'
