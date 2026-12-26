@@ -228,7 +228,28 @@ jobs:
           # Clean up workspace files (artifacts, metadata) to ensure empty directory for clone
           rm -f recordings-*.zip pr-metadata.zip pr-info.json
           git clone --depth 1 --branch "${HEAD_REF}" "https://x-access-token:${GH_TOKEN}@github.com/${HEAD_REPO}.git" .
+          # Remove the token from the stored remote URL so it does not persist
+          # in .git/config where code run from the checked-out tree could read
+          # it. The push re-embeds it explicitly in the push URL.
+          git remote set-url origin "https://github.com/${HEAD_REPO}.git"
           mv /tmp/recordings-temp recordings-temp 2>/dev/null || true
+
+      # TOCTOU guard: both checkouts above resolve the PR branch by name, which is
+      # mutable. The recording run recorded against a specific commit, so verify the
+      # commit actually checked out is that one. The reference is the completed run's
+      # head sha (trusted GitHub event context), not the fork-supplied pr-info.json.
+      # If the branch moved after recording, refuse to commit stale recordings onto it.
+      - name: Verify checked-out commit matches the recorded run
+        if: steps.pr-info.outputs.skip != 'true'
+        env:
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+          if [ "$CHECKED_OUT_SHA" != "$RUN_HEAD_SHA" ]; then
+            echo "::error::Checked-out commit ${CHECKED_OUT_SHA} does not match the recorded run's commit ${RUN_HEAD_SHA}; the branch moved after recording. Refusing to proceed."
+            exit 1
+          fi
+          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
 
       - name: Copy recordings to repo
         if: steps.pr-info.outputs.skip != 'true'
