@@ -120,7 +120,8 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
 
     Args:
         schedule: GitHub cron schedule string (e.g., "1 0 * * 0" for weekly)
-        test_setup: Manual test setup input (e.g., "ollama", "gpt")
+        test_setup: Manual test setup input (e.g., "ollama", "gpt"); when
+            non-empty only that setup's matrix lanes are generated
         matrix_key: Matrix configuration key from ci_matrix.json (e.g., "default")
         changed_files: List of changed file paths for targeted PR testing
 
@@ -138,6 +139,18 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
     # Default: use JSON-defined default matrix
     else:
         matrix = DEFAULT_MATRIX
+
+    # Manual setup selection (workflow_dispatch --test-setup): run only the
+    # lanes for that setup — the escape hatch for running a lane that PR
+    # filtering or the merge-only exclusion keeps out of the default matrix.
+    # An unknown setup name is a typo, so fail loudly instead of silently
+    # running the full matrix.
+    if test_setup:
+        selected = [config for config in matrix if config.get("setup") == test_setup]
+        if not selected:
+            available = sorted({str(config.get("setup")) for config in matrix})
+            raise ValueError(f"Unknown test setup '{test_setup}'. Available setups: {', '.join(available)}")
+        matrix = selected
 
     # For PRs with changed files, filter to only relevant provider tests
     if changed_files is not None:
