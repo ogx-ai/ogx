@@ -420,6 +420,58 @@ class TestNeuralRerank:
             scores.append(score)
         return QueryChunksResponse(chunks=chunks, scores=scores)
 
+    @pytest.mark.parametrize("mode", ["vector", "keyword", "hybrid"])
+    @pytest.mark.parametrize("ranker", ["neural", "classifier"])
+    @pytest.mark.parametrize("unavailable", [False, True])
+    async def test_score_threshold_uses_final_scores(self, mode: str, ranker: str, unavailable: bool) -> None:
+        store = self._make_vector_store_with_index()
+        retrieve = getattr(store.index, f"query_{mode}")
+        retrieve.return_value = self._make_query_chunks_response([("Oak", 0.8, "a"), ("Ash", 0.4, "b")])
+        if unavailable:
+            store.inference_api.rerank.side_effect = RuntimeError("Failed to reach the reranker")
+        else:
+            store.inference_api.rerank.return_value = RerankResponse(
+                data=[RerankData(index=1, relevance_score=0.7), RerankData(index=0, relevance_score=0.1)]
+            )
+
+        options = (
+            {"model": "test/model", "confidence_threshold": 0.7} if ranker == "classifier" else {"model": "test/model"}
+        )
+        result = await store.query_chunks(
+            QueryChunksRequest(
+                vector_store_id="test-store",
+                query="Trees",
+                params={"mode": mode, "reranker_type": ranker, "reranker_params": options, "score_threshold": 0.7},
+            )
+        )
+
+        # Ash falls below the cutoff during retrieval but meets it after reranking.
+        assert retrieve.call_args.args[3 if mode == "hybrid" else 2] is None
+        # Failed reranking falls back to retrieval scores, with the same minimum.
+        expected = [("Oak", 0.8)] if unavailable else [("Ash", 0.7)]
+        assert [(c.content, s) for c, s in zip(result.chunks, result.scores, strict=True)] == expected
+
+    @pytest.mark.parametrize("threshold", [0.0, -0.2])
+    async def test_neural_rerank_retains_signed_logits_at_nonpositive_thresholds(self, threshold: float) -> None:
+        store = self._make_vector_store_with_index()
+        store.index.query_vector.return_value = self._make_query_chunks_response([("Elm", 0.6, "a")])
+        store.inference_api.rerank.return_value = RerankResponse(data=[RerankData(index=0, relevance_score=-0.3)])
+
+        result = await store.query_chunks(
+            QueryChunksRequest(
+                vector_store_id="test-store",
+                query="Trees",
+                params={
+                    "reranker_type": "neural",
+                    "reranker_params": {"model": "test/model"},
+                    "score_threshold": threshold,
+                },
+            )
+        )
+
+        assert result.scores == [-0.3]
+        assert store.index.query_vector.call_args.args[2] == threshold
+
     async def test_neural_rerank_reorders_chunks(self):
         config = VectorStoresConfig(
             default_reranker_model=RerankerModel(

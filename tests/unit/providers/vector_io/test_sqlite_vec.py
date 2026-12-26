@@ -151,7 +151,10 @@ async def test_query_keyword_scores_are_positive(sqlite_vec_index, sample_chunks
     )
 
 
-async def test_query_chunks_hybrid(sqlite_vec_index, sample_chunks, sample_embeddings):
+@pytest.mark.parametrize("score_threshold", [0.0, None])
+async def test_query_chunks_hybrid(
+    sqlite_vec_index, sample_chunks, sample_embeddings, score_threshold: float | None
+) -> None:
     # Create EmbeddedChunk objects
     embedded_chunks = [
         EmbeddedChunk(
@@ -175,7 +178,7 @@ async def test_query_chunks_hybrid(sqlite_vec_index, sample_chunks, sample_embed
         embedding=query_embedding,
         query_string=query_string,
         k=3,
-        score_threshold=0.0,
+        score_threshold=score_threshold,
         reranker_type="rrf",
         reranker_params={"impact_factor": 60.0},
     )

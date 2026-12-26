@@ -8,14 +8,14 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from qdrant_client import models
+from qdrant_client import AsyncQdrantClient, models
 
 from ogx.core.storage.datatypes import KVStoreReference
 from ogx.providers.remote.vector_io.qdrant import qdrant as qdrant_module
 from ogx.providers.remote.vector_io.qdrant.config import QdrantVectorIOConfig
 from ogx.providers.remote.vector_io.qdrant.qdrant import QdrantIndex, QdrantVectorIOAdapter, convert_id
-from ogx.providers.utils.memory.vector_store import ChunkForDeletion
-from ogx_api import VectorStore
+from ogx.providers.utils.memory.vector_store import ChunkForDeletion, VectorStoreWithIndex
+from ogx_api import ChunkMetadata, EmbeddedChunk, QueryChunksRequest, RerankData, RerankResponse, VectorStore
 
 
 def _vector_store() -> VectorStore:
@@ -64,6 +64,55 @@ async def test_initialize_skips_when_collection_exists():
 
     client.create_collection.assert_not_awaited()
     client.create_payload_index.assert_not_awaited()
+
+
+@pytest.mark.parametrize("mode", ["vector", "hybrid"])
+async def test_rerank_keeps_zero_and_negative_cosine_candidates(mode: str) -> None:
+    store = _vector_store()
+    client = AsyncQdrantClient(":memory:")
+    try:
+        index = QdrantIndex(client, store)
+        await client.create_collection(
+            store.identifier, vectors_config=models.VectorParams(size=4, distance=models.Distance.COSINE)
+        )
+        # Qdrant's cosine cutoff is strict. Even a cutoff of zero loses two candidates.
+        query_vector = [1.0, 0.0, 0.0, 0.0]
+        vectors = [query_vector, [0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0]]
+        chunks = [
+            EmbeddedChunk(
+                content=f"tree {i}",
+                chunk_id=str(i),
+                chunk_metadata=ChunkMetadata(document_id=str(i)),
+                embedding=vector,
+                embedding_model="test_model",
+                embedding_dimension=4,
+            )
+            for i, vector in enumerate(vectors)
+        ]
+        await index.add_chunks(chunks)
+        inference = AsyncMock()
+        inference.openai_embeddings.return_value.data = [MagicMock(embedding=query_vector)]
+        inference.rerank.return_value = RerankResponse(
+            data=[RerankData(index=2, relevance_score=0.9), RerankData(index=1, relevance_score=0.7)]
+        )
+        result = await VectorStoreWithIndex(store, index, inference).query_chunks(
+            QueryChunksRequest(
+                vector_store_id=store.identifier,
+                query="tree",
+                params={
+                    "mode": mode,
+                    "reranker_type": "neural",
+                    "reranker_params": {"model": "test/model"},
+                    "score_threshold": 0.7,
+                },
+            )
+        )
+    finally:
+        await client.close()
+
+    assert inference.rerank.await_args.args[0].items == [chunk.content for chunk in chunks]
+    assert [chunk.content for chunk in result.chunks] == ["tree 2", "tree 1"]
+    assert result.scores == [0.9, 0.7]
 
 
 async def test_delete_chunks_passes_deterministic_uuid_point_ids():

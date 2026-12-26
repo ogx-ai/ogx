@@ -110,7 +110,7 @@ class WeaviateIndex(EmbeddingIndex):
         collection.data.delete_many(where=Filter.by_property("chunk_id").contains_any(chunk_ids))
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Any = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Any = None
     ) -> QueryChunksResponse:
         """
         Performs vector search using Weaviate's built-in vector search.
@@ -158,7 +158,7 @@ class WeaviateIndex(EmbeddingIndex):
                 continue
             # Convert cosine distance ∈ [0,2] -> normalized cosine similarity ∈ [0,1]
             score = 1.0 - (float(doc.metadata.distance) / 2.0)
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
 
             chunks.append(chunk)
@@ -189,7 +189,7 @@ class WeaviateIndex(EmbeddingIndex):
         self,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         filters: ComparisonFilter | CompoundFilter | None = None,
     ) -> QueryChunksResponse:
         """
@@ -233,7 +233,7 @@ class WeaviateIndex(EmbeddingIndex):
                 continue
 
             score = doc.metadata.score if doc.metadata.score is not None else 0.0
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
 
             chunks.append(chunk)
@@ -247,7 +247,7 @@ class WeaviateIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: ComparisonFilter | CompoundFilter | None = None,
@@ -310,7 +310,7 @@ class WeaviateIndex(EmbeddingIndex):
                 continue
 
             score = doc.metadata.score if doc.metadata.score is not None else 0.0
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
 
             chunks.append(chunk)

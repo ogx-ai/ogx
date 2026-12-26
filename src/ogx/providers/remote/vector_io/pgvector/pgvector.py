@@ -289,7 +289,7 @@ class PGVectorIndex(EmbeddingIndex):
                 await self.create_ivfflat_vector_index(conn)
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Any = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Any = None
     ) -> QueryChunksResponse:
         """Performs vector similarity search using PostgreSQL's search function. Default distance metric is COSINE.
 
@@ -341,7 +341,7 @@ class PGVectorIndex(EmbeddingIndex):
             for row in rows:
                 dist = row["distance"]
                 score = 1.0 / float(dist) if dist != 0 else float("inf")
-                if score < score_threshold:
+                if score_threshold is not None and score < score_threshold:
                     continue
                 doc = row["document"]
                 if isinstance(doc, str):
@@ -355,7 +355,7 @@ class PGVectorIndex(EmbeddingIndex):
         self,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         filters: ComparisonFilter | CompoundFilter | None = None,
     ) -> QueryChunksResponse:
         """Performs keyword-based search using PostgreSQL's full-text search with ts_rank scoring.
@@ -392,7 +392,7 @@ class PGVectorIndex(EmbeddingIndex):
             scores = []
             for row in rows:
                 score = row["score"]
-                if score < score_threshold:
+                if score_threshold is not None and score < score_threshold:
                     continue
                 doc = row["document"]
                 if isinstance(doc, str):
@@ -407,7 +407,7 @@ class PGVectorIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: ComparisonFilter | CompoundFilter | None = None,
@@ -451,7 +451,9 @@ class PGVectorIndex(EmbeddingIndex):
         top_k_items = heapq.nlargest(k, combined_scores.items(), key=lambda x: x[1])
 
         # Filter by score threshold
-        filtered_items = [(doc_id, score) for doc_id, score in top_k_items if score >= score_threshold]
+        filtered_items = [
+            (doc_id, score) for doc_id, score in top_k_items if score_threshold is None or score >= score_threshold
+        ]
 
         # Create a map of chunk_id to chunk for both responses
         chunk_map = {c.chunk_id: c for c in vector_response.chunks + keyword_response.chunks}

@@ -221,7 +221,7 @@ class OCI26aiIndex(EmbeddingIndex):
         self,
         embedding: NDArray,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         filters: Filter | None = None,
     ) -> QueryChunksResponse:
         """
@@ -295,7 +295,7 @@ class OCI26aiIndex(EmbeddingIndex):
             cursor.close()
 
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         cursor = self.connection.cursor()
 
@@ -364,7 +364,7 @@ class OCI26aiIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -408,7 +408,9 @@ class OCI26aiIndex(EmbeddingIndex):
         top_k_items = heapq.nlargest(k, combined_scores.items(), key=lambda x: x[1])
 
         # Filter by score threshold
-        filtered_items = [(doc_id, score) for doc_id, score in top_k_items if score >= (score_threshold or 0)]
+        filtered_items = [
+            (doc_id, score) for doc_id, score in top_k_items if score_threshold is None or score >= score_threshold
+        ]
 
         # Create a map of chunk_id to chunk for both responses
         chunk_map = {c.chunk_id: c for c in vector_response.chunks + keyword_response.chunks}
