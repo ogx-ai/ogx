@@ -5,7 +5,7 @@
 # the root directory of this source tree.
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import cast
 
 from openai.types.chat import ChatCompletionToolParam
@@ -85,6 +85,10 @@ class ChatCompletionResult:
     service_tier: str | None = None  # The actual service tier used (may differ from input)
     reasoning_content: str | None = None
     reasoning_item_id: str | None = None  # Set when a reasoning item was added during streaming
+    reasoning_output_index: int | None = None
+    message_output_index: int | None = None
+    tool_call_output_indices: dict[int, int] = field(default_factory=dict)
+    tool_call_argument_deltas: dict[int, list[str]] = field(default_factory=dict)
 
     @property
     def content_text(self) -> str:
