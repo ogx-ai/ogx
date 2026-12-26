@@ -160,7 +160,7 @@ jobs:
       # called from pull_request_target workflows.
       - name: Setup test environment
         if: ${{ matrix.config.noop != true && (matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client)) }}
-        uses: ogx-ai/ogx/.github/actions/setup-test-environment@12a1a8f13510ee72a59fd98c6fe519e5205b207a
+        uses: ogx-ai/ogx/.github/actions/setup-test-environment@ac68f12809e0c115c09e63199ff60a0822383ef6
         env:
           SGLANG_MODEL: ${{ matrix.config.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
         with:
@@ -182,13 +182,13 @@ jobs:
       - name: Setup TypeScript client
         if: ${{ matrix.config.noop != true && matrix.client == 'server' }}
         id: setup-ts-client
-        uses: ogx-ai/ogx/.github/actions/setup-typescript-client@12a1a8f13510ee72a59fd98c6fe519e5205b207a
+        uses: ogx-ai/ogx/.github/actions/setup-typescript-client@ac68f12809e0c115c09e63199ff60a0822383ef6
         with:
           client-version: ${{ matrix.client-version }}
 
       - name: Run tests
         if: ${{ matrix.config.noop != true && (matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client)) }}
-        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@12a1a8f13510ee72a59fd98c6fe519e5205b207a
+        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@ac68f12809e0c115c09e63199ff60a0822383ef6
         env:
           OPENAI_API_KEY: dummy
           AZURE_API_KEY: replay-mode-dummy-key
