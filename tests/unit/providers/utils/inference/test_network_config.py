@@ -50,6 +50,12 @@ class TestTLSConfig:
         config = TLSConfig(verify=False)
         assert config.verify is False
 
+    @pytest.mark.parametrize("value,expected", [("0", False), ("1", True), ("false", False), ("True", True)])
+    def test_verify_bool_string(self, value, expected):
+        """Test that bool-like strings from env substitution are read as booleans, not paths."""
+        config = TLSConfig(verify=value)
+        assert config.verify is expected
+
     def test_verify_valid_path(self):
         """Test TLSConfig with valid certificate path."""
         with tempfile.NamedTemporaryFile(suffix=".crt", delete=False) as f:
