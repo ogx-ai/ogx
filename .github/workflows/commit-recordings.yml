@@ -228,7 +228,28 @@ jobs:
           # Clean up workspace files (artifacts, metadata) to ensure empty directory for clone
           rm -f recordings-*.zip pr-metadata.zip pr-info.json
           git clone --depth 1 --branch "${HEAD_REF}" "https://x-access-token:${GH_TOKEN}@github.com/${HEAD_REPO}.git" .
+          # Remove the token from the stored remote URL so it does not persist
+          # in .git/config where code run from the checked-out tree could read
+          # it. The push re-embeds it explicitly in the push URL.
+          git remote set-url origin "https://github.com/${HEAD_REPO}.git"
           mv /tmp/recordings-temp recordings-temp 2>/dev/null || true
+
+      # TOCTOU guard: both checkouts above resolve the PR branch by name, which is
+      # mutable. The recording run recorded against a specific commit, so verify the
+      # commit actually checked out is that one. The reference is the completed run's
+      # head sha (trusted GitHub event context), not the fork-supplied pr-info.json.
+      # If the branch moved after recording, refuse to commit stale recordings onto it.
+      - name: Verify checked-out commit matches the recorded run
+        if: steps.pr-info.outputs.skip != 'true'
+        env:
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
+          if [ "$CHECKED_OUT_SHA" != "$RUN_HEAD_SHA" ]; then
+            echo "::error::Checked-out commit ${CHECKED_OUT_SHA} does not match the recorded run's commit ${RUN_HEAD_SHA}; the branch moved after recording. Refusing to proceed."
+            exit 1
+          fi
+          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
 
       - name: Copy recordings to repo
         if: steps.pr-info.outputs.skip != 'true'
@@ -273,27 +294,10 @@ jobs:
             fi
           fi
 
-      - name: Set up uv
-        if: steps.pr-info.outputs.skip != 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # Pin to 3.13: new enough to sync PR branches that have raised
-          # requires-python to >=3.13, old enough that every locked dependency
-          # (e.g. onnxruntime 1.31.1) still ships a wheel. Without an explicit
-          # pin, uv falls back to the runner image's system python (3.14 on
-          # Ubuntu 26), where onnxruntime has no wheel and `uv sync` fails.
-          python-version: "3.13"
-
-      - name: Sync dev dependencies
-        if: steps.pr-info.outputs.skip != 'true'
-        run: uv sync --group dev
-
-      # Model-list recordings accumulate a new digest whenever a provider's
-      # catalog drifts between recordings. Prune the redundant digests here so
-      # the pushed commit is already a fixed point of the CI cleanup check.
-      - name: Prune redundant model-list recordings
-        if: steps.pr-info.outputs.skip != 'true'
-        run: PYTHONPATH=$PWD uv run --no-sync --group dev ./scripts/cleanup_recordings.py --model-lists-only --delete
+      # The model-list prune step (and the uv setup/sync it required) was removed
+      # from this workflow. It executed repository-supplied code; on fork PRs that
+      # code is untrusted, and this job is privileged. Model-list cleanup is handled
+      # by a dedicated trusted job (follow-up). Do not re-add it here.
 
       - name: Commit and push recordings
         id: commit
