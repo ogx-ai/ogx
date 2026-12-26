@@ -6,16 +6,22 @@
 
 import asyncio
 import time
+from unittest.mock import MagicMock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
 
+from ogx.core.routers.inference import InferenceRouter
+from ogx.core.server.server import global_exception_handler
 from ogx.core.storage.datatypes import InferenceStoreReference, SqliteSqlStoreConfig
 from ogx.core.storage.sqlstore.sqlstore import register_sqlstore_backends
 from ogx.providers.utils.inference.inference_store import InferenceStore
 from ogx_api import (
+    ChatCompletionNotFoundError,
     OpenAIChatCompletion,
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionResponseMessage,
@@ -28,6 +34,7 @@ from ogx_api import (
     OpenAIUserMessageParam,
     Order,
 )
+from ogx_api.inference.fastapi_routes import create_router
 
 
 class _CollectingExporter(SpanExporter):
@@ -402,12 +409,29 @@ async def test_list_chat_completion_messages_order_desc_returns_latest_first():
     assert [message.id for message in result.data] == [f"{completion_id}-1", f"{completion_id}-0"]
 
 
-async def test_list_chat_completion_messages_not_found_raises_valueerror():
+async def test_unknown_chat_completion_raises_not_found():
     """Unknown chat completion IDs raise a not-found error."""
     store = await create_test_store()
 
-    with pytest.raises(ValueError, match="not found"):
+    with pytest.raises(ChatCompletionNotFoundError, match="'chatcmpl-missing' not found"):
+        await store.get_chat_completion("chatcmpl-missing")
+    with pytest.raises(ChatCompletionNotFoundError, match="'chatcmpl-missing' not found"):
         await store.list_chat_completion_messages("chatcmpl-missing")
+
+
+@pytest.mark.parametrize("path", ["chatcmpl-missing", "chatcmpl-missing/messages"])
+async def test_unknown_chat_completion_returns_404(path):
+    """The retrieve and messages endpoints answer 404 for an unknown ID, like the OpenAI API."""
+    store = await create_test_store()
+    app = FastAPI()
+    app.include_router(create_router(InferenceRouter(routing_table=MagicMock(), store=store)))
+    app.add_exception_handler(Exception, global_exception_handler)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.get(f"/v1/chat/completions/{path}")
+
+    assert response.status_code == 404
+    assert "chatcmpl-missing" in response.json()["error"]["message"]
 
 
 async def test_list_chat_completion_messages_invalid_cursor_raises_valueerror():
