@@ -26,6 +26,7 @@ from ogx.log import get_logger
 from ogx.providers.utils.common.url_validation import PinnedIPTransport, resolve_public_ips
 from ogx.providers.utils.tools.ttl_dict import TTLDict
 from ogx_api import (
+    URL,
     ImageContentItem,
     InterleavedContentItem,
     ListToolDefsResponse,
@@ -579,7 +580,8 @@ def _parse_mcp_result(result: mcp_types.CallToolResult) -> ToolInvocationResult:
         if isinstance(item, mcp_types.TextContent):
             content.append(TextContentItem(text=item.text))
         elif isinstance(item, mcp_types.ImageContent):
-            content.append(ImageContentItem(image=_URLOrData(data=item.data)))
+            # Keep the MIME type the server reported: providers reject data URLs without one.
+            content.append(ImageContentItem(image=_URLOrData(url=URL(uri=f"data:{item.mime_type};base64,{item.data}"))))
         elif isinstance(item, mcp_types.EmbeddedResource):
             resource = item.resource
             if isinstance(resource, mcp_types.TextResourceContents):

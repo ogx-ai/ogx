@@ -235,6 +235,21 @@ def test_valid_http_authentication(http_client, valid_api_key):
     assert response.json() == {"message": "Authentication successful"}
 
 
+@pytest.mark.parametrize("scheme", ["bearer", "BEARER", "bEaReR"])
+@patch("httpx2.AsyncClient.post", new=mock_post_success)
+def test_bearer_scheme_is_case_insensitive(http_client, valid_api_key, scheme):
+    response = http_client.get("/test", headers={"Authorization": f"{scheme} {valid_api_key}"})
+    assert response.status_code == 200
+    assert response.json() == {"message": "Authentication successful"}
+
+
+@pytest.mark.parametrize("header", ["Bearer", "bearer", "Bearertoken123", "Basic token123"])
+def test_malformed_bearer_header_rejected(http_client, header):
+    response = http_client.get("/test", headers={"Authorization": header})
+    assert response.status_code == 401
+    assert "Invalid Authorization header format" in response.json()["error"]["message"]
+
+
 @patch("httpx2.AsyncClient.post", new=mock_post_failure)
 def test_invalid_http_authentication(http_client, invalid_api_key, suppress_auth_errors):
     response = http_client.get("/test", headers={"Authorization": f"Bearer {invalid_api_key}"})
