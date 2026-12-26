@@ -112,12 +112,14 @@ jobs:
         run: |
           # Generate matrix from CI_MATRIX in tests/integration/ci_matrix.json
           # Supports schedule-based, manual input, and workflow_call overrides
-          # On PRs, pass changed files to filter matrix to relevant providers
+          # On PRs, pass changed files to filter matrix to relevant providers,
+          # and the event name so merge-only lanes are excluded
           MATRIX=$(PYTHONPATH=. python3 scripts/generate_ci_matrix.py \
             --schedule "${{ github.event.schedule }}" \
             --test-setup "${{ github.event.inputs.test-setup || '' }}" \
             --matrix-key "${{ inputs.matrix_key || 'default' }}" \
-            --changed-files-file "${{ steps.changed-files.outputs.file }}")
+            --changed-files-file "${{ steps.changed-files.outputs.file }}" \
+            --event-name "${{ github.event_name }}")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Generated matrix: $MATRIX"
 

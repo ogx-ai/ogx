@@ -4,8 +4,8 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-"""Tests for scripts/generate_ci_matrix.py matrix selection and the
-workflow_dispatch --test-setup lane filter."""
+"""Tests for scripts/generate_ci_matrix.py: matrix selection, the
+workflow_dispatch --test-setup lane filter, and merge-only lane exclusion."""
 
 import importlib.util
 import json
@@ -28,6 +28,7 @@ def _pairs(matrix_json: str) -> list[tuple[str, str]]:
 
 
 _ALL_PAIRS = [(entry["setup"], entry["suite"]) for entry in _mod.DEFAULT_MATRIX]
+_POSTGRES = ("ollama-postgres", "base")
 
 
 class TestTestSetupSelection:
@@ -87,3 +88,46 @@ class TestTestSetupSelection:
         changed = ["src/ogx/providers/remote/inference/vllm/engine.py"]
         out = _mod.generate_matrix(changed_files=changed, test_setup="vllm")
         assert all(setup == "vllm" for setup, _ in _pairs(out))
+
+
+class TestMergeOnlyExclusion:
+    def test_pull_request_drops_merge_only_lanes(self) -> None:
+        out = _mod.generate_matrix(event_name="pull_request")
+        pairs = _pairs(out)
+        merge_only_count = sum(1 for entry in _mod.DEFAULT_MATRIX if entry.get("merge_only"))
+        assert merge_only_count, "the real matrix should carry at least one merge-only lane"
+        assert len(pairs) == len(_ALL_PAIRS) - merge_only_count
+        assert not any(entry.get("merge_only") for entry in _lanes(out))
+        # The ollama baseline survives the exclusion.
+        assert ("ollama", "base") in pairs
+
+    @pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch", ""])
+    def test_other_events_keep_merge_only_lanes(self, event: str) -> None:
+        # Merge groups, pushes, schedules, and dispatches (the manual escape
+        # hatch) all keep the merge-only lanes.
+        assert _POSTGRES in _pairs(_mod.generate_matrix(event_name=event))
+
+    def test_changed_files_path_also_drops_merge_only(self) -> None:
+        # An ollama-provider diff maps to {ollama, ollama-postgres,
+        # ollama-systemone} + baseline; on a PR the postgres lane must still
+        # be excluded.
+        changed = ["src/ogx/providers/remote/inference/ollama/server.py"]
+        pairs = _pairs(_mod.generate_matrix(event_name="pull_request", changed_files=changed))
+        assert _POSTGRES not in pairs
+        assert ("ollama", "base") in pairs
+        assert ("ollama-systemone", "systemone") in pairs
+
+    def test_docs_only_noop_unaffected(self) -> None:
+        out = _mod.generate_matrix(event_name="pull_request", changed_files=["docs/some-page.md"])
+        assert _lanes(out) == [dict(_mod.NOOP_MATRIX_CONFIG)]
+
+    def test_empty_exclusion_fails_loudly(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # If merge_only flags ever covered the whole matrix, fail with a
+        # clear error instead of handing GitHub an empty matrix.
+        monkeypatch.setattr(
+            _mod,
+            "matrix_config",
+            {"default": [{"setup": "only-lane", "suite": "base", "merge_only": True}]},
+        )
+        with pytest.raises(ValueError, match="emptied the matrix"):
+            _mod.generate_matrix(event_name="pull_request")

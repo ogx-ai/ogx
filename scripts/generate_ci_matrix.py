@@ -114,7 +114,13 @@ def _filter_matrix_by_setups(matrix: list[dict], setups: set[str]) -> list[dict]
     return [config for config in matrix if config.get("setup") in setups]
 
 
-def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_files: list[str] | None = None):
+def generate_matrix(
+    schedule="",
+    test_setup="",
+    matrix_key="default",
+    changed_files: list[str] | None = None,
+    event_name="",
+):
     """
     Generate test matrix based on schedule, manual input, or matrix key.
 
@@ -124,6 +130,8 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
             non-empty only that setup's matrix lanes are generated
         matrix_key: Matrix configuration key from ci_matrix.json (e.g., "default")
         changed_files: List of changed file paths for targeted PR testing
+        event_name: GitHub event name; merge-only lanes are excluded on
+            pull_request runs (merge groups, pushes, and schedules keep them)
 
     Returns:
         Matrix configuration as JSON string
@@ -169,6 +177,16 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
             else:
                 print("No matching configs after filtering, using full matrix", file=sys.stderr)
 
+    # Merge-only lanes (flagged in ci_matrix.json) run on merge groups,
+    # pushes, and schedules — never on pull_request runs, keeping the
+    # PR-side matrix lean. The workflow_dispatch escape hatch is unaffected:
+    # a dispatch is not a pull_request event.
+    if event_name == "pull_request":
+        kept = [config for config in matrix if not config.get("merge_only")]
+        if not kept:
+            raise ValueError("Merge-only exclusion emptied the matrix; check the merge_only flags in ci_matrix.json")
+        matrix = kept
+
     # GitHub Actions expects {"include": [...]} format
     return json.dumps({"include": matrix})
 
@@ -185,6 +203,11 @@ if __name__ == "__main__":
         default="",
         help="Path to a file with one changed file path per line",
     )
+    parser.add_argument(
+        "--event-name",
+        default="",
+        help="GitHub event name; merge-only lanes are excluded on pull_request runs",
+    )
 
     args = parser.parse_args()
 
@@ -193,4 +216,4 @@ if __name__ == "__main__":
         changed_file = Path(args.changed_files_file)
         if changed_file.is_file():
             changed = [line.strip() for line in changed_file.read_text().splitlines() if line.strip()] or None
-    print(generate_matrix(args.schedule, args.test_setup, args.matrix_key, changed))
+    print(generate_matrix(args.schedule, args.test_setup, args.matrix_key, changed, args.event_name))
