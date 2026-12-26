@@ -226,24 +226,31 @@ class OpenAIResponsesImpl:
         """Worker coroutine that pulls items from the queue and processes them."""
         while True:
             item = await self._background_queue.get()
+            processing_task: asyncio.Task | None = None
             with activate_request_context(item.request_context):
                 response_id = item.kwargs["response_id"]
 
-                # Create a task for this specific response so we can cancel it
-                processing_task = asyncio.create_task(
-                    asyncio.wait_for(
-                        self._run_background_response_loop(**item.kwargs),
-                        timeout=BACKGROUND_RESPONSE_TIMEOUT_SECONDS,
-                    )
-                )
-
-                # Track the task
-                async with self._background_response_tasks_lock:
-                    self._background_response_tasks[response_id] = processing_task
-
                 try:
+                    # Create a task for this specific response so we can cancel it
+                    processing_task = asyncio.create_task(
+                        asyncio.wait_for(
+                            self._run_background_response_loop(**item.kwargs),
+                            timeout=BACKGROUND_RESPONSE_TIMEOUT_SECONDS,
+                        )
+                    )
+
+                    # Track the task
+                    async with self._background_response_tasks_lock:
+                        self._background_response_tasks[response_id] = processing_task
+
                     await processing_task
                 except asyncio.CancelledError:
+                    current_task = asyncio.current_task()
+                    if current_task is not None and current_task.cancelling() > 0:
+                        if processing_task is not None and not processing_task.done():
+                            processing_task.cancel()
+                        raise
+
                     # Response was cancelled via cancel_openai_response
                     logger.info("Background response was cancelled", response_id=response_id)
                     try:
