@@ -55,6 +55,25 @@ class DeleteOperation:
     where_sql_params: Mapping[str, SqlValue] | None = None
 
 
+@dataclass(frozen=True)
+class JsonField:
+    """Reference to a top-level field inside a JSON column."""
+
+    column: str
+    key: str
+    value_type: Literal["string", "integer"] = "string"
+    alias: str | None = None
+
+
+@dataclass(frozen=True)
+class Aggregate:
+    """An aggregate expression for grouped SQL queries."""
+
+    func: Literal["count", "sum"]
+    alias: str
+    column: str | JsonField | None = None
+
+
 class SqlStore(Protocol):
     """Protocol for common SQL-store functionality."""
 
@@ -98,6 +117,16 @@ class SqlStore(Protocol):
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
     ) -> dict[str, SqlValue] | None: ...
 
+    async def aggregate(
+        self,
+        table: str,
+        group_by: Sequence[str | JsonField],
+        aggregates: Sequence[Aggregate],
+        where: Mapping[str, SqlValue] | None = None,
+        where_sql: str | None = None,
+        where_sql_params: Mapping[str, SqlValue] | None = None,
+    ) -> list[dict[str, SqlValue]]: ...
+
     async def update(
         self,
         table: str,
@@ -136,4 +165,13 @@ class SqlStore(Protocol):
     async def shutdown(self) -> None: ...
 
 
-__all__ = ["ColumnDefinition", "ColumnType", "DeleteOperation", "JsonValue", "SqlStore", "SqlValue"]
+__all__ = [
+    "Aggregate",
+    "ColumnDefinition",
+    "ColumnType",
+    "DeleteOperation",
+    "JsonField",
+    "JsonValue",
+    "SqlStore",
+    "SqlValue",
+]

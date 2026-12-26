@@ -18,7 +18,7 @@ from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
 from ogx.core.storage.sqlstore.sqlstore import SqliteSqlStoreConfig
 
 _SQLSTORE_MODULE = sys.modules[SqlAlchemySqlStoreImpl.__module__]
-from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType, DeleteOperation
+from ogx_api.internal.sqlstore import Aggregate, ColumnDefinition, ColumnType, DeleteOperation, JsonField
 
 
 async def test_sqlstore_shutdown_disposes_engine():
@@ -825,5 +825,91 @@ async def test_sqlvalue_json_and_datetime_roundtrip():
 
         await store.delete("docs", {"id": "doc-1"})
         assert await store.fetch_one("docs", {"id": "doc-1"}) is None
+
+        await store.shutdown()
+
+
+async def test_where_in_operator():
+    with TemporaryDirectory() as tmp_dir:
+        store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=tmp_dir + "/where_in.db"))
+        await store.create_table(
+            "items",
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "group_id": ColumnType.STRING,
+            },
+        )
+        await store.insert(
+            "items",
+            [
+                {"id": "1", "group_id": "g1"},
+                {"id": "2", "group_id": "g2"},
+                {"id": "3", "group_id": "g3"},
+            ],
+        )
+
+        result = await store.fetch_all("items", where={"group_id": {"in": ["g1", "g3"]}})
+        assert {r["id"] for r in result.data} == {"1", "3"}
+
+        empty = await store.fetch_all("items", where={"group_id": {"in": []}})
+        assert empty.data == []
+
+        with pytest.raises(ValueError, match="requires a sequence operand"):
+            await store.fetch_all("items", where={"group_id": {"in": "g1"}})
+
+        await store.shutdown()
+
+
+async def test_aggregate_grouped_json_fields():
+    with TemporaryDirectory() as tmp_dir:
+        store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=tmp_dir + "/aggregate.db"))
+        await store.create_table(
+            "files",
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "store_id": ColumnType.STRING,
+                "file_data": ColumnType.JSON,
+            },
+        )
+        await store.insert(
+            "files",
+            [
+                {"id": "s1:f1", "store_id": "s1", "file_data": {"status": "completed", "usage_bytes": 5_000_000_000}},
+                {"id": "s1:f2", "store_id": "s1", "file_data": {"status": "completed", "usage_bytes": 250}},
+                {"id": "s1:f3", "store_id": "s1", "file_data": {"status": "failed"}},
+                {"id": "s1:f4", "store_id": "s1", "file_data": {"status": "in_progress", "usage_bytes": None}},
+                {"id": "s2:f5", "store_id": "s2", "file_data": {"status": "completed", "usage_bytes": 42}},
+                {"id": "s3:f6", "store_id": "s3", "file_data": {}},
+            ],
+        )
+
+        rows = await store.aggregate(
+            table="files",
+            group_by=["store_id", JsonField("file_data", "status", "string")],
+            aggregates=[
+                Aggregate(func="count", alias="file_count"),
+                Aggregate(func="sum", alias="usage_bytes", column=JsonField("file_data", "usage_bytes", "integer")),
+            ],
+            where={"store_id": {"in": ["s1", "s3", "s_missing"]}},
+        )
+
+        by_key = {(r["store_id"], r["status"]): (r["file_count"], r["usage_bytes"]) for r in rows}
+        assert by_key == {
+            ("s1", "completed"): (2, 5_000_000_250),
+            ("s1", "failed"): (1, 0),
+            ("s1", "in_progress"): (1, 0),
+            ("s3", None): (1, 0),
+        }
+        assert all(isinstance(r["usage_bytes"], int) for r in rows)
+
+        with pytest.raises(ValueError, match="aggregates must be non-empty"):
+            await store.aggregate(table="files", group_by=["store_id"], aggregates=[])
+
+        with pytest.raises(ValueError, match="requires a column"):
+            await store.aggregate(
+                table="files",
+                group_by=["store_id"],
+                aggregates=[Aggregate(func="sum", alias="total")],
+            )
 
         await store.shutdown()
