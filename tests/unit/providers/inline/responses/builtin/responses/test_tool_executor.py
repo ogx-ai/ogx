@@ -17,14 +17,18 @@ from ogx.providers.inline.responses.builtin.responses.tool_executor import (
     _wrap_untrusted_tool_output,
 )
 from ogx_api import (
+    URL,
+    ImageContentItem,
     OpenAIChatCompletionContentPartImageParam,
     OpenAIChatCompletionContentPartTextParam,
     OpenAIChatCompletionToolCall,
     OpenAIChatCompletionToolCallFunction,
     OpenAIImageURL,
     OpenAIResponseInputToolMCP,
+    OpenAIToolMessageParam,
     TextContentItem,
     ToolInvocationResult,
+    _URLOrData,
 )
 
 
@@ -391,3 +395,88 @@ class TestMcpEndpointSsrfValidation:
         assert "server_url is not set" in str(error_exc)
         assert result is None
         invoke_mcp_tool.assert_not_called()
+
+
+class TestToolResultImages:
+    """A tool result with an image (e.g. an MCP screenshot) used to put an image part into
+    the tool message, which is text-only: building it raised a ValidationError and the
+    whole response failed with a 500. Image data is carried as a data URL string in
+    the tool message instead."""
+
+    async def test_mcp_image_result_data_is_carried_as_a_data_url_string(self, tool_executor):
+        content = [
+            TextContentItem(text="Screenshot of https://example.com"),
+            ImageContentItem(image=_URLOrData(url=URL(uri="data:image/png;base64,iVBORw0="))),
+        ]
+        function = SimpleNamespace(name="take_screenshot", arguments="{}")
+        mcp_tool_to_server = {
+            "take_screenshot": OpenAIResponseInputToolMCP(server_label="browser", server_url="https://mcp.example.com")
+        }
+        output_message, input_message = await tool_executor._build_result_messages(
+            function=function,
+            tool_call_id="call_1",
+            item_id="item_1",
+            tool_kwargs={},
+            ctx=None,
+            error_exc=None,
+            result=ToolInvocationResult(content=content),
+            has_error=False,
+            mcp_tool_to_server=mcp_tool_to_server,
+        )
+
+        assert isinstance(input_message, OpenAIToolMessageParam)
+        # Every part must be a text part: an image part here is a ValidationError,
+        # which is what used to fail the whole response.
+        assert all(isinstance(part, OpenAIChatCompletionContentPartTextParam) for part in input_message.content)
+        assert [part.text for part in input_message.content] == [
+            "Screenshot of https://example.com",
+            "data:image/png;base64,iVBORw0=",
+        ]
+        # The mcp_call output carries the highest-priority item: the image, as
+        # its data URL with the MIME type the server reported, when the result
+        # has one (text is carried only when there is no image).
+        assert output_message.type == "mcp_call"
+        assert output_message.output == "data:image/png;base64,iVBORw0="
+        assert output_message.error is None
+
+    async def test_image_result_without_data_url_raises(self, tool_executor):
+        """MCP images arrive from _parse_mcp_result with a data URL; an image item
+        without one is malformed, so rendering it fails loudly instead of guessing
+        a MIME type."""
+        function = SimpleNamespace(name="take_screenshot", arguments="{}")
+        mcp_tool_to_server = {
+            "take_screenshot": OpenAIResponseInputToolMCP(server_label="browser", server_url="https://mcp.example.com")
+        }
+        with pytest.raises(ValueError, match="Failed to render image content item"):
+            await tool_executor._build_result_messages(
+                function=function,
+                tool_call_id="call_1",
+                item_id="item_1",
+                tool_kwargs={},
+                ctx=None,
+                error_exc=None,
+                result=ToolInvocationResult(content=[ImageContentItem(image=_URLOrData(data="iVBORw0="))]),
+                has_error=False,
+                mcp_tool_to_server=mcp_tool_to_server,
+            )
+
+    async def test_text_only_mcp_result_is_carried_as_text(self, tool_executor):
+        function = SimpleNamespace(name="read_page", arguments="{}")
+        mcp_tool_to_server = {
+            "read_page": OpenAIResponseInputToolMCP(server_label="browser", server_url="https://mcp.example.com")
+        }
+        output_message, input_message = await tool_executor._build_result_messages(
+            function=function,
+            tool_call_id="call_1",
+            item_id="item_1",
+            tool_kwargs={},
+            ctx=None,
+            error_exc=None,
+            result=ToolInvocationResult(content=[TextContentItem(text="ok")]),
+            has_error=False,
+            mcp_tool_to_server=mcp_tool_to_server,
+        )
+
+        assert isinstance(input_message, OpenAIToolMessageParam)
+        assert [part.text for part in input_message.content] == ["ok"]
+        assert output_message.error is None

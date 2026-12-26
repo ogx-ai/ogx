@@ -1382,6 +1382,30 @@ class TestThinkingRequestTranslation:
         assert result.reasoning_effort is None
 
 
+def _stream_request(stream: bool | None) -> AnthropicCreateMessageRequest:
+    return AnthropicCreateMessageRequest(
+        model="qwen3-32b",
+        messages=[AnthropicMessage(role="user", content="Hello")],
+        max_tokens=1024,
+        stream=stream,
+    )
+
+
+class TestStreamOptionsTranslation:
+    """Anthropic streams always report usage; OpenAI streams need to be asked for it."""
+
+    def test_streaming_request_requests_usage(self):
+        # Backends that reject the parameter drop it in their adapter
+        # (see OpenAIMixin._add_telemetry_stream_options), not in the translation.
+        result = anthropic_request_to_openai(_stream_request(True))
+        assert result.stream_options == {"include_usage": True}
+
+    @pytest.mark.parametrize("stream", [False, None])
+    def test_non_streaming_request_sends_no_stream_options(self, stream):
+        result = anthropic_request_to_openai(_stream_request(stream))
+        assert result.stream_options is None
+
+
 def _completion(message: SimpleNamespace, finish_reason: str = "stop") -> SimpleNamespace:
     return SimpleNamespace(
         choices=[SimpleNamespace(message=message, finish_reason=finish_reason)],

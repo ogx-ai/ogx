@@ -22,8 +22,13 @@ from ogx.providers.utils.responses.responses_store import (
 )
 from ogx.web_search import WebSearchResult
 from ogx_api import (
+    URL,
     GetConnectorRequest,
+    ImageContentItem,
     OpenAIChatCompletionChunkWithReasoning,
+    TextContentItem,
+    ToolInvocationResult,
+    _URLOrData,
 )
 from ogx_api.openai_responses import (
     OpenAIResponseInputToolFileSearch,
@@ -2269,3 +2274,81 @@ async def test_streamed_interleaved_parallel_call_deltas_route_to_correct_items(
     assert json.loads(reconstructed["call_london"]) == {"city": "London"}
 
     _assert_stream_output_indexes_match_final_output(chunks)
+
+
+@patch("ogx.providers.utils.tools.mcp.invoke_mcp_tool")
+@patch("ogx.providers.inline.responses.builtin.responses.streaming.list_mcp_tools")
+async def test_mcp_tool_image_result_does_not_fail_the_response(
+    mock_list_mcp_tools, mock_invoke_mcp_tool, openai_responses_impl, mock_inference_api
+):
+    """An MCP tool returning an image (e.g. a screenshot) used to fail the whole response:
+    the image part was put into the text-only tool message. The image data is carried as
+    a data URL string in the tool message, so the turn completes and the data survives."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_list_mcp_tools.return_value = ListToolDefsResponse(
+        data=[
+            ToolDef(name="take_screenshot", description="screenshot", input_schema={}, output_schema={}),
+            ToolDef(name="read_page", description="read", input_schema={}, output_schema={}),
+        ]
+    )
+
+    async def fake_invoke(*, tool_name, **kwargs):
+        if tool_name == "take_screenshot":
+            return ToolInvocationResult(
+                content=[
+                    TextContentItem(text="screenshot taken"),
+                    ImageContentItem(image=_URLOrData(url=URL(uri="data:image/png;base64,iVBORw0="))),
+                ]
+            )
+        return ToolInvocationResult(content=[TextContentItem(text="page text")])
+
+    mock_invoke_mcp_tool.side_effect = fake_invoke
+
+    def _tool_call(index: int, call_id: str, name: str) -> ChoiceDeltaToolCall:
+        return ChoiceDeltaToolCall(
+            index=index,
+            id=call_id,
+            function=ChoiceDeltaToolCallFunction(name=name, arguments='{"url": "https://example.com"}'),
+            type="function",
+        )
+
+    async def fake_stream_two_mcp_calls():
+        yield ChatCompletionChunk(
+            id="123",
+            choices=[
+                Choice(
+                    index=0,
+                    delta=ChoiceDelta(
+                        tool_calls=[_tool_call(0, "call_1", "take_screenshot"), _tool_call(1, "call_2", "read_page")]
+                    ),
+                    finish_reason="tool_calls",
+                )
+            ],
+            created=1,
+            model=model,
+            object="chat.completion.chunk",
+        )
+
+    mock_inference_api.openai_chat_completion.side_effect = [fake_stream_two_mcp_calls(), fake_stream()]
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Look at the page",
+            model=model,
+            store=False,
+            tools=[
+                OpenAIResponseInputToolMCP(
+                    server_label="browser", server_url="http://8.8.8.8/mcp", require_approval="never"
+                )
+            ],
+        )
+    )
+
+    assert result.status == "completed"
+    second_messages = mock_inference_api.openai_chat_completion.call_args_list[1].args[0].messages
+    assert [m.role for m in second_messages] == ["user", "assistant", "tool", "tool"]
+    assert [part.text for part in second_messages[2].content] == [
+        "screenshot taken",
+        "data:image/png;base64,iVBORw0=",
+    ]
+    assert [part.text for part in second_messages[3].content] == ["page text"]

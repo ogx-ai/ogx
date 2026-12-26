@@ -177,6 +177,18 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "rerank_model": "sentence-transformers/Qwen/Qwen3-Reranker-0.6B",
         },
     ),
+    # No committed test recordings exist for The Grid AI and CI cannot
+    # record them (no THEGRID_API_KEY), so matrix_excluded keeps this
+    # setup out of ci_matrix.json. Re-enable by adding a thegrid lane
+    # to ci_matrix.json once recordings are committed.
+    "thegrid": Setup(
+        name="thegrid",
+        description="The Grid AI market instruments over its OpenAI-compatible API",
+        matrix_excluded=True,
+        defaults={
+            "text_model": "thegrid/text-standard",
+        },
+    ),
     # Kubernetes-auth access-control lane. Run only by
     # .github/workflows/integration-responses-conversations-auth-tests.yml, which
     # stands up a k8s auth provider the standard runner cannot; matrix_excluded
@@ -643,6 +655,15 @@ SUITE_DEFINITIONS: dict[str, Suite] = {
         default_setup="auth",
     ),
     # Bedrock-specific tests with pre-recorded responses (no live API calls in CI)
+    # The Grid AI serves chat completions only: /v1/completions and /v1/embeddings
+    # both 404 upstream, so the suite is the OpenAI-compatible chat file. Excluded
+    # from the CI matrix via matrix_excluded on its setup (see above) until
+    # recordings are committed.
+    "thegrid": Suite(
+        name="thegrid",
+        roots=["tests/integration/inference/test_openai_completion.py"],
+        default_setup="thegrid",
+    ),
     "bedrock": Suite(
         name="bedrock",
         roots=[

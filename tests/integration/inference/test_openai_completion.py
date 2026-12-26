@@ -48,6 +48,7 @@ def skip_if_model_doesnt_support_openai_completion(client_with_models, model_id)
         "remote::llama-openai-compat",
         "remote::watsonx",  # WatsonX only has /v1/chat/completions, no /v1/completions
         "remote::deepseek",  # DeepSeek does not support /v1/completions
+        "remote::thegrid",  # The Grid AI does not serve /v1/completions
         # api.meta.ai answers /v1/completions with a bare 404
         # ({"error":{"message":"Error code: 404"}}) — muse-spark is
         # chat-completions only.
@@ -122,6 +123,7 @@ def skip_if_doesnt_support_n(client_with_models, model_id):
         "remote::databricks",  # Bad request: parameter "n" must be equal to 1 for streaming mode
         "remote::watsonx",
         "remote::deepseek",  # n > 1 is not supported
+        "remote::thegrid",  # n > 1 is accepted but only one choice is returned
         # Error code: 400 - n must be 1 on serverless. To generate multiple
         # samples, send separate requests.
         "remote::fireworks",

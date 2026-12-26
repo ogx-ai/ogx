@@ -99,7 +99,6 @@ class UserWithValueInList:
     def matches(self, resource: ProtectedResource, user: User) -> bool:
         if user.attributes and self.name in user.attributes:
             return self.value in user.attributes[self.name]
-        print(f"User does not have {self.value} in {self.name}")
         return False
 
     def __repr__(self) -> str:
