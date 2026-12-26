@@ -300,6 +300,7 @@ def _extract_event_message(_, __, event_dict):
         "logger",
         "level",
         "timestamp",
+        "exc_info",
     }
 
     event = event_dict.get("event", "")
@@ -431,6 +432,7 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
         # JSON renderer for production
         formatter = structlog.stdlib.ProcessorFormatter(
             processors=[
+                structlog.processors.format_exc_info,
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 structlog.processors.JSONRenderer(),
             ],
