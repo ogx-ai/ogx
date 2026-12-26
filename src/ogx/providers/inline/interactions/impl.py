@@ -478,18 +478,18 @@ class BuiltinInteractionsImpl(Interactions):
         self,
         content: list[GoogleContentItem],
     ) -> list[dict[str, Any]]:
-        messages: list[dict[str, Any]] = []
+        # A turn may put the user's own text before or between its function results.
+        # OpenAI is stricter: a tool message must follow the assistant message that
+        # requested the call, or another tool message. So the tool messages are emitted
+        # first whatever order the items arrived in, and the text follows as one user message.
+        tool_messages: list[dict[str, Any]] = []
         text_parts: list[str] = []
 
         for item in content:
             if isinstance(item, GoogleTextContent):
                 text_parts.append(item.text)
             elif isinstance(item, GoogleFunctionResponseContent):
-                # Flush any accumulated text as a user message
-                if text_parts:
-                    messages.append({"role": "user", "content": "\n".join(text_parts)})
-                    text_parts = []
-                messages.append(
+                tool_messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": item.call_id or item.id or "",
@@ -497,6 +497,7 @@ class BuiltinInteractionsImpl(Interactions):
                     }
                 )
 
+        messages = tool_messages
         if text_parts:
             messages.append({"role": "user", "content": "\n".join(text_parts)})
 
