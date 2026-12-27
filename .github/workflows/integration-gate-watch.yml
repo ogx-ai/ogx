@@ -33,10 +33,15 @@ name: Integration Tests (Gate Watch)
 #   from the same-run `Integration Tests (PR gate)` job)
 #
 # The job is named `Integration Tests (gate)` — the branch-protection
-# check name the queue waits for on the merge ref. The matrix run
-# itself carries no gate job any more: it would emit a verdict on the
-# same check (a failed matrix would eject the entry before the window
-# could open; a green one would race this verdict).
+# check name the queue waits for on the merge ref.
+#
+# NOTE (activation order): a workflow_run workflow only fires once its
+# file exists on the default branch, so this workflow is DORMANT until
+# this PR lands. Until the follow-up PR removes the matrix run's same-
+# run gate job, that job is the check source on merge refs and this
+# watch merely runs in parallel (its verdict lands on the default-
+# branch run, harmless). After that removal, this watch is the sole
+# verdict — and the in-place rerun rescue described above becomes real.
 #
 # Prerequisite (verified 2026-12-27): workflow_run fires on merge group
 # runs — the record-missing workflow (same trigger shape, no event
