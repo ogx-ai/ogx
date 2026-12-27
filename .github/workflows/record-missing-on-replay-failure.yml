@@ -63,7 +63,10 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.pull_request.number || github.event.workflow_run.run_id }}
+  # The workflow_run payload carries no pull_request object, so group by the
+  # triggering run id (always present): one group per trigger, cancel-in-progress
+  # as a guard against stacked runs of the same trigger.
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
   cancel-in-progress: true
 
 jobs:
@@ -74,9 +77,9 @@ jobs:
     outputs:
       should_dispatch: ${{ steps.run-triage.outputs.should_dispatch }}
       dispatch_json: ${{ steps.run-triage.outputs.dispatch_json }}
-      # The job gate (if:) already guarantees event == pull_request, so the
-      # pull_request context is populated.
-      pr_number: ${{ github.event.workflow_run.pull_request.number }}
+      # The PR number is derived inside the script (the workflow_run payload
+      # carries no pull_request object) and echoed back from the triage step.
+      pr_number: ${{ steps.run-triage.outputs.pr_number }}
     steps:
       # The triage script runs from the base repo (trusted code). The
       # workflow_run event checks out the base repo's default branch by
@@ -98,21 +101,28 @@ jobs:
           # Pass event values via env vars (not ${{ }} interpolation in the
           # command) so that PR-controlled strings cannot inject shell code.
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.run_id }}
+          # The payload fields are .id / .head_branch / .head_sha (no run_id
+          # or pull_request object exists in a workflow_run payload); the PR
+          # number is derived in the script from the head owner + branch.
+          RUN_ID: ${{ github.event.workflow_run.id }}
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_request.number }}
-          PR_HEAD_REF: ${{ github.event.workflow_run.pull_request.head.ref }}
+          PR_HEAD_REF: ${{ github.event.workflow_run.head_branch }}
           PR_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
-          PR_HEAD_SHA: ${{ github.event.workflow_run.pull_request.head.sha }}
+          PR_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          PR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           # --no-project: the script only needs httpx2 (log and trees API
           # fetches) and pydantic (the Setup model in suites.py), so use a
           # throwaway env instead of a full project sync; triage is CPU-only.
           uv run --no-project --with httpx2,pydantic python scripts/recording_triage.py > triage-output.json
           PLAN=$(jq -c '.plan' triage-output.json)
+          PR_NUMBER=$(jq -r '.pr_number' triage-output.json)
           SHOULD_DISPATCH=$(echo "$PLAN" | jq -r '.should_dispatch')
-          echo "should_dispatch=${SHOULD_DISPATCH}" >> "$GITHUB_OUTPUT"
-          echo "dispatch_json=${PLAN}" >> "$GITHUB_OUTPUT"
+          {
+            echo "should_dispatch=${SHOULD_DISPATCH}"
+            echo "dispatch_json=${PLAN}"
+            echo "pr_number=${PR_NUMBER}"
+          } >> "$GITHUB_OUTPUT"
 
           {
             echo "## Recording-missing triage"
