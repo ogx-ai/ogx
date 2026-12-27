@@ -54,6 +54,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
 # Make the repo root importable so the single source of truth for
 # secret-free setups (tests/integration/suites.py) can be imported when the
@@ -594,14 +595,40 @@ def existing_recording_hashes(repo: str, head_sha: str, token: str) -> set[str]:
     return _recording_stems_to_hashes(stems)
 
 
+def open_pr_for_head(repo: str, head_owner: str, head_branch: str, head_sha: str, token: str) -> dict:
+    """Find the open PR whose head is the triggering run's branch.
+
+    The workflow_run event payload carries no pull_request object, so the PR
+    is derived from the head owner + branch (both in the payload). The pulls
+    API head filter is <owner-login>:<branch>; the fork owner's login is used
+    for fork PRs and the base owner's for same-repo PRs (both forms verified
+    against live PRs).
+    """
+    head = quote(f"{head_owner}:{head_branch}", safe="")
+    url = f"https://api.github.com/repos/{repo}/pulls?state=open&head={head}&per_page=5"
+    prs = json.loads(_fetch(url, token))
+    for pr in prs:
+        if pr.get("head", {}).get("sha") == head_sha:
+            return pr
+    if len(prs) == 1:
+        # The branch's head may have moved past the replay run's head sha
+        # (a push between replay start and triage); the branch has one open
+        # PR, so take it.
+        return prs[0]
+    raise RuntimeError(f"Failed to find a single open PR for head {head_owner}:{head_branch} at {head_sha}")
+
+
 def main() -> int:
     repo = os.environ["REPO"]
     run_id = os.environ["RUN_ID"]
     token = os.environ["GITHUB_TOKEN"]
-    pr_number = os.environ.get("PR_NUMBER", "")
-    pr_head_ref = os.environ.get("PR_HEAD_REF", "")
+    pr_head_ref = os.environ["PR_HEAD_REF"]
     pr_head_repo = os.environ.get("PR_HEAD_REPO", "")
+    pr_head_owner = os.environ["PR_HEAD_OWNER"]
     pr_head_sha = os.environ["PR_HEAD_SHA"]
+
+    pr = open_pr_for_head(repo, pr_head_owner, pr_head_ref, pr_head_sha, token)
+    pr_number = str(pr["number"])
 
     failed_jobs = fetch_failed_jobs(repo, run_id, token)
     events: list[MissEvent] = []
