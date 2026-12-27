@@ -1,31 +1,29 @@
-# Auto-records missing integration test recordings when PRs are opened or updated.
-# Records for multiple providers (ollama, gpt, azure, etc.) and uploads recordings as artifacts.
+# Records missing integration test recordings on demand — workflow_dispatch
+# only, never automatically on pull_request events. Records for multiple
+# providers (ollama, gpt, azure, etc.) and uploads recordings as artifacts.
 # A companion workflow (commit-recordings.yml) commits the artifacts back to the PR.
 # Expandable: add new providers by adding entries to the providers matrix.
 #
-# SECURITY NOTE: This workflow uses pull_request (not pull_request_target) for security.
+# The serial pipeline: a failed replay run is triaged by
+# record-missing-on-replay-failure.yml, which dispatches this workflow with a
+# lanes_json filter naming exactly the lanes and tests to record; the resulting
+# recordings commit re-runs the replay. (The former parallel pull_request
+# auto-trigger raced the replay — an expected red replay plus a redundant
+# second record run per test addition — and was removed in its favor.)
+#
 # Security measures:
 # 1. Runs with read-only permissions (no write access to repo or secrets exposure)
-# 2. Only ollama variants run automatically on pull_request (no secrets needed)
-# 3. API key providers (gpt, azure) and the k8s auth lane only run via
-#    manual workflow_dispatch
-# 4. Fork PRs with API key providers are blocked (prevents secret theft)
-# 5. Recordings uploaded as artifacts; companion workflow handles commits
+# 2. The triage dispatch is secret-free providers only (allowlist derives from
+#    the Setup.secret_free flags in tests/integration/suites.py); API key
+#    providers (gpt, azure) and the k8s auth lane only run via manual
+#    workflow_dispatch
+# 3. The Vertex AI lane is hard-blocked for fork PRs (no cloud credentials)
+# 4. Recordings uploaded as artifacts; companion workflow handles commits
 name: Integration Tests (Record)
 
-run-name: Auto-record missing test recordings for PR #${{ github.event.pull_request.number || inputs.pr_number || github.run_number }}${{ inputs.inference_mode == 'record' && ' (forced re-record)' || '' }}
+run-name: "Record missing test recordings for PR #${{ inputs.pr_number || github.run_number }}${{ inputs.inference_mode == 'record' && ' (forced re-record)' || '' }}"
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - 'tests/integration/**'
-      - 'src/ogx/**'
-      - '!src/ogx_ui/**'
-      # Exclude recordings to prevent a feedback loop with commit-recordings.yml:
-      # that workflow pushes recordings back to the PR branch, which would
-      # otherwise re-trigger this workflow via pull_request: synchronize.
-      - '!tests/integration/**/recordings/**'
   workflow_dispatch:
     inputs:
       pr_number:
@@ -52,6 +50,11 @@ on:
         type: string
         required: false
         default: ''
+      lanes_json:
+        description: 'JSON array of {"setup","suite","pattern"} lane filters produced by the record-missing triage. When non-empty it overrides providers/pattern: only the listed (setup, suite) matrix lanes run, each narrowed to its lane pattern ("" = whole suite).'
+        type: string
+        required: false
+        default: ''
       commit_mode:
         description: 'How to land recordings: pr (commit to PR branch), branch (open a new PR against the dispatched branch), none (artifacts only). Leave blank to auto-select.'
         type: string
@@ -66,7 +69,7 @@ on:
         default: record-if-missing
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr_number || github.run_number }}
+  group: ${{ github.workflow }}-${{ inputs.pr_number || github.run_number }}
   cancel-in-progress: true
 
 # Read-only permissions - no write access
@@ -77,7 +80,7 @@ permissions:
   id-token: write
 
 jobs:
-  # Compute PR information for both pull_request and workflow_dispatch
+  # Compute PR information for the dispatched run
   compute-pr-info:
     runs-on: ubuntu-latest
     outputs:
@@ -89,13 +92,15 @@ jobs:
       providers_to_run: ${{ steps.compute.outputs.providers_to_run }}
       commit_mode: ${{ steps.compute.outputs.commit_mode }}
     steps:
+      # No checkout here on purpose: this job only queries the GitHub API and
+      # echoes results — it must never execute or even read files from the
+      # dispatched ref or the PR head.
       - name: Compute PR metadata
         id: compute
         env:
           GH_TOKEN: ${{ github.token }}
           # Pass attacker-controllable values via env vars to prevent code injection.
           # Never interpolate these directly in shell with ${{ }} syntax.
-          EVENT_NAME: ${{ github.event_name }}
           INPUT_PR_NUMBER: ${{ inputs.pr_number }}
           INPUT_PROVIDERS: ${{ inputs.providers }}
           INPUT_COMMIT_MODE: ${{ inputs.commit_mode }}
@@ -103,33 +108,21 @@ jobs:
           REPO: ${{ github.repository }}
           REF_NAME: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
-          PR_NUMBER_EVENT: ${{ github.event.pull_request.number }}
-          PR_HEAD_REF_EVENT: ${{ github.event.pull_request.head.ref }}
-          PR_HEAD_SHA_EVENT: ${{ github.event.pull_request.head.sha }}
-          PR_HEAD_REPO_EVENT: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ -n "$INPUT_PR_NUMBER" ]; then
-              # Fetch PR info via API
-              PR_DATA=$(gh pr view "$INPUT_PR_NUMBER" --repo "$REPO" --json number,headRefName,headRefOid,headRepository,headRepositoryOwner)
-              PR_NUMBER="$INPUT_PR_NUMBER"
-              HEAD_REF=$(echo "$PR_DATA" | jq -r '.headRefName')
-              HEAD_SHA=$(echo "$PR_DATA" | jq -r '.headRefOid')
-              # headRepository.nameWithOwner can be empty for fork PRs, so construct it manually
-              HEAD_REPO=$(echo "$PR_DATA" | jq -r '"\(.headRepositoryOwner.login)/\(.headRepository.name)"')
-            else
-              # Use current branch
-              PR_NUMBER="manual"
-              HEAD_REF="$REF_NAME"
-              HEAD_SHA="$SHA"
-              HEAD_REPO="$REPO"
-            fi
+          if [ -n "$INPUT_PR_NUMBER" ]; then
+            # Fetch PR info via API
+            PR_DATA=$(gh pr view "$INPUT_PR_NUMBER" --repo "$REPO" --json number,headRefName,headRefOid,headRepository,headRepositoryOwner)
+            PR_NUMBER="$INPUT_PR_NUMBER"
+            HEAD_REF=$(echo "$PR_DATA" | jq -r '.headRefName')
+            HEAD_SHA=$(echo "$PR_DATA" | jq -r '.headRefOid')
+            # headRepository.nameWithOwner can be empty for fork PRs, so construct it manually
+            HEAD_REPO=$(echo "$PR_DATA" | jq -r '"\(.headRepositoryOwner.login)/\(.headRepository.name)"')
           else
-            # pull_request event
-            PR_NUMBER="$PR_NUMBER_EVENT"
-            HEAD_REF="$PR_HEAD_REF_EVENT"
-            HEAD_SHA="$PR_HEAD_SHA_EVENT"
-            HEAD_REPO="$PR_HEAD_REPO_EVENT"
+            # Use current branch
+            PR_NUMBER="manual"
+            HEAD_REF="$REF_NAME"
+            HEAD_SHA="$SHA"
+            HEAD_REPO="$REPO"
           fi
 
           BASE_REPO="$REPO"
@@ -140,7 +133,7 @@ jobs:
           fi
 
           # Determine how recordings should land.
-          # - PR-targeted runs (pull_request event, or dispatch with a pr_number) commit to the PR branch.
+          # - Dispatch with a pr_number commits to the PR branch.
           # - Dispatch on a branch with no PR (e.g. main) opens a new PR with the refreshed recordings.
           # An explicit commit_mode input overrides the auto-selection.
           if [ -n "$INPUT_COMMIT_MODE" ]; then
@@ -151,19 +144,12 @@ jobs:
             COMMIT_MODE="pr"
           fi
 
-          # Determine which providers to run
-          # Security: For pull_request, only run secret-free providers (ollama variants,
-          # llama-cpp-server, vllm, sglang and text-embeddings-inference, which record against
-          # locally-started servers)
-          # Manual workflow_dispatch uses input providers (defaults to API providers)
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            PROVIDERS="$INPUT_PROVIDERS"
-          else
-            # Auto-trigger on PR: only secret-free providers (no secrets exposed to any PR).
-            # web-search-placeholder is keyless (the Tavily key is scoped to the
-            # web-search-tavily lane, which stays dispatch-only), so it runs here too.
-            PROVIDERS="ollama,ollama-systemone,llama-cpp-server,llama-cpp-server-systemone,vllm,vllm-systemone,sglang,sglang-systemone,text-embeddings-inference,web-search-placeholder"
-          fi
+          # Determine which providers to run. The dispatch input is the sole
+          # source: triage dispatches carry the secret-free intersection
+          # computed by scripts/recording_triage.py (allowlist derived from the
+          # Setup.secret_free flags in tests/integration/suites.py); manual
+          # dispatches default to the API providers.
+          PROVIDERS="$INPUT_PROVIDERS"
 
           {
             echo "pr_number=${PR_NUMBER}"
@@ -335,7 +321,7 @@ jobs:
           # model-driven search round-trip against one live backend using that
           # backend's real API key (recorded in the lane's env block below); the
           # placeholder lane records the keyless fallback. They need secrets, so
-          # they only run via workflow_dispatch (never on pull_request). The repo
+          # they only run via manual workflow_dispatch. The repo
           # only provisions a TAVILY_SEARCH_API_KEY secret, so only the Tavily and
           # placeholder lanes are active; the commented lanes are re-enabled by
           # uncommenting the entry (and the matching env key below) once the
@@ -369,23 +355,61 @@ jobs:
         id: should_run
         env:
           PROVIDERS_TO_RUN: ${{ needs.compute-pr-info.outputs.providers_to_run }}
+          LANES_JSON: ${{ inputs.lanes_json }}
           CURRENT_PROVIDER: ${{ matrix.provider.setup }}
-          EVENT_NAME: ${{ github.event_name }}
+          CURRENT_SUITE: ${{ matrix.provider.suite }}
         run: |
           # Trim whitespace and normalize to comma-separated list
           PROVIDERS=$(echo "$PROVIDERS_TO_RUN" | tr -d ' ')
           CURRENT="$CURRENT_PROVIDER"
 
-          CPU_FEATURE=amx_tile
-
-          if [[ ",$PROVIDERS," == *",$CURRENT,"* && "$CURRENT" == sglang* ]] && ! grep -qw "$CPU_FEATURE" /proc/cpuinfo; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "SGLang recording skipped for $CURRENT: this runner lacks $CPU_FEATURE. Re-run this job to request a supported runner. No recordings were produced." >> "$GITHUB_STEP_SUMMARY"
-            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-              echo "::error::Failed to record $CURRENT: this runner lacks $CPU_FEATURE. Re-run this job on a supported runner."
+          # Triage dispatches carry a per-lane filter list (setup, suite,
+          # pattern). When present it is the only lane selection; providers is
+          # still sent alongside (for reporting and the sglang CPU gate below)
+          # but does not select lanes.
+          LANES_IN_LIST=0
+          if [ -n "${LANES_JSON:-}" ] && [ "${LANES_JSON:-[]}" != "[]" ]; then
+            if ! echo "${LANES_JSON}" | jq -e 'type == "array"' >/dev/null 2>&1; then
+              echo "::error::Failed to parse lanes_json: not valid JSON; aborting."
               exit 1
             fi
-            echo "::warning::Skipping $CURRENT recording because this runner lacks $CPU_FEATURE. Re-run this job to request another runner."
+            if echo "${LANES_JSON}" | jq -e --arg s "$CURRENT" '[.[] | select(.setup == $s)] | length > 0' >/dev/null 2>&1; then
+              LANES_IN_LIST=1
+            fi
+          fi
+
+          CPU_FEATURE=amx_tile
+
+          if [[ ( ",$PROVIDERS," == *",$CURRENT,"* || "$LANES_IN_LIST" == "1" ) && "$CURRENT" == sglang* ]] && ! grep -qw "$CPU_FEATURE" /proc/cpuinfo; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "SGLang recording skipped for $CURRENT: this runner lacks $CPU_FEATURE. Re-run this job to request a supported runner. No recordings were produced." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Failed to record $CURRENT: this runner lacks $CPU_FEATURE. Re-run this job on a supported runner."
+            exit 1
+          fi
+
+          if [ "$LANES_IN_LIST" == "1" ]; then
+            # Match the exact (setup, suite) lane and take its per-lane
+            # pattern. Tab-separated count/pattern line: read(1) splits on the
+            # tab, the remainder (patterns contain " or ") stays intact.
+            MATCH_LINE=$(echo "${LANES_JSON}" | jq -r --arg s "$CURRENT" --arg su "$CURRENT_SUITE" \
+              '[.[] | select(.setup == $s and .suite == $su)] | "\(length)\t\(.[0].pattern // "")"')
+            LANE_COUNT="${MATCH_LINE%%$'\t'*}"
+            LANE_PATTERN="${MATCH_LINE#*$'\t'}"
+            if [ "$LANE_COUNT" == "0" ]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "Skipping $CURRENT/$CURRENT_SUITE: not in the triage lane list"
+              exit 0
+            fi
+            # Patterns come from the triage script's test-name grammar only;
+            # re-validate the charset here so a malformed dispatch input can
+            # never reach pytest unvalidated (last line of defense).
+            if [ -n "$LANE_PATTERN" ] && ! echo "$LANE_PATTERN" | grep -Eq '^[A-Za-z0-9_]+( or [A-Za-z0-9_]+)*$'; then
+              echo "::error::Failed to validate the lane pattern for $CURRENT/$CURRENT_SUITE; aborting the lane."
+              exit 1
+            fi
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "lane_pattern=$LANE_PATTERN" >> "$GITHUB_OUTPUT"
+            echo "Recording lane $CURRENT/$CURRENT_SUITE with pattern: ${LANE_PATTERN:-<whole suite>}"
             exit 0
           fi
 
@@ -410,28 +434,6 @@ jobs:
           repository: ${{ needs.compute-pr-info.outputs.pr_head_repo }}
           ref: ${{ needs.compute-pr-info.outputs.pr_head_sha }}
           fetch-depth: 0
-
-      # Pre-run verification: the test suite may only run against the exact
-      # commit this run was created for. The reference is the run record from
-      # the GitHub API (fixed at run creation), cross-checked against the
-      # event payload, not the fork-supplied pr-info artifact. On mismatch
-      # (e.g. the branch moved after the run was created) abort before any
-      # fork-supplied code runs and before the cloud credential exchange below.
-      - name: Verify checked-out commit matches the recorded run
-        if: steps.should_run.outputs.run == 'true' && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
-          RECORDED_SHA="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq .head_sha)"
-          if [ -z "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$EVENT_HEAD_SHA" ]; then
-            echo "::error::Failed to verify the checked-out commit ${CHECKED_OUT_SHA} against the recorded run's commit ${RECORDED_SHA} (event: ${EVENT_HEAD_SHA}); refusing to run the test suite."
-            exit 1
-          fi
-          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
 
       - name: Authenticate to Google Cloud (Vertex AI)
         id: vertex_auth
@@ -523,7 +525,9 @@ jobs:
           inference-mode: ${{ inputs.inference_mode || 'record-if-missing' }}
           suite: ${{ inputs.suite || matrix.provider.suite }}
           subdirs: ${{ inputs.subdirs || '' }}
-          pattern: ${{ inputs.pattern || '' }}
+          # Triage dispatches: per-lane pattern from the matched lane entry
+          # ("" = whole suite). Legacy dispatches: the global pattern input.
+          pattern: ${{ inputs.lanes_json != '' && steps.should_run.outputs.lane_pattern || inputs.pattern || '' }}
           # Don't commit here - upload as artifacts instead
           skip-commit: 'true'
 
@@ -555,27 +559,6 @@ jobs:
           repository: ${{ needs.compute-pr-info.outputs.pr_head_repo }}
           ref: ${{ needs.compute-pr-info.outputs.pr_head_sha }}
           fetch-depth: 0
-
-      # Pre-run verification: the test suite may only run against the exact
-      # commit this run was created for. The reference is the run record from
-      # the GitHub API (fixed at run creation), cross-checked against the
-      # event payload, not the fork-supplied pr-info artifact. On mismatch
-      # abort before the fork-supplied setup action and auth tests below.
-      - name: Verify checked-out commit matches the recorded run
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          CHECKED_OUT_SHA="$(git rev-parse HEAD)"
-          RECORDED_SHA="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq .head_sha)"
-          if [ -z "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$RECORDED_SHA" ] || [ "$CHECKED_OUT_SHA" != "$EVENT_HEAD_SHA" ]; then
-            echo "::error::Failed to verify the checked-out commit ${CHECKED_OUT_SHA} against the recorded run's commit ${RECORDED_SHA} (event: ${EVENT_HEAD_SHA}); refusing to run the test suite."
-            exit 1
-          fi
-          echo "Checked-out commit matches the recorded run: ${CHECKED_OUT_SHA}"
 
       - name: Install dependencies
         uses: ./.github/actions/setup-runner

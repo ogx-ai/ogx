@@ -229,24 +229,27 @@ cat recordings/responses/abc123.json | jq '.'
 
 ### Re-recording Tests
 
-#### Automated Re-recording (Recommended)
+#### Automatic Re-recording on Replay Failure (Recommended)
 
-When you open a PR with new or modified tests, the recording workflow automatically:
+When a replay run fails because a test recording is missing (e.g. a PR with
+new or modified tests), the triage workflow
+(`record-missing-on-replay-failure.yml`) automatically:
 
-1. Detects missing test recordings
-2. Records them using ollama (no API keys needed)
+1. Parses the failed jobs' logs for "Recording not found" misses
+2. Dispatches a record run narrowed to exactly the affected lanes and tests
+   (secret-free ollama-based lanes, no API keys needed)
 3. Commits the recordings back to your PR
 
-The workflow uses two steps for security:
+The record workflow uses two steps for security:
 
 - Step 1: Runs tests with read-only permissions and uploads recordings as artifacts
 - Step 2: Commits recordings from artifacts (only runs trusted base repo code with write permissions)
 
 **For PR authors:**
 
-- Just open a PR with test changes - that's it!
+- Nothing to do — PRs with new or modified tests get recorded automatically
 - Works for both same-repo and fork PRs (if "Allow edits from maintainers" is enabled)
-- Recording commits trigger tests again in replay mode to validate the recordings work
+- Recording commits trigger the replay tests again to validate the recordings work
 
 **For maintainers** - recording with providers requiring API keys (gpt, azure, bedrock):
 
@@ -286,14 +289,14 @@ gh workflow run record-integration-tests.yml \
   -f pr_number=1234 -f providers="vllm" -f inference_mode=record
 ```
 
-Note that `record` overwrites all existing recordings for the selected provider/suite, producing a large recording diff on the PR branch. This option is only available via `workflow_dispatch`; `pull_request`-triggered runs always use `record-if-missing`.
+Note that `record` overwrites all existing recordings for the selected provider/suite, producing a large recording diff on the PR branch. This option is only available via manual `workflow_dispatch`; the replay-failure triage always dispatches `record-if-missing`.
 
 **Available providers:**
 
-- `ollama` - No API keys (auto-runs on PRs)
-- `llama-cpp-server` - No API keys (auto-runs on PRs)
-- `vllm` - No API keys (auto-runs on PRs; installed natively from a pinned CPU wheel)
-- `text-embeddings-inference` - No API keys (auto-runs on PRs)
+- `ollama` - No API keys (secret-free; triage-dispatchable)
+- `llama-cpp-server` - No API keys (secret-free; triage-dispatchable)
+- `vllm` - No API keys (secret-free; triage-dispatchable; installed natively from a pinned CPU wheel)
+- `text-embeddings-inference` - No API keys (secret-free; triage-dispatchable)
 - `gpt` - OpenAI (requires `OPENAI_API_KEY` secret)
 - `azure` - Azure OpenAI (requires `AZURE_API_KEY`, `AZURE_API_BASE` secrets)
 - `bedrock` - AWS Bedrock (requires `AWS_BEARER_TOKEN_BEDROCK` secret)

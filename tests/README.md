@@ -74,26 +74,27 @@ You must be careful when re-recording. CI workflows assume a specific setup for 
 
 #### Remote Re-recording (Recommended)
 
-**For easier re-recording without local setup**, use the automated recording workflow:
+**For easier re-recording without local setup**, use the recording workflow.
+PRs need no action: a replay run that fails on missing recordings is triaged
+by `record-missing-on-replay-failure.yml` into a targeted record run
+automatically. You can also dispatch the workflow yourself:
 
 ```bash
-# Automated: just open a PR with test changes - recordings are auto-recorded!
-
-# Manual: record for a specific PR with specific providers
+# Record for a specific PR with specific providers
 gh workflow run record-integration-tests.yml -f pr_number=1234 -f providers="gpt,azure"
 
-# Manual: record with specific subdirs or pattern
+# Record with specific subdirs or pattern
 gh workflow run record-integration-tests.yml -f pr_number=1234 -f subdirs="agents,inference"
 ```
 
 This workflow:
 
 - Runs in GitHub Actions - no local Ollama setup required
-- Auto-triggers on PRs that change tests or source code
+- Dispatch-driven: manual dispatch, or automatically by the replay-failure triage
 - Works from forks (auto-pushes if "Allow edits from maintainers" is enabled, otherwise uploads artifacts)
 - Commits recordings back to your branch
 
-**Supported providers:** `ollama` (auto), `gpt`, `azure`, `bedrock` (manual trigger)
+**Supported providers:** `ollama`, `gpt`, `azure`, `bedrock`
 
 ### Architecture Context
 
