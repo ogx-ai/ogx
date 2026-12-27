@@ -296,15 +296,14 @@ def test_function_name(test_context: str) -> str | None:
     return match.group(0).removeprefix("::") if match else None
 
 
-def existing_recording_hashes(repo_root: Path) -> set[str]:
-    """Collect every request hash that has a recording file on the branch.
+def _recording_stems_to_hashes(stems: list[str]) -> set[str]:
+    """Convert recordings filenames (without extension) to request hashes.
 
-    Mirrors the on-disk layout: tests/integration/**/recordings/<hash>.json,
-    plus the model-list variant models-<hash>-<digest>.json.
+    Mirrors the on-disk layout: <hash>.json plus the model-list variant
+    models-<hash>-<digest>.json.
     """
     hashes: set[str] = set()
-    for path in Path(repo_root).glob("tests/integration/**/recordings/*.json"):
-        stem = path.stem
+    for stem in stems:
         if stem.startswith("models-"):
             # models-<hash>-<digest>
             middle = stem[len("models-") :]
@@ -540,6 +539,61 @@ def fetch_job_logs(repo: str, job_id: str, token: str) -> str:
     return response.text
 
 
+def _find_entry(entries: list[dict], name: str) -> dict | None:
+    for entry in entries:
+        if entry.get("path") == name:
+            return entry
+    return None
+
+
+def recordings_tree_shas(repo: str, head_sha: str, token: str) -> list[str]:
+    """Tree shas of every recordings/ directory under tests/integration/.
+
+    The PR head is read through the git trees API instead of a checkout:
+    GitHub mirrors fork commits into the base repo's object store, so the
+    walk works from the base repo with contents:read and no fork data ever
+    reaches the runner. The layout is flat (tests/integration/<suite>/
+    recordings, plus the top-level tests/integration/recordings); each
+    suite directory costs one cheap probe call.
+    """
+    base = f"https://api.github.com/repos/{repo}/git/trees"
+    root = _find_entry(json.loads(_fetch(f"{base}/{head_sha}", token)).get("tree", []), "tests")
+    if root is None or root.get("type") != "tree":
+        raise RuntimeError(f"Failed to find tests/ in the PR head tree {head_sha}")
+    integration = _find_entry(json.loads(_fetch(f"{base}/{root['sha']}", token)).get("tree", []), "integration")
+    if integration is None or integration.get("type") != "tree":
+        raise RuntimeError("Failed to find tests/integration/ in the PR head tree")
+    entries = json.loads(_fetch(f"{base}/{integration['sha']}", token)).get("tree", [])
+    shas: list[str] = []
+    top = _find_entry(entries, "recordings")
+    if top is not None and top.get("type") == "tree":
+        shas.append(top["sha"])
+    for entry in entries:
+        if entry.get("type") != "tree" or entry.get("path") == "recordings":
+            continue
+        sub = _find_entry(json.loads(_fetch(f"{base}/{entry['sha']}", token)).get("tree", []), "recordings")
+        if sub is not None and sub.get("type") == "tree":
+            shas.append(sub["sha"])
+    return shas
+
+
+def existing_recording_hashes(repo: str, head_sha: str, token: str) -> set[str]:
+    """Collect every request hash that has a recording file on the branch.
+
+    Reads the branch through the git trees API (no checkout); see
+    recordings_tree_shas(). Mirrors the on-disk layout:
+    tests/integration/**/recordings/<hash>.json, plus the model-list variant
+    models-<hash>-<digest>.json.
+    """
+    base = f"https://api.github.com/repos/{repo}/git/trees"
+    stems: list[str] = []
+    for tree_sha in recordings_tree_shas(repo, head_sha, token):
+        for entry in json.loads(_fetch(f"{base}/{tree_sha}", token)).get("tree", []):
+            if entry.get("type") == "blob" and entry["path"].endswith(".json"):
+                stems.append(Path(entry["path"]).stem)
+    return _recording_stems_to_hashes(stems)
+
+
 def main() -> int:
     repo = os.environ["REPO"]
     run_id = os.environ["RUN_ID"]
@@ -547,14 +601,14 @@ def main() -> int:
     pr_number = os.environ.get("PR_NUMBER", "")
     pr_head_ref = os.environ.get("PR_HEAD_REF", "")
     pr_head_repo = os.environ.get("PR_HEAD_REPO", "")
-    head_root = Path(os.environ["REPO_ROOT"])
+    pr_head_sha = os.environ["PR_HEAD_SHA"]
 
     failed_jobs = fetch_failed_jobs(repo, run_id, token)
     events: list[MissEvent] = []
     for job_name, job_id in failed_jobs:
         events.extend(parse_miss_events(fetch_job_logs(repo, job_id, token), job_name=job_name))
 
-    existing = existing_recording_hashes(head_root)
+    existing = existing_recording_hashes(repo, pr_head_sha, token)
     plan = build_plan(events, existing, failed_jobs=[name for name, _ in failed_jobs])
 
     report = {
