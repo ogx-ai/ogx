@@ -25,6 +25,7 @@ from recording_triage import (  # noqa: E402
     build_plan,
     existing_recording_hashes,
     lane_from_job_name,
+    open_pr_for_head,
     parse_miss_events,
 )
 from recording_triage import (
@@ -129,6 +130,66 @@ class TestTestFunctionName:
 
     def test_no_test(self):
         assert extract_test_function_name("no-test-here") is None
+
+
+class TestOpenPrForHead:
+    def _fake_fetch(self, prs: list[dict]):
+        def fake_fetch(url: str, token: str) -> str:
+            assert "/pulls?state=open&head=" in url
+            return json.dumps(prs)
+
+        return fake_fetch
+
+    def test_exact_sha_match(self, monkeypatch):
+        prs = [
+            {"number": 1, "head": {"sha": "old", "ref": "b"}},
+            {"number": 2, "head": {"sha": "new", "ref": "b"}},
+        ]
+        monkeypatch.setattr("recording_triage._fetch", self._fake_fetch(prs))
+        got = open_pr_for_head("org/repo", "owner", "b", "new", "tok")
+        assert got["number"] == 2
+
+    def test_single_pr_sha_moved(self, monkeypatch):
+        # The branch's head moved past the replay run's head sha.
+        prs = [{"number": 7, "head": {"sha": "later", "ref": "b"}}]
+        monkeypatch.setattr("recording_triage._fetch", self._fake_fetch(prs))
+        got = open_pr_for_head("org/repo", "owner", "b", "replay-head", "tok")
+        assert got["number"] == 7
+
+    def test_no_prs_raises(self, monkeypatch):
+        monkeypatch.setattr("recording_triage._fetch", self._fake_fetch([]))
+        with pytest.raises(RuntimeError):
+            open_pr_for_head("org/repo", "owner", "b", "sha", "tok")
+
+    def test_multiple_prs_no_sha_match_raises(self, monkeypatch):
+        prs = [
+            {"number": 1, "head": {"sha": "a", "ref": "b"}},
+            {"number": 2, "head": {"sha": "c", "ref": "b"}},
+        ]
+        monkeypatch.setattr("recording_triage._fetch", self._fake_fetch(prs))
+        with pytest.raises(RuntimeError):
+            open_pr_for_head("org/repo", "owner", "b", "d", "tok")
+
+
+class TriageWorkflowEnvFields:
+    """Regression: the triage step's env block must only reference fields
+    that exist in a workflow_run payload (run_id and pull_request do not,
+    and silently evaluate to empty strings)."""
+
+    def _env_block(self) -> str:
+        path = Path(__file__).resolve().parents[2] / ".github/workflows/record-missing-on-replay-failure.yml"
+        text = path.read_text()
+        start = text.index("id: run-triage")
+        end = text.index("run: |", start)
+        return text[start:end]
+
+    def test_only_payload_fields(self):
+        env_block = self._env_block()
+        assert "workflow_run.pull_request" not in env_block
+        assert "workflow_run.run_id" not in env_block
+        assert "workflow_run.id" in env_block
+        assert "workflow_run.head_sha" in env_block
+        assert "head_repository.owner.login" in env_block
 
 
 class TestRecordingStems:
