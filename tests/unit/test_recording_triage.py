@@ -7,6 +7,8 @@
 """Tests for scripts/recording_triage.py (the on-demand record-if-missing triage)."""
 
 import json
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -171,7 +173,7 @@ class TestOpenPrForHead:
             open_pr_for_head("org/repo", "owner", "b", "d", "tok")
 
 
-class TriageWorkflowEnvFields:
+class TestTriageWorkflowEnvFields:
     """Regression: the triage step's env block must only reference fields
     that exist in a workflow_run payload (run_id and pull_request do not,
     and silently evaluate to empty strings)."""
@@ -190,6 +192,52 @@ class TriageWorkflowEnvFields:
         assert "workflow_run.id" in env_block
         assert "workflow_run.head_sha" in env_block
         assert "head_repository.owner.login" in env_block
+
+
+class TestTriageWorkflowShellSyntax:
+    """Regression: shell quoting in the record-missing workflow's run scripts.
+
+    Both failure classes were latent until the canary ran the pipeline end
+    to end (2026-12-27):
+
+    1. A pipe inside ${...} (e.g. ${PLAN | jq ...}) is invalid bash
+       ("bad substitution"); only $( ... ) may pipe.
+    2. A single-quoted segment ending in word-boundary "#" (as in
+       contains("PR #"'"${PR_NUMBER}"'...)) trips a bash parsing quirk
+       that leaves the adjacent double quotes literal, so the constructed
+       jq program is malformed (contains("PR #"7329")).
+    """
+
+    def _workflow_text(self) -> str:
+        path = Path(__file__).resolve().parents[2] / ".github/workflows/record-missing-on-replay-failure.yml"
+        return path.read_text()
+
+    def test_no_pipe_inside_brace_expansion(self):
+        # ${... | ...} is a runtime "bad substitution" in bash; piping
+        # requires $(...).
+        assert re.search(r"\$\{[^}]*\|[^}]*\}", self._workflow_text()) is None
+
+    def test_dispatch_wait_jq_program(self):
+        # Evaluate the exact jq construction from the dispatch wait step
+        # under bash (gh stubbed to echo the program) and validate the
+        # result with the real jq.
+        text = self._workflow_text()
+        m = re.search(r"PR_TITLE_FILTER=.*?length'\)", text, re.DOTALL)
+        assert m is not None, "jq construction not found in the dispatch wait step"
+        script = (
+            'gh() { while [ $# -gt 0 ]; do if [ "$1" = "--jq" ]; then '
+            "printf '%s\\n' \"$2\"; return 0; fi; shift; done; }\n"
+            "REPO=ogx-ai/ogx\n"
+            "PR_NUMBER=42\n" + m.group(0) + '\nprintf "%s\\n" "$IN_PROGRESS"\n'
+        )
+        result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        program = result.stdout.strip().splitlines()[-1]
+        assert '"PR #42"' in program
+        assert '#"' not in program
+        check = subprocess.run(["jq", program], input='{"workflow_runs": []}', capture_output=True, text=True)
+        assert check.returncode == 0, check.stderr
+        assert check.stdout.strip() == "0"
 
 
 class TestRecordingStems:
