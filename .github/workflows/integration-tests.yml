@@ -302,46 +302,76 @@ jobs:
           esac
           echo "::warning::integration matrix ended with '$MATRIX_RESULT' — entering the flake window"
 
-          # The matrix lives in this same workflow run, so the window polls
-          # the run itself: run_attempt increments on every rerun, and the
-          # run's status/conclusion reflect the latest attempt. A rerun that
-          # leaves any leg red keeps the run red, which restarts the timer
-          # for the remaining legs; run-level success means every leg is
-          # green.
-          fetch_run() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-              --jq '[.status, .conclusion, .run_attempt] | @tsv'
+          # Poll the matrix jobs, never this run's own status: the gate job
+          # lives inside this run, so while it runs the run is in_progress —
+          # polling the run made "a rerun is in flight" permanently true, the
+          # idle deadline unreachable, and a flake wedged the entry until the
+          # 360-minute backstop (and blocked `gh run rerun` with "already
+          # running"). Jobs instead report the run attempt that produced them
+          # (.run_attempt); a rerun replaces only the re-run legs, so a higher
+          # attempt number appearing among the lanes signals a new rerun.
+          fetch_matrix() {
+            # One row per matrix lane: <run_attempt> <tab> <status> <tab>
+            # <conclusion>; the gate's own job (and any other rollup) is
+            # excluded by name, generate-matrix by prefix. Paginates: the
+            # jobs API caps at 100 per page.
+            local page=1 raw total rows=""
+            while :; do
+              raw=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100&page=${page}" \
+                --jq '.jobs as $j | [($j | length | tostring), ([$j[] | select(.name | startswith("Integration Tests (")) | select(.name != "Integration Tests (gate)") | select(.name != "Integration Tests (PR gate)") | [(.run_attempt | tostring), .status, (.conclusion // "-")] | @tsv] | join("\n"))] | join("\n")') || return 1
+              total=${raw%%$'\n'*}
+              rows="${rows}${raw#*$'\n'}"$'\n'
+              if [ "$total" -lt 100 ]; then
+                break
+              fi
+              page=$((page + 1))
+            done
+            printf '%s' "$rows"
           }
-          read -r run_status run_conclusion last_attempt <<< "$(fetch_run)"
-          window_deadline=$(( $(date +%s) + FLAKE_WINDOW_SECONDS ))
-          echo "Matrix failed on attempt $last_attempt. Window: ${FLAKE_WINDOW_SECONDS}s idle per failure; a rerun in flight is waited out. Re-run the failed legs (gh run rerun $GITHUB_RUN_ID --failed) to keep this entry alive."
+          # Baseline bookkeeping: baseline_max is the highest lane attempt
+          # observed so far; window_deadline bounds the current idle period.
+          # The first observation grants the initial window.
+          baseline_max=0
+          window_deadline=0
+          echo "Window: ${FLAKE_WINDOW_SECONDS}s idle per failure; a rerun in flight is waited out. Re-run the failed legs (gh run rerun $GITHUB_RUN_ID --failed) to keep this entry alive."
 
           while :; do
-            read -r run_status run_conclusion attempt <<< "$(fetch_run)"
-            if [[ "$run_status" != "completed" ]]; then
-              # A rerun is queued or in flight — wait it out.
+            MATRIX_ROWS=$(fetch_matrix) || { sleep "$FLAKE_POLL_SECONDS"; continue; }
+            in_flight=0
+            max_attempt=0
+            red=0
+            while IFS=$'\t' read -r attempt status conclusion; do
+              if [ -z "$attempt" ]; then
+                continue
+              fi
+              case "$status" in
+                queued|in_progress) in_flight=1 ;;
+              esac
+              if [ "$attempt" -gt "$max_attempt" ]; then
+                max_attempt=$attempt
+              fi
+              case "$conclusion" in
+                success|skipped) ;;
+                *) red=1 ;;
+              esac
+            done <<< "$MATRIX_ROWS"
+
+            if [ "$in_flight" = "1" ]; then
+              # A rerun is queued or in flight — wait it out unconditionally.
               sleep "$FLAKE_POLL_SECONDS"
               continue
             fi
-            case "$run_conclusion" in
-              success)
-                echo "Rerun (attempt $attempt) concluded success — gate green."
-                exit 0
-                ;;
-              failure)
-                if (( attempt > last_attempt )); then
-                  last_attempt="$attempt"
-                  window_deadline=$(( $(date +%s) + FLAKE_WINDOW_SECONDS ))
-                  echo "Attempt $attempt failed — granting a fresh ${FLAKE_WINDOW_SECONDS}s window for the remaining legs."
-                elif (( $(date +%s) >= window_deadline )); then
-                  echo "::error::no rerun within ${FLAKE_WINDOW_SECONDS}s of the failure — failing the gate; re-queue the merge queue entry as usual"
-                  exit 1
-                fi
-                ;;
-              *)
-                echo "::error::run ended with '$run_conclusion' — failing the gate"
-                exit 1
-                ;;
-            esac
+            if [ "$red" = "0" ]; then
+              echo "All matrix lanes green (highest attempt $max_attempt) — gate green."
+              exit 0
+            fi
+            if [ "$max_attempt" -gt "$baseline_max" ]; then
+              baseline_max=$max_attempt
+              window_deadline=$(( $(date +%s) + FLAKE_WINDOW_SECONDS ))
+              echo "Red legs at attempt $max_attempt — granting a fresh ${FLAKE_WINDOW_SECONDS}s idle window."
+            elif [ "$(date +%s)" -ge "$window_deadline" ]; then
+              echo "::error::no rerun within ${FLAKE_WINDOW_SECONDS}s of the failure — failing the gate; re-queue the merge queue entry as usual"
+              exit 1
+            fi
             sleep "$FLAKE_POLL_SECONDS"
           done
