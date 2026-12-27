@@ -15,6 +15,7 @@ OGX uses GitHub Actions for Continuous Integration (CI). Below is a table detail
 | File Processors Tests | [file-processors-tests.yml](file-processors-tests.yml) | Run file processors integration tests |
 | Installer CI | [install-script-ci.yml](install-script-ci.yml) | Test the installation script |
 | Integration Auth Tests | [integration-auth-tests.yml](integration-auth-tests.yml) | Run the integration test suite with Kubernetes authentication |
+| Integration Tests (Gate Watch) | [integration-gate-watch.yml](integration-gate-watch.yml) | Integration Tests (Gate Watch) |
 | Integration Responses, Conversations, Prompts & Vector Stores Auth Tests | [integration-responses-conversations-auth-tests.yml](integration-responses-conversations-auth-tests.yml) | Run responses, conversations, and prompts auth tests with Kubernetes authentication |
 | SqlStore Integration Tests | [integration-sql-store-tests.yml](integration-sql-store-tests.yml) | Run the integration test suite with SqlStore |
 | Connect CLI - Agent Smoke Tests | [integration-tests-connect-cli.yml](integration-tests-connect-cli.yml) | Drive the agent CLIs (Claude Code, Codex, OpenCode) through ogx connect (mock provider backend) |

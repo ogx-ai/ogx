@@ -1,0 +1,169 @@
+name: Integration Tests (Gate Watch)
+
+# The merge-group half of the integration gate pair — a separate
+# workflow on purpose.
+#
+# Why separate: GitHub only permits reruns of COMPLETED runs. When the
+# flake-window gate lived inside the matrix run (as it did until now),
+# the matrix run stayed in_progress for the whole window and
+# `gh run rerun <run> --failed` was refused with "This workflow is
+# already running" — the rescue path was structurally impossible
+# (verified live 2026-12-27 on a wedged merge group). Here the matrix
+# run completes immediately (failed) and this watch run stays pending:
+# an operator reruns just the failed legs of the (now completed)
+# matrix run, the gate flips green when the rerun legs go green, and
+# the entry merges — no eject, no full merge-group rerun.
+#
+# Flow (merge groups only):
+#   matrix run completes
+#     -> conclusion success -> green immediately (from the payload,
+#        zero API calls)
+#     -> conclusion failure -> a FLAKE_WINDOW_SECONDS (default 5 min)
+#        idle window, polling the matrix run's JOBS (never this run —
+#        this run is the pending one, so it carries no signal):
+#          - a rerun in flight (a lane queued/in_progress) is waited
+#            out unconditionally
+#          - all lanes green -> green
+#          - a red rerun (a higher .run_attempt among the lanes) grants
+#            a fresh window; the loop repeats
+#          - deadline -> red; the entry ejects (re-queue as usual)
+#     -> any other conclusion (cancelled, timed_out, ...) -> neutral
+#        green: the entry is already dead, there is nothing to rescue
+#   non-merge-group trigger -> job skipped (a PR head gets its verdict
+#   from the same-run `Integration Tests (PR gate)` job)
+#
+# The job is named `Integration Tests (gate)` — the branch-protection
+# check name the queue waits for on the merge ref. The matrix run
+# itself carries no gate job any more: it would emit a verdict on the
+# same check (a failed matrix would eject the entry before the window
+# could open; a green one would race this verdict).
+#
+# Prerequisite (verified 2026-12-27): workflow_run fires on merge group
+# runs — the record-missing workflow (same trigger shape, no event
+# filter) fired on every merge-group integration run that day.
+
+on:
+  workflow_run:
+    workflows: [Integration Tests (Replay)]
+    types: [completed]
+
+permissions:
+  actions: read
+
+concurrency:
+  # One watch per matrix run; a re-trigger of the same run id (a full
+  # rerun attempt) cancels the old watch in favor of a fresh evaluation.
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Integration Tests (gate)
+    # Merge groups only: on a PR head the same-run PR gate job is the
+    # verdict, and watching a PR run would double-emit this check name.
+    # Skipping here also keeps the check ABSENT on PR heads — like a
+    # skipped check, a missing one blocks direct merges, keeping the
+    # merge queue the only merge path.
+    if: ${{ github.event.workflow_run.event == 'merge_group' }}
+    runs-on: ubuntu-latest
+    # Platform backstop, not a design budget: the loop converges through
+    # the idle timer and only continues while reruns keep arriving. 360
+    # is GitHub's maximum job timeout.
+    timeout-minutes: 360
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TARGET_RUN_ID: ${{ github.event.workflow_run.id }}
+      FLAKE_WINDOW_SECONDS: "300"
+      FLAKE_POLL_SECONDS: "15"
+    steps:
+      - name: Watch the matrix run
+        env:
+          TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          echo "Matrix run $TARGET_RUN_ID completed with '$TRIGGER_CONCLUSION'"
+          case "$TRIGGER_CONCLUSION" in
+            success)
+              echo "Matrix green — gate green."
+              exit 0
+              ;;
+            failure)
+              ;;
+            *)
+              echo "Matrix ended '$TRIGGER_CONCLUSION' — nothing to rescue; gate neutral."
+              exit 0
+              ;;
+          esac
+          echo "::warning::matrix run failed — entering the flake window"
+
+          # Poll the watched matrix run's JOBS, never this run (this run
+          # is the pending one — it has no signal). A rerun replaces
+          # only the re-run legs, so a higher .run_attempt appearing
+          # among the lanes is the rerun signal (the jobs API lists
+          # only the latest attempt per job).
+          fetch_matrix() {
+            # One row per matrix lane: <run_attempt> <tab> <status> <tab>
+            # <conclusion>; the gate's own check name (and any other
+            # rollup) is excluded by name, non-lane jobs by prefix.
+            # Paginates: the jobs API caps at 100 per page.
+            local page=1 raw total rows=""
+            while :; do
+              raw=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN_ID/jobs?per_page=100&page=${page}" \
+                --jq '.jobs as $j | [($j | length | tostring), ([$j[] | select(.name | startswith("Integration Tests (")) | select(.name != "Integration Tests (gate)") | select(.name != "Integration Tests (PR gate)") | [(.run_attempt | tostring), .status, (.conclusion // "-")] | @tsv] | join("\n"))] | join("\n")') || return 1
+              total=${raw%%$'\n'*}
+              rows="${rows}${raw#*$'\n'}"$'\n'
+              if [ "$total" -lt 100 ]; then
+                break
+              fi
+              page=$((page + 1))
+            done
+            printf '%s' "$rows"
+          }
+          # Baseline bookkeeping: baseline_max is the highest lane attempt
+          # observed so far; window_deadline bounds the current idle
+          # period. The first observation grants the initial window.
+          baseline_max=0
+          window_deadline=0
+          echo "Window: ${FLAKE_WINDOW_SECONDS}s idle per failure; a rerun in flight is waited out. Re-run the failed legs (gh run rerun $TARGET_RUN_ID --failed) to keep this entry alive."
+
+          while :; do
+            MATRIX_ROWS=$(fetch_matrix) || { sleep "$FLAKE_POLL_SECONDS"; continue; }
+            in_flight=0
+            max_attempt=0
+            red=0
+            while IFS=$'\t' read -r attempt status conclusion; do
+              if [ -z "$attempt" ]; then
+                continue
+              fi
+              case "$status" in
+                queued|in_progress) in_flight=1 ;;
+              esac
+              if [ "$attempt" -gt "$max_attempt" ]; then
+                max_attempt=$attempt
+              fi
+              case "$conclusion" in
+                success|skipped) ;;
+                *) red=1 ;;
+              esac
+            done <<< "$MATRIX_ROWS"
+
+            if [ "$in_flight" = "1" ]; then
+              # A rerun is queued or in flight — wait it out unconditionally.
+              sleep "$FLAKE_POLL_SECONDS"
+              continue
+            fi
+            if [ "$red" = "0" ]; then
+              echo "All matrix lanes green (highest attempt $max_attempt) — gate green."
+              exit 0
+            fi
+            if [ "$max_attempt" -gt "$baseline_max" ]; then
+              baseline_max=$max_attempt
+              window_deadline=$(( $(date +%s) + FLAKE_WINDOW_SECONDS ))
+              echo "Red legs at attempt $max_attempt — granting a fresh ${FLAKE_WINDOW_SECONDS}s idle window."
+            elif [ "$(date +%s)" -ge "$window_deadline" ]; then
+              echo "::error::no rerun within ${FLAKE_WINDOW_SECONDS}s of the failure — failing the gate; re-queue the merge queue entry as usual"
+              exit 1
+            fi
+            sleep "$FLAKE_POLL_SECONDS"
+          done
