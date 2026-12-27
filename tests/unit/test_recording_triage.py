@@ -6,8 +6,11 @@
 
 """Tests for scripts/recording_triage.py (the on-demand record-if-missing triage)."""
 
+import json
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
 
@@ -18,6 +21,7 @@ from recording_triage import (  # noqa: E402
     MAX_PATTERN_TESTS,
     DispatchLane,
     MissEvent,
+    _recording_stems_to_hashes,
     build_plan,
     existing_recording_hashes,
     lane_from_job_name,
@@ -127,17 +131,65 @@ class TestTestFunctionName:
         assert extract_test_function_name("no-test-here") is None
 
 
-class TestExistingRecordingHashes:
-    def test_collects_plain_and_model_list(self, tmp_path):
-        (tmp_path / "tests/integration/inference/recordings").mkdir(parents=True)
-        (tmp_path / "tests/integration/recordings").mkdir(parents=True)
-        (tmp_path / "tests/integration/inference/recordings/aaaabbbb.json").write_text("{}")
-        (tmp_path / "tests/integration/recordings/models-ccccdddd-eef00112.json").write_text("{}")
-        hashes = existing_recording_hashes(tmp_path)
-        assert hashes == {"aaaabbbb", "ccccdddd"}
+class TestRecordingStems:
+    def test_collects_plain_and_model_list(self):
+        stems = ["aaaabbbb", "models-ccccdddd-eef00112", "models-incomplete"]
+        assert _recording_stems_to_hashes(stems) == {"aaaabbbb", "ccccdddd"}
 
-    def test_empty_tree(self, tmp_path):
-        assert existing_recording_hashes(tmp_path) == set()
+    def test_empty_list(self):
+        assert _recording_stems_to_hashes([]) == set()
+
+
+class TestExistingRecordingHashes:
+    # Fake git-trees responses keyed by the sha segment of the request URL.
+    TREES = {
+        "HEADSHA": {"tree": [{"path": "tests", "type": "tree", "sha": "TESTS"}]},
+        "TESTS": {"tree": [{"path": "integration", "type": "tree", "sha": "INTEG"}]},
+        "INTEG": {
+            "tree": [
+                {"path": "README.md", "type": "blob", "sha": "x"},
+                {"path": "recordings", "type": "tree", "sha": "TOPREC"},
+                {"path": "inference", "type": "tree", "sha": "INF"},
+                {"path": "responses", "type": "tree", "sha": "RES"},
+            ]
+        },
+        "TOPREC": {"tree": [{"path": "aaaa1111.json", "type": "blob", "sha": "x"}]},
+        "INF": {
+            "tree": [
+                {"path": "test_x.py", "type": "blob", "sha": "y"},
+                {"path": "recordings", "type": "tree", "sha": "INFREC"},
+            ]
+        },
+        "INFREC": {
+            "tree": [
+                {"path": "bbbb2222.json", "type": "blob", "sha": "y"},
+                {"path": "models-cccc3333-dddd.json", "type": "blob", "sha": "z"},
+                {"path": "notes.txt", "type": "blob", "sha": "w"},
+            ]
+        },
+        # A suite without a recordings directory: the probe finds nothing.
+        "RES": {"tree": [{"path": "test_y.py", "type": "blob", "sha": "v"}]},
+    }
+
+    def test_walks_trees_to_collect_hashes(self, monkeypatch):
+        calls: list[str] = []
+
+        def fake_fetch(url: str, token: str) -> str:
+            calls.append(url)
+            return json.dumps(self.TREES[url.rsplit("/", 1)[1]])
+
+        monkeypatch.setattr("recording_triage._fetch", fake_fetch)
+        got = existing_recording_hashes("org/repo", "HEADSHA", "tok")
+        # Top-level recordings + nested suite recordings; the models variant
+        # maps to its request hash; non-json entries are ignored.
+        assert got == {"aaaa1111", "bbbb2222", "cccc3333"}
+        # No checkout: every call is a git trees API read.
+        assert calls and all("/git/trees/" in url for url in calls)
+
+    def test_missing_tests_dir_raises(self, monkeypatch):
+        monkeypatch.setattr("recording_triage._fetch", lambda url, token: json.dumps({"tree": []}))
+        with pytest.raises(RuntimeError):
+            existing_recording_hashes("org/repo", "HEADSHA", "tok")
 
 
 class TestBuildPlan:
