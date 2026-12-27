@@ -34,12 +34,14 @@ run-name: Triage failed replay runs and dispatch targeted record-if-missing runs
 # - Only the secret-free provider set is ever dispatched (derived from the
 #   Setup.secret_free flags in tests/integration/suites.py); key-bearing
 #   providers stay on the maintainer-dispatch path.
-# - Triage runs the base-repo's own script; the PR head is checked out to
-#   a separate path and only read (recordings inventory). No PR code is
-#   executed.
-# - Fork PRs: the token is read-only, so the dispatch API call is rejected.
-#   The dispatch job then reports the exact manual dispatch command in its
-#   summary and exits cleanly (a maintainer runs it).
+# - Triage runs the base-repo's own script and reads the PR head's
+#   recordings inventory through the git trees API: no fork checkout, no
+#   fork data on the runner, no unsafe-checkout opt-in; contents:read is
+#   sufficient.
+# - The dispatch job holds RELEASE_PAT and checks out nothing (the
+#   fork's github.token is read-only and cannot create the run, hence the
+#   PAT); a failed dispatch degrades to the exact manual command in the
+#   summary, which a maintainer can run.
 #
 # Cost model (steady state): a PR with no backend change pays
 # zero record runs (replay is green, this workflow sees a green run). A
@@ -82,14 +84,9 @@ jobs:
       - name: Checkout base repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The PR head is checked out separately and only read (the script
-      # globs its recordings directory). No code from it is executed.
-      - name: Checkout PR head (read-only recordings inventory)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.event.workflow_run.head_repository.full_name }}
-          ref: ${{ github.event.workflow_run.head_sha }}
-          path: pr-head
+      # The PR head is NOT checked out: the script reads its recordings
+      # inventory through the git trees API (no fork data on the runner, no
+      # unsafe-checkout opt-in). The base checkout above is the only checkout.
 
       # The triage script runs via uv; the runner image does not ship it.
       - name: Set up uv
@@ -106,11 +103,11 @@ jobs:
           PR_NUMBER: ${{ github.event.workflow_run.pull_request.number }}
           PR_HEAD_REF: ${{ github.event.workflow_run.pull_request.head.ref }}
           PR_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
-          REPO_ROOT: pr-head
+          PR_HEAD_SHA: ${{ github.event.workflow_run.pull_request.head.sha }}
         run: |
-          # --no-project: the script only needs httpx2 (log fetch) and pydantic
-          # (the Setup model in suites.py), so use a throwaway env instead of a
-          # full project sync; triage is CPU-only.
+          # --no-project: the script only needs httpx2 (log and trees API
+          # fetches) and pydantic (the Setup model in suites.py), so use a
+          # throwaway env instead of a full project sync; triage is CPU-only.
           uv run --no-project --with httpx2,pydantic python scripts/recording_triage.py > triage-output.json
           PLAN=$(jq -c '.plan' triage-output.json)
           SHOULD_DISPATCH=$(echo "$PLAN" | jq -r '.should_dispatch')
