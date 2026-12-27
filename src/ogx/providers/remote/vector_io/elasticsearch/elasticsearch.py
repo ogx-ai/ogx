@@ -328,8 +328,6 @@ class ElasticsearchIndex(EmbeddingIndex):
                 else:
                     rrf_params.pop("impact_factor")
                     log.warning("Elasticsearch RRF ignores impact_factor when rank_constant is provided.")
-            if "rank_window_size" not in rrf_params and "rank_windows_size" in rrf_params:
-                rrf_params["rank_window_size"] = rrf_params.pop("rank_windows_size")
             extra_keys = set(rrf_params.keys()) - allowed_rrf_params
             if extra_keys:
                 log.warning(f"Ignoring unsupported RRF parameters for Elasticsearch: {extra_keys}")

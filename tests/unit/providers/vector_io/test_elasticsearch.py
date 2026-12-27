@@ -114,6 +114,40 @@ async def test_query_hybrid_reads_response_body():
 
 
 # ---------------------------------------------------------------------------
+# RRF parameters: the allowed set is the single source of truth. The
+# rank_windows_size spelling was never part of the API surface, so it is
+# dropped with a warning like any other unsupported key instead of being
+# silently renamed to rank_window_size.
+# ---------------------------------------------------------------------------
+
+
+async def _rrf_retriever(reranker_params: dict) -> dict:
+    index = _make_index()
+    index.client.search = AsyncMock(return_value=_search_response([]))
+
+    await index.query_hybrid(np.array([0.1, 0.2, 0.3]), "hello", 5, 0.0, "rrf", reranker_params=reranker_params)
+
+    return index.client.search.await_args.kwargs["retriever"]["rrf"]
+
+
+async def test_query_hybrid_honors_rank_window_size():
+    retriever = await _rrf_retriever({"rank_window_size": 50, "rank_constant": 20})
+
+    assert retriever["rank_window_size"] == 50
+    assert retriever["rank_constant"] == 20
+
+
+async def test_query_hybrid_drops_rank_windows_size_typo(caplog: pytest.LogCaptureFixture):
+    with caplog.at_level("WARNING"):
+        retriever = await _rrf_retriever({"rank_windows_size": 50})
+
+    # The typo is not honored: rank_window_size keeps the default of k.
+    assert retriever["rank_window_size"] == 5
+    assert "rank_windows_size" not in retriever
+    assert "rank_windows_size" in caplog.text
+
+
+# ---------------------------------------------------------------------------
 # Adapter guards: the client is only created in initialize(), so the _client()
 # accessor (used by register/unregister/shutdown/lookup) must fail cleanly
 # before it, and a null persistence (optional in the config schema) must be
