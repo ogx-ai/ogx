@@ -118,9 +118,11 @@ jobs:
           PLAN=$(jq -c '.plan' triage-output.json)
           PR_NUMBER=$(jq -r '.pr_number' triage-output.json)
           SHOULD_DISPATCH=$(echo "$PLAN" | jq -r '.should_dispatch')
-          echo "should_dispatch=${SHOULD_DISPATCH}" >> "$GITHUB_OUTPUT"
-          echo "dispatch_json=${PLAN}" >> "$GITHUB_OUTPUT"
-          echo "pr_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+          {
+            echo "should_dispatch=${SHOULD_DISPATCH}"
+            echo "dispatch_json=${PLAN}"
+            echo "pr_number=${PR_NUMBER}"
+          } >> "$GITHUB_OUTPUT"
 
           {
             echo "## Recording-missing triage"
