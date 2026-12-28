@@ -382,3 +382,62 @@ jobs:
             fi
             sleep "$FLAKE_POLL_SECONDS"
           done
+
+  integration-pr-gate:
+    # Fixed-name rollup of the matrix above for pull requests — the PR-side
+    # half of the integration gate pair. Verdict-only and immediate (no
+    # flake window): a red matrix leg makes this check red at the PR head,
+    # so a failing or flaky PR blocks merge-queue admission until the
+    # failed legs are re-run (the re-run produces a new run and a new,
+    # green gate). The merge-side gate above keeps the flake window and
+    # runs on merge groups only; this one is skipped there (and the merge
+    # gate is skipped on PR heads), so each required check is skipped out
+    # of context and evaluated in its own.
+    needs: [generate-matrix, run-replay-mode-tests]
+    #
+    # Recordings: when a red leg is a missing recording, the
+    # record-missing-on-replay-failure workflow (main context, holds the
+    # dispatch token) dispatches the record workflow for it. This job
+    # deliberately does not dispatch: this workflow runs on the PR head,
+    # where a fork can edit the file, so no secret lives here.
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Evaluate matrix results
+        env:
+          GEN_RESULT: ${{ needs.generate-matrix.result }}
+          MATRIX_RESULT: ${{ needs.run-replay-mode-tests.result }}
+        run: |
+          echo "generate-matrix: $GEN_RESULT"
+          echo "run-replay-mode-tests: $MATRIX_RESULT"
+          case "$GEN_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::matrix generation ended with '$GEN_RESULT'"; exit 1 ;;
+          esac
+          case "$MATRIX_RESULT" in
+            success|skipped) exit 0 ;;
+            cancelled)
+              # The run was cancelled (e.g. a superseding push): nothing to
+              # gate on — the next run produces the verdict.
+              echo "Integration matrix was cancelled — no verdict."
+              exit 0
+              ;;
+          esac
+          FAILED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | .name')
+          {
+            echo "## Integration Tests (PR gate)"
+            echo
+            echo "Integration matrix failed on this PR head. Failed legs:"
+            echo
+            while IFS= read -r name; do echo "- \`${name}\`"; done <<< "$FAILED"
+            echo
+            echo "Re-run the failed legs (\`gh run rerun \${GITHUB_RUN_ID} --failed\`); for a missing recording the targeted record dispatch fires on its own and the pushed recording turns the re-run green."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::integration matrix ended with '$MATRIX_RESULT' — failed legs listed in the job summary"
+          exit 1
