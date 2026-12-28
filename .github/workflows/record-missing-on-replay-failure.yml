@@ -239,13 +239,19 @@ jobs:
             exit 1
           fi
 
-          # No ref on the dispatch: it runs the DEFAULT BRANCH's copy of the
-          # record workflow. A fork PR's head branch does not exist in the
-          # base repo (the API would reject the dispatch), and the canonical
-          # definition is the right one to execute regardless. The recorded
-          # code is resolved from pr_number via the API inside the workflow,
-          # independent of the dispatch ref.
+          # The dispatch runs the DEFAULT BRANCH's copy of the record
+          # workflow: a fork PR's head branch does not exist in the base
+          # repo, and the canonical definition is the right one to execute
+          # regardless. The recorded code is resolved from pr_number via the
+          # API inside the workflow, independent of the dispatch ref. The
+          # dispatch API requires ref explicitly (it 422s when omitted), so
+          # resolve the default branch rather than assuming a default.
+          DEFAULT_BRANCH=$(gh api "repos/${REPO}" --jq .default_branch) || {
+            echo "::error::Failed to resolve the default branch for the dispatch ref."
+            exit 1
+          }
           DISPATCH_ERR=$(gh api -X POST "repos/${REPO}/actions/workflows/record-integration-tests.yml/dispatches" \
+            -F "ref=${DEFAULT_BRANCH}" \
             -F "inputs[pr_number]=${PR_NUMBER}" \
             -F "inputs[lanes_json]=${LANES_JSON}" \
             -F "inputs[providers]=${PROVIDERS}" \
