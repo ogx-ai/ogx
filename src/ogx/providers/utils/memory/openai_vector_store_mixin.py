@@ -287,12 +287,11 @@ class OpenAIVectorStoreMixin(ABC):
         where_sql_parts = []
         where_sql_params: dict[str, Any] = {}
         if file_ids is not None:
-            where_sql_params.update(
-                {f"file_id_{index}": file_id for index, file_id in enumerate(file_ids)}
-            )
+            where_sql_params.update({f"batch_member_{index}": file_id for index, file_id in enumerate(file_ids)})
             placeholders = ", ".join(f":{key}" for key in where_sql_params)
             where_sql_parts.append(f"file_id IN ({placeholders})")
 
+        before_found = False
         for cursor_id, is_after in ((after, True), (before, False)):
             if not cursor_id:
                 continue
@@ -307,6 +306,8 @@ class OpenAIVectorStoreMixin(ABC):
             )
             if not cursor_row:
                 continue
+            if not is_after:
+                before_found = True
             if is_after:
                 comparison = "<" if order == "desc" else ">"
                 id_comparison = ">"
@@ -322,15 +323,22 @@ class OpenAIVectorStoreMixin(ABC):
             where_sql_params[f"cursor_created_at_{suffix}"] = cursor_row["created_at"]
             where_sql_params[f"cursor_id_{suffix}"] = cursor_row["id"]
 
+        query_order = "desc" if order == "desc" else "asc"
+        if before_found:
+            order_by = [("created_at", "asc" if query_order == "desc" else "desc"), ("id", "desc")]
+        else:
+            order_by = [("created_at", query_order)]
         result = await self.metadata_store.sql_store.fetch_all(
             table=TABLE_VECTOR_STORE_FILES,
             where=where,
             where_sql=" AND ".join(where_sql_parts) if where_sql_parts else None,
             where_sql_params=where_sql_params or None,
             limit=limit,
-            order_by=[("created_at", "desc" if order == "desc" else "asc")],
+            order_by=order_by,
         )
         rows = cast(list[dict[str, Any]], result.data)
+        if before_found:
+            rows.reverse()
         return [row["file_data"] for row in rows], result.has_more
 
     def _migration_tenant_data(self) -> tuple[dict[str, Any], list[str]]:

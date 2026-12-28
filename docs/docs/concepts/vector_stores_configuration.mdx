@@ -6,6 +6,37 @@ OGX provides a variety of configuration options for vector stores through the `V
 
 The configuration affects all vector store providers and operations across the entire stack, particularly the OpenAI-compatible vector store APIs.
 
+## Qdrant with PostgreSQL metadata
+
+Qdrant stores vector chunks, while a separately configured SQL backend stores OpenAI-compatible vector store and file metadata. For example, add the following to a stack configuration that already defines `kv_default`:
+
+```yaml
+providers:
+  vector_io:
+  - provider_id: qdrant
+    provider_type: remote::qdrant
+    config:
+      url: ${env.QDRANT_URL}
+      persistence:
+        backend: kv_default
+        namespace: vector_io::qdrant_remote
+storage:
+  backends:
+    sql_default:
+      type: sql_postgres
+      host: ${env.POSTGRES_HOST}
+      port: ${env.POSTGRES_PORT:=5432}
+      db: ${env.POSTGRES_DB}
+      user: ${env.POSTGRES_USER}
+      password: ${env.POSTGRES_PASSWORD}
+  stores:
+    vector_stores:
+      backend: sql_default
+      table_name: vector_store_metadata
+```
+
+The shared `storage.stores.vector_stores` reference is injected into the Qdrant provider unless its own `config.metadata_store` is set. File listings use SQL pagination when this metadata store is configured.
+
 ## Configuration Structure
 
 Vector store configuration is organized into logical subconfigs that group related settings. For example, the yaml below provides an example configuration for the Faiss provider.

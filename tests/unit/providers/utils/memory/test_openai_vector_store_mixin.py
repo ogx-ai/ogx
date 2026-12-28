@@ -1065,8 +1065,8 @@ class TestBeforeCursorPagination:
         metadata_store.sql_store.fetch_all.assert_awaited_once()
         query = metadata_store.sql_store.fetch_all.await_args.kwargs
         assert query["where"] == {"store_id": "vs_sql", "status": "completed"}
-        assert query["where_sql"] == "file_id IN (:file_id_0, :file_id_1)"
-        assert query["where_sql_params"] == {"file_id_0": "file_1", "file_id_1": "file_2"}
+        assert query["where_sql"] == "file_id IN (:batch_member_0, :batch_member_1)"
+        assert query["where_sql_params"] == {"batch_member_0": "file_1", "batch_member_1": "file_2"}
         assert query["limit"] == 1
         assert query["order_by"] == [("created_at", "desc")]
 
