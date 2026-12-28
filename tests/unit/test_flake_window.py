@@ -135,6 +135,20 @@ class TestFlakeWindow:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "gate green" in result.stdout
 
+    def test_failed_run_with_no_lanes_fails_after_window(self, tmp_path):
+        # A failed run with zero matrix lanes (e.g. generate-matrix itself
+        # failed, so no lanes were ever created) has no green evidence:
+        # the gate must go through the window and fail, not report "all
+        # lanes green" on an empty matrix. The in-run gate this watch
+        # replaces failed hard on this case via its GEN_RESULT guard.
+        # _write_fixture always includes the non-lane jobs (generate-
+        # matrix, PR gate); with no lanes the parser sees nothing.
+        _write_fixture(tmp_path, "nolanes.json", [])
+        result = _run_gate(tmp_path, "*) f=nolanes.json ;;", window=2, poll=1)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "no rerun within" in result.stdout
+        assert "gate green" not in result.stdout
+
     def test_red_rerun_grants_fresh_window_then_green(self, tmp_path):
         # A rerun that stays red grants a fresh window; the next rerun is
         # green -> gate green.

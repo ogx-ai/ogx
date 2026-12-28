@@ -35,13 +35,12 @@ name: Integration Tests (Gate Watch)
 # The job is named `Integration Tests (gate)` — the branch-protection
 # check name the queue waits for on the merge ref.
 #
-# NOTE (activation order): a workflow_run workflow only fires once its
-# file exists on the default branch, so this workflow is DORMANT until
-# this PR lands. Until the follow-up PR removes the matrix run's same-
-# run gate job, that job is the check source on merge refs and this
-# watch merely runs in parallel (its verdict lands on the default-
-# branch run, harmless). After that removal, this watch is the sole
-# verdict — and the in-place rerun rescue described above becomes real.
+# Activation history: a workflow_run workflow only fires once its file
+# exists on the default branch, so this workflow was dormant until it
+# landed, while the matrix run's in-run gate job provided the check on
+# merge refs. That in-run job has been removed; this watch is now the
+# sole source of the "Integration Tests (gate)" check, and the in-place
+# rerun rescue described above is operational.
 #
 # Prerequisite (verified 2026-12-27): workflow_run fires on merge group
 # runs — the record-missing workflow (same trigger shape, no event
@@ -132,7 +131,11 @@ jobs:
           # Baseline bookkeeping: baseline_max is the highest lane attempt
           # observed so far; window_deadline bounds the current idle
           # period. The first observation grants the initial window.
-          baseline_max=0
+          # baseline_max starts at -1 so that a zero-lane failure (e.g.
+          # generate-matrix itself failed and no lanes were ever created)
+          # is treated as a first red observation that gets the full
+          # window, not as an immediate deadline check against 0.
+          baseline_max=-1
           window_deadline=0
           echo "Window: ${FLAKE_WINDOW_SECONDS}s idle per failure; a rerun in flight is waited out. Re-run the failed legs (gh run rerun $TARGET_RUN_ID --failed) to keep this entry alive."
 
@@ -141,10 +144,12 @@ jobs:
             in_flight=0
             max_attempt=0
             red=0
+            lane_count=0
             while IFS=$'\t' read -r attempt status conclusion; do
               if [ -z "$attempt" ]; then
                 continue
               fi
+              lane_count=$((lane_count + 1))
               case "$status" in
                 queued|in_progress) in_flight=1 ;;
               esac
@@ -162,7 +167,13 @@ jobs:
               sleep "$FLAKE_POLL_SECONDS"
               continue
             fi
-            if [ "$red" = "0" ]; then
+            # Green requires at least one lane: a failed run with zero
+            # lanes (e.g. generate-matrix failed before the matrix was
+            # created) has no green evidence — it goes through the window
+            # and fails unless a rerun produces green lanes. The in-run
+            # gate this watch replaces failed hard on exactly that case
+            # (its GEN_RESULT guard).
+            if [ "$red" = "0" ] && [ "$lane_count" -gt 0 ]; then
               echo "All matrix lanes green (highest attempt $max_attempt) — gate green."
               exit 0
             fi
