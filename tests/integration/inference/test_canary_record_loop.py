@@ -22,11 +22,18 @@ If this file ever lands on main, it is an ordinary (if tiny) chat
 completion test and safe to keep.
 """
 
+from ..helpers import reasoning_effort_steering
+
 
 def test_canary_missing_recording(ogx_client):
+    # The ollama model is a thinking model; steer it the same way the other
+    # chat-completion tests do (reasoning_effort "low"), or the thinking
+    # output consumes the token budget and the visible content comes back
+    # empty. No max_tokens: let generation end at EOS so content is
+    # guaranteed to fit.
     response = ogx_client.chat.completions.create(
         model="ollama/qwen3.5:0.8b",
         messages=[{"role": "user", "content": "Reply with the single word: pong"}],
-        max_tokens=8,
+        **reasoning_effort_steering("ollama/qwen3.5:0.8b"),
     )
     assert len(response.choices[0].message.content or "") > 0
