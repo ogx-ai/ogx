@@ -320,8 +320,12 @@ jobs:
             # jobs API caps at 100 per page.
             local page=1 raw total rows=""
             while :; do
+              # The jq program avoids an `as $x` binding: shellcheck (run
+              # by actionlint on the CI runners, which ship shellcheck on
+              # PATH) flags $-tokens in single quotes (SC2016), which is a
+              # false positive for jq variables.
               raw=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100&page=${page}" \
-                --jq '.jobs as $j | [($j | length | tostring), ([$j[] | select(.name | startswith("Integration Tests (")) | select(.name != "Integration Tests (gate)") | select(.name != "Integration Tests (PR gate)") | [(.run_attempt | tostring), .status, (.conclusion // "-")] | @tsv] | join("\n"))] | join("\n")') || return 1
+                --jq '[(.jobs | length | tostring), ([.jobs[] | select(.name | startswith("Integration Tests (")) | select(.name != "Integration Tests (gate)") | select(.name != "Integration Tests (PR gate)") | [(.run_attempt | tostring), .status, (.conclusion // "-")] | @tsv] | join("\n"))] | join("\n")') || return 1
               total=${raw%%$'\n'*}
               rows="${rows}${raw#*$'\n'}"$'\n'
               if [ "$total" -lt 100 ]; then
