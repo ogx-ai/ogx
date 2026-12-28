@@ -207,8 +207,9 @@ jobs:
 
   # Start comment on the PR: posted as soon as the run has its PR metadata
   # (before the record jobs finish), so recording progress is visible without
-  # digging through Actions. Uses the same marker comment that comment-summary
-  # rewrites with the final status.
+  # digging through Actions. Each run posts its own comments (start and
+  # summary are always fresh, never a rewrite of an earlier comment), so the
+  # thread never depends on finding and editing a stale marker comment.
   comment-start:
     needs: compute-pr-info
     if: always() && needs.compute-pr-info.outputs.pr_number != 'manual'
@@ -261,40 +262,24 @@ jobs:
               `${scope}\n\n` +
               `Mode: ${process.env.INFER_MODE}\n\n` +
               `[View workflow run](${runUrl})\n\n` +
-              `This comment will be updated when the run completes.`;
+              `A completion comment will be posted when the run finishes.`;
 
             if (isForkPr) {
               message += '\n\n**Fork PR**: Recordings will be committed if you have "Allow edits from maintainers" enabled.';
             }
 
+            // Always post a FRESH comment (one per run, start and summary
+            // each). The previous find-and-rewrite behavior silently edited
+            // the first marker comment ever posted, so on a PR page loaded
+            // before the in-place edit neither the start nor the final
+            // status was visible.
             try {
-              // Find existing bot comment, paginating to avoid duplicates on busy PRs
-              let existing = null;
-              for await (const response of github.paginate.iterator(github.rest.issues.listComments, {
+              await github.rest.issues.createComment({
                 issue_number: prNumber,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                per_page: 100,
-              })) {
-                existing = response.data.find(c => c.body.includes(COMMENT_MARKER));
-                if (existing) break;
-              }
-
-              if (existing) {
-                await github.rest.issues.updateComment({
-                  comment_id: existing.id,
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  body: message,
-                });
-              } else {
-                await github.rest.issues.createComment({
-                  issue_number: prNumber,
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  body: message,
-                });
-              }
+                body: message,
+              });
             } catch (error) {
               core.warning(`Could not post PR comment: ${error.message}`);
             }
@@ -946,7 +931,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - name: Update PR comment
+      - name: Post PR summary comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PROVIDERS_TO_RUN: ${{ needs.compute-pr-info.outputs.providers_to_run }}
@@ -992,34 +977,18 @@ jobs:
               message += '\n\n**Fork PR**: Recordings will be committed if you have "Allow edits from maintainers" enabled.';
             }
 
+            // Always post a FRESH comment (one per run, start and summary
+            // each). The previous find-and-rewrite behavior silently edited
+            // the first marker comment ever posted, so on a PR page loaded
+            // before the in-place edit neither the start nor the final
+            // status was visible.
             try {
-              // Find existing bot comment, paginating to avoid duplicates on busy PRs
-              let existing = null;
-              for await (const response of github.paginate.iterator(github.rest.issues.listComments, {
+              await github.rest.issues.createComment({
                 issue_number: prNumber,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                per_page: 100,
-              })) {
-                existing = response.data.find(c => c.body.includes(COMMENT_MARKER));
-                if (existing) break;
-              }
-
-              if (existing) {
-                await github.rest.issues.updateComment({
-                  comment_id: existing.id,
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  body: message,
-                });
-              } else {
-                await github.rest.issues.createComment({
-                  issue_number: prNumber,
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  body: message,
-                });
-              }
+                body: message,
+              });
             } catch (error) {
               core.warning(`Could not post PR comment: ${error.message}`);
             }
