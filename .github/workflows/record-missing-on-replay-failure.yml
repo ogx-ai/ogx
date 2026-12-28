@@ -250,13 +250,18 @@ jobs:
             echo "::error::Failed to resolve the default branch for the dispatch ref."
             exit 1
           }
+          # All dispatch inputs must be STRINGS, whatever type the record
+          # workflow declares: the API rejects non-string values with a 422
+          # ("Invalid value for input ..."). Use -f (raw string fields)
+          # rather than -F: -F's magic type conversion would turn the
+          # all-numeric PR number into a JSON number and 422 the dispatch.
           DISPATCH_ERR=$(gh api -X POST "repos/${REPO}/actions/workflows/record-integration-tests.yml/dispatches" \
-            -F "ref=${DEFAULT_BRANCH}" \
-            -F "inputs[pr_number]=${PR_NUMBER}" \
-            -F "inputs[lanes_json]=${LANES_JSON}" \
-            -F "inputs[providers]=${PROVIDERS}" \
-            -F "inputs[inference_mode]=${INFER_MODE}" \
-            -F "inputs[commit_mode]=${COMMIT_MODE}" 2>&1) || {
+            -f "ref=${DEFAULT_BRANCH}" \
+            -f "inputs[pr_number]=${PR_NUMBER}" \
+            -f "inputs[lanes_json]=${LANES_JSON}" \
+            -f "inputs[providers]=${PROVIDERS}" \
+            -f "inputs[inference_mode]=${INFER_MODE}" \
+            -f "inputs[commit_mode]=${COMMIT_MODE}" 2>&1) || {
             # Only a permission failure (fork PR: read-only token) degrades to
             # a manual-dispatch summary; any other error is a real failure.
             if echo "${DISPATCH_ERR}" | grep -qiE "403|forbidden|permission"; then
