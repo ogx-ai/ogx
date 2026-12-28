@@ -12,6 +12,8 @@ import pytest
 from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import TenancyConfig, TenancyMode
 from ogx.core.storage.sqlstore.authorized_sqlstore import set_default_tenancy_config
+from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
+from ogx.core.storage.sqlstore.sqlstore import SqliteSqlStoreConfig
 from ogx.providers.utils.memory.openai_vector_store_mixin import (
     OPENAI_VECTOR_STORES_FILE_BATCHES_PREFIX,
     OPENAI_VECTOR_STORES_FILES_CONTENTS_PREFIX,
@@ -27,6 +29,7 @@ from ogx_api import (
     VectorStoreChunkingStrategyAuto,
     VectorStoreNotFoundError,
 )
+from ogx_api.internal.sqlstore import ColumnDefinition, ColumnType
 from ogx_api.vector_io.models import Chunk, ChunkMetadata, OpenAIAttachFileRequest
 
 
@@ -523,7 +526,7 @@ class TestKVStoreToSQLMigration:
 
     async def test_migration_copies_files_and_chunks(self):
         store_info = {"id": "vs_1", "name": "s", "status": "completed"}
-        file_info = {"id": "file_a", "status": "completed"}
+        file_info = {"id": "file_a", "status": "completed", "created_at": 1}
         chunk_0 = {"content": "hello"}
         chunk_1 = {"content": "world"}
 
@@ -556,13 +559,57 @@ class TestKVStoreToSQLMigration:
                 "id": "vs_1:file_a",
                 "store_id": "vs_1",
                 "file_id": "file_a",
+                "created_at": 1,
+                "status": "completed",
                 "file_data": file_info,
                 "owner_principal": "",
                 "access_attributes": None,
             },
             conflict_columns=["id"],
-            update_columns=["store_id", "file_id", "file_data"],
+            update_columns=["store_id", "file_id", "created_at", "status", "file_data"],
         )
+
+    async def test_create_metadata_tables_backfills_file_sort_fields(self, tmp_path):
+        sql_store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=str(tmp_path / "legacy-vector-stores.db")))
+        await sql_store.create_table(
+            TABLE_VECTOR_STORE_FILES,
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "store_id": ColumnType.STRING,
+                "file_id": ColumnType.STRING,
+                "file_data": ColumnType.JSON,
+            },
+        )
+        await sql_store.insert(
+            TABLE_VECTOR_STORE_FILES,
+            {
+                "id": "vs_1:file_a",
+                "store_id": "vs_1",
+                "file_id": "file_a",
+                "file_data": {"created_at": 42, "status": "completed"},
+            },
+        )
+        metadata_store = MagicMock()
+        metadata_store.sql_store = sql_store
+        metadata_store.create_table = AsyncMock(side_effect=sql_store.create_table)
+        mixin = MockVectorStoreMixin(
+            inference_api=AsyncMock(),
+            files_api=AsyncMock(),
+            metadata_store=metadata_store,
+        )
+
+        await mixin._create_metadata_tables()
+
+        row = await sql_store.fetch_one(TABLE_VECTOR_STORE_FILES, where={"id": "vs_1:file_a"})
+        assert row == {
+            "id": "vs_1:file_a",
+            "store_id": "vs_1",
+            "file_id": "file_a",
+            "created_at": 42,
+            "status": "completed",
+            "file_data": {"created_at": 42, "status": "completed"},
+        }
+        await sql_store.shutdown()
 
     async def test_migration_copies_batches(self):
         store_info = {"id": "vs_1", "name": "s", "status": "completed"}
@@ -914,3 +961,176 @@ class TestBeforeCursorPagination:
         )
         assert [file.id for file in previous_page.data] == ["file_4", "file_3"]
         assert previous_page.has_more is True
+
+    async def test_list_files_in_vector_store_uses_sql_pagination(self):
+        metadata_store = MagicMock()
+        metadata_store.sql_store = MagicMock()
+        metadata_store.fetch_one = AsyncMock(return_value={"store_data": {"id": "vs_sql", "file_ids": []}})
+        file_infos = [
+            {
+                "id": f"file_{i}",
+                "object": "vector_store.file",
+                "usage_bytes": 0,
+                "created_at": i,
+                "vector_store_id": "vs_sql",
+                "status": "completed",
+                "chunking_strategy": VectorStoreChunkingStrategyAuto().model_dump(),
+            }
+            for i in (3, 2)
+        ]
+        metadata_store.sql_store.fetch_all = AsyncMock(
+            return_value=MagicMock(
+                data=[
+                    {
+                        "id": f"vs_sql:{file_info['id']}",
+                        "store_id": "vs_sql",
+                        "file_id": file_info["id"],
+                        "created_at": file_info["created_at"],
+                        "status": file_info["status"],
+                        "file_data": file_info,
+                    }
+                    for file_info in file_infos
+                ],
+                has_more=True,
+            )
+        )
+        mixin = MockVectorStoreMixin(
+            inference_api=AsyncMock(),
+            files_api=AsyncMock(),
+            metadata_store=metadata_store,
+        )
+        mixin.openai_vector_stores["vs_sql"] = {"id": "vs_sql", "file_ids": ["file_1", "file_2", "file_3"]}
+        mixin._load_openai_vector_store_file = AsyncMock(side_effect=AssertionError("SQL path should avoid N reads"))
+
+        response = await mixin.openai_list_files_in_vector_store(
+            "vs_sql", limit=2, order="desc", filter="completed"
+        )
+
+        assert [file.id for file in response.data] == ["file_3", "file_2"]
+        assert response.has_more is True
+        metadata_store.sql_store.fetch_all.assert_awaited_once_with(
+            table=TABLE_VECTOR_STORE_FILES,
+            where={"store_id": "vs_sql", "status": "completed"},
+            where_sql=None,
+            where_sql_params=None,
+            limit=2,
+            order_by=[("created_at", "desc")],
+        )
+
+    async def test_list_batch_files_uses_sql_pagination(self):
+        metadata_store = MagicMock()
+        metadata_store.sql_store = MagicMock()
+        metadata_store.fetch_one = AsyncMock(return_value={"store_data": {"id": "vs_sql", "file_ids": []}})
+        file_info = {
+            "id": "file_1",
+            "object": "vector_store.file",
+            "usage_bytes": 0,
+            "created_at": 1,
+            "vector_store_id": "vs_sql",
+            "status": "completed",
+            "chunking_strategy": VectorStoreChunkingStrategyAuto().model_dump(),
+        }
+        metadata_store.sql_store.fetch_all = AsyncMock(
+            return_value=MagicMock(
+                data=[
+                    {
+                        "id": "vs_sql:file_1",
+                        "store_id": "vs_sql",
+                        "file_id": "file_1",
+                        "created_at": 1,
+                        "status": "completed",
+                        "file_data": file_info,
+                    }
+                ],
+                has_more=False,
+            )
+        )
+        mixin = MockVectorStoreMixin(
+            inference_api=AsyncMock(),
+            files_api=AsyncMock(),
+            metadata_store=metadata_store,
+        )
+        mixin.openai_vector_stores["vs_sql"] = {"id": "vs_sql", "file_ids": []}
+        mixin.openai_file_batches["batch_sql"] = {
+            "vector_store_id": "vs_sql",
+            "file_ids": ["file_1", "file_2"],
+        }
+        mixin._load_openai_vector_store_file = AsyncMock(side_effect=AssertionError("SQL path should avoid N reads"))
+
+        response = await mixin.openai_list_files_in_vector_store_file_batch(
+            "batch_sql", "vs_sql", limit=1, filter="completed"
+        )
+
+        assert [file.id for file in response.data] == ["file_1"]
+        metadata_store.sql_store.fetch_all.assert_awaited_once()
+        query = metadata_store.sql_store.fetch_all.await_args.kwargs
+        assert query["where"] == {"store_id": "vs_sql", "status": "completed"}
+        assert query["where_sql"] == "file_id IN (:file_id_0, :file_id_1)"
+        assert query["where_sql_params"] == {"file_id_0": "file_1", "file_id_1": "file_2"}
+        assert query["limit"] == 1
+        assert query["order_by"] == [("created_at", "desc")]
+
+    async def test_sql_file_listing_supports_filtered_after_and_before_cursors(self, tmp_path):
+        sql_store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=str(tmp_path / "vector-stores.db")))
+        await sql_store.create_table(
+            TABLE_VECTOR_STORE_FILES,
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "store_id": ColumnType.STRING,
+                "file_id": ColumnType.STRING,
+                "created_at": ColumnType.INTEGER,
+                "status": ColumnType.STRING,
+                "file_data": ColumnType.JSON,
+            },
+        )
+        file_infos = [
+            {
+                "id": f"file_{i}",
+                "object": "vector_store.file",
+                "usage_bytes": 0,
+                "created_at": i,
+                "vector_store_id": "vs_sql",
+                "status": "failed" if i == 3 else "completed",
+                "chunking_strategy": VectorStoreChunkingStrategyAuto().model_dump(),
+            }
+            for i in range(1, 6)
+        ]
+        await sql_store.insert(
+            TABLE_VECTOR_STORE_FILES,
+            [
+                {
+                    "id": f"vs_sql:{file_info['id']}",
+                    "store_id": "vs_sql",
+                    "file_id": file_info["id"],
+                    "created_at": file_info["created_at"],
+                    "status": file_info["status"],
+                    "file_data": file_info,
+                }
+                for file_info in file_infos
+            ],
+        )
+        metadata_store = MagicMock()
+        metadata_store.sql_store = sql_store
+        metadata_store.fetch_one = AsyncMock(return_value={"store_data": {"id": "vs_sql", "file_ids": []}})
+        mixin = MockVectorStoreMixin(
+            inference_api=AsyncMock(),
+            files_api=AsyncMock(),
+            metadata_store=metadata_store,
+        )
+        mixin.openai_vector_stores["vs_sql"] = {"id": "vs_sql", "file_ids": []}
+
+        first_page = await mixin.openai_list_files_in_vector_store("vs_sql", limit=2, filter="completed")
+        second_page = await mixin.openai_list_files_in_vector_store(
+            "vs_sql", limit=2, after=first_page.last_id, filter="completed"
+        )
+        previous_page = await mixin.openai_list_files_in_vector_store(
+            "vs_sql", limit=2, before=second_page.first_id, filter="completed"
+        )
+
+        assert [file.id for file in first_page.data] == ["file_5", "file_4"]
+        assert first_page.has_more is True
+        assert [file.id for file in second_page.data] == ["file_2", "file_1"]
+        assert second_page.has_more is False
+        assert [file.id for file in previous_page.data] == ["file_5", "file_4"]
+        assert previous_page.has_more is False
+        await sql_store.shutdown()
