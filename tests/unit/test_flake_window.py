@@ -23,7 +23,6 @@ exercised.
 import json
 import re
 import subprocess
-import time
 from pathlib import Path
 
 
@@ -69,9 +68,22 @@ def _run_gate(
         f'  jq -r "$prog" "{tmp}/$f"\n'
         "}\n"
     )
+    # Fake the clock: the gate's deadline is wall-clock based while the
+    # stubbed gh advances per API call, so a real sleep 1 + jq startup on a
+    # loaded runner can drift the polls past the deadline (observed: a CI
+    # runner failed test_red_rerun_grants_fresh_window_then_green while the
+    # same test passed locally). Each sleep advances the clock exactly one
+    # fake second, making every scenario deterministic. The 60s subprocess
+    # timeout still guards against a non-terminating loop (if sleep were
+    # removed, the fake clock would never advance and the loop would spin
+    # until the timeout).
+    clock_stub = (
+        f'sleep() {{ local t; t=$(( $(cat "{tmp}/tick" 2>/dev/null || echo 0) + 1 )); echo "$t" > "{tmp}/tick"; }}\n'
+        f'date() {{ local t; t=$(cat "{tmp}/tick" 2>/dev/null || echo 0); echo $((100 + t)); }}\n'
+    )
     # -r in the stub mirrors gh api --jq's raw string rendering.
     script = (
-        gh_stub + "GEN_RESULT=success\n" + "MATRIX_RESULT=failure\n"
+        gh_stub + clock_stub + "GEN_RESULT=success\n" + "MATRIX_RESULT=failure\n"
         "GITHUB_REPOSITORY=ogx-ai/ogx\n"
         "TARGET_RUN_ID=42\n"
         f"TRIGGER_CONCLUSION={conclusion}\n"
@@ -105,15 +117,13 @@ class TestFlakeWindow:
 
     def test_no_rerun_fails_after_window(self, tmp_path):
         # The red state never changes: after FLAKE_WINDOW_SECONDS idle the
-        # gate must fail (exit 1), not hang.
+        # gate must fail (exit 1), not hang. Time is faked (see _run_gate),
+        # so the window elapses in fake seconds; a non-terminating loop
+        # would instead hit the subprocess timeout.
         _write_fixture(tmp_path, "red.json", _lanes(1, "completed", "failure"))
-        start = time.monotonic()
         result = _run_gate(tmp_path, "*) f=red.json ;;", window=2, poll=1)
-        elapsed = time.monotonic() - start
         assert result.returncode == 1, result.stdout + result.stderr
         assert "no rerun within" in result.stdout
-        # It waited for the window, but not an unbounded time.
-        assert 2 <= elapsed < 15
 
     def test_rerun_within_window_goes_green(self, tmp_path):
         # Red -> a rerun appears (attempt 2, in flight) -> the rerun goes
