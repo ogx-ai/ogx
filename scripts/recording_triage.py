@@ -338,6 +338,7 @@ class DispatchPlan:
     missing: list[MissEvent] = field(default_factory=list)
     present: list[MissEvent] = field(default_factory=list)  # context-race flakes
     maintainer_path: list[MissEvent] = field(default_factory=list)  # key-bearing lanes
+    manual_lanes: list[tuple[str, str]] = field(default_factory=list)  # failed key-bearing lanes (for the PR comment)
     unmatched_failed_jobs: list[str] = field(default_factory=list)
     failed_jobs: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -386,6 +387,10 @@ class DispatchPlan:
                     }
                     for e in self.maintainer_path
                 ],
+                "manual": {
+                    "lanes": [{"setup": s, "suite": t} for s, t in self.manual_lanes],
+                    "providers": ",".join(sorted({s for s, _ in self.manual_lanes})),
+                },
                 "unmatched_failed_jobs": self.unmatched_failed_jobs,
                 "notes": self.notes,
             },
@@ -470,6 +475,20 @@ def build_plan(
             )
         lanes.append(DispatchLane(setup=lane[0], suite=lane[1], pattern=pattern))
 
+    # Failed lanes on key-bearing setups: never auto-dispatched (the secret-free
+    # allowlist), so they are reported for the PR comment's manual-dispatch note.
+    # This includes lanes whose failure is not a parseable recording miss (e.g. a
+    # 404 for a model the lane's stack does not serve) — the operator still sees
+    # them as "failed, and not covered by this run" instead of a silent red.
+    manual_lanes: list[tuple[str, str]] = []
+    for job_name in failed_jobs:
+        lane = lane_from_job_name(job_name)
+        if lane is None or lane[0] in allowed_providers:
+            continue
+        if lane not in manual_lanes:
+            manual_lanes.append(lane)
+    manual_lanes.sort()
+
     matched_jobs = {e.job_name for e in events}
 
     # Keep the serialized lanes under the workflow_dispatch input cap.
@@ -493,6 +512,7 @@ def build_plan(
         missing=missing,
         present=present,
         maintainer_path=maintainer_path,
+        manual_lanes=manual_lanes,
         unmatched_failed_jobs=[j for j in failed_jobs if j not in matched_jobs],
         failed_jobs=failed_jobs,
         notes=notes,
