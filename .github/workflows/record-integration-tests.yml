@@ -205,6 +205,100 @@ jobs:
           path: pr-metadata/
           retention-days: 1
 
+  # Start comment on the PR: posted as soon as the run has its PR metadata
+  # (before the record jobs finish), so recording progress is visible without
+  # digging through Actions. Uses the same marker comment that comment-summary
+  # rewrites with the final status.
+  comment-start:
+    needs: compute-pr-info
+    if: always() && needs.compute-pr-info.outputs.pr_number != 'manual'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post PR start comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUM: ${{ needs.compute-pr-info.outputs.pr_number }}
+          IS_FORK_PR: ${{ needs.compute-pr-info.outputs.is_fork_pr }}
+          PROVIDERS_TO_RUN: ${{ needs.compute-pr-info.outputs.providers_to_run }}
+          LANES_JSON: ${{ inputs.lanes_json }}
+          INFER_MODE: ${{ inputs.inference_mode }}
+        with:
+          script: |
+            const COMMENT_MARKER = '<!-- record-integration-tests-bot -->';
+            const prNumber = parseInt(process.env.PR_NUM, 10);
+            const isForkPr = process.env.IS_FORK_PR === 'true';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
+            if (isNaN(prNumber)) {
+              core.warning('PR number is not valid, skipping comment');
+              return;
+            }
+
+            // lanes_json is a workflow_dispatch input (attacker-controllable):
+            // only render lanes when every field is a plain identifier.
+            let scope = '';
+            try {
+              const lanes = JSON.parse(process.env.LANES_JSON || '[]');
+              const safe = (v) => typeof v === 'string' && /^[\w/-]+$/.test(v);
+              if (Array.isArray(lanes) && lanes.length > 0 &&
+                  lanes.every(l => safe(l.setup) && safe(l.suite) && (l.pattern === undefined || safe(l.pattern)))) {
+                scope = lanes.map(l =>
+                  `- ${l.setup}/${l.suite} (${l.pattern ? `pattern: \`${l.pattern}\`` : 'whole suite'})`
+                ).join('\n');
+              }
+            } catch {
+              scope = '';
+            }
+            if (!scope) {
+              scope = `Providers: ${process.env.PROVIDERS_TO_RUN.split(',').map(s => s.trim()).filter(Boolean).join(', ')}`;
+            }
+
+            let message =
+              `${COMMENT_MARKER}\n` +
+              `**Recording workflow in progress**\n\n` +
+              `${scope}\n\n` +
+              `Mode: ${process.env.INFER_MODE}\n\n` +
+              `[View workflow run](${runUrl})\n\n` +
+              `This comment will be updated when the run completes.`;
+
+            if (isForkPr) {
+              message += '\n\n**Fork PR**: Recordings will be committed if you have "Allow edits from maintainers" enabled.';
+            }
+
+            try {
+              // Find existing bot comment, paginating to avoid duplicates on busy PRs
+              let existing = null;
+              for await (const response of github.paginate.iterator(github.rest.issues.listComments, {
+                issue_number: prNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100,
+              })) {
+                existing = response.data.find(c => c.body.includes(COMMENT_MARKER));
+                if (existing) break;
+              }
+
+              if (existing) {
+                await github.rest.issues.updateComment({
+                  comment_id: existing.id,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  body: message,
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  issue_number: prNumber,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  body: message,
+                });
+              }
+            } catch (error) {
+              core.warning(`Could not post PR comment: ${error.message}`);
+            }
+
   # Record tests for each provider
   record-providers:
     needs: compute-pr-info
