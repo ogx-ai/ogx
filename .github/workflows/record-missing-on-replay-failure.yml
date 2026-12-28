@@ -128,7 +128,7 @@ jobs:
             echo "## Recording-missing triage"
             echo
             echo "PR #${PR_NUMBER} | replay run ${RUN_ID}"
-            echo "Failed jobs: \`${PLAN | jq -r '.failed_jobs | join(", ")'}\`"
+            echo "Failed jobs: \`$(echo "$PLAN" | jq -r '.failed_jobs | join(", ")')\`"
             echo
             echo "### Miss events classified as MISSING (dispatch):"
             echo '```'
@@ -154,7 +154,7 @@ jobs:
             while IFS= read -r note; do echo "- ${note}"; done < <(echo "$PLAN" | jq -r '.notes[]')
             if [ "${SHOULD_DISPATCH}" = "true" ]; then
               echo
-              echo "Dispatch inputs: \`${PLAN | jq -c '.dispatch'}\`"
+              echo "Dispatch inputs: \`$(echo "$PLAN" | jq -c '.dispatch')\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -183,9 +183,14 @@ jobs:
             # workflow's run-name), not head_branch: dispatches target the
             # default branch, so head_branch is that branch for every
             # dispatched run. PR_NUMBER is an integer, so the interpolation
-            # into the jq program is injection-safe.
+            # into the jq program is injection-safe. The filter goes through
+            # a shell variable: a single-quoted segment ending in word-
+            # boundary "#" (as in contains("PR #"'"${PR_NUMBER}"'...)) trips
+            # a bash parsing quirk that leaves the adjacent double quotes
+            # literal in the constructed program.
+            PR_TITLE_FILTER="PR #${PR_NUMBER}"
             IN_PROGRESS=$(gh api "repos/${REPO}/actions/workflows/record-integration-tests.yml/runs?per_page=50" \
-              --jq '[.workflow_runs[] | select(.status == "in_progress" and ((.display_title // "") | contains("PR #"'"${PR_NUMBER}"'")))] | length')
+              --jq '[.workflow_runs[] | select(.status == "in_progress" and ((.display_title // "") | contains("'"${PR_TITLE_FILTER}"'")))] | length')
             if [ "${IN_PROGRESS}" = "0" ]; then
               echo "No in-progress record run after $((i - 1)) checks."
               exit 0
