@@ -287,8 +287,45 @@ jobs:
 
       # The model-list prune step (and the uv setup/sync it required) was removed
       # from this workflow. It executed repository-supplied code; on fork PRs that
-      # code is untrusted, and this job is privileged. Model-list cleanup is handled
-      # by a dedicated trusted job (follow-up). Do not re-add it here.
+      # code is untrusted, and this job is privileged. Model-list cleanup is now
+      # performed by the "Prune model-list recordings (trusted, from base repo)"
+      # step below, which runs the base repo's own script and environment instead.
+      # Do not re-add a prune that runs code from the checked-out PR branch.
+
+      # Prune redundant/legacy model-list recordings with the BASE repo's cleanup
+      # script and environment (trusted code). The checkout above is the PR branch
+      # - untrusted on fork PRs - and this job is privileged (it pushes with
+      # RELEASE_PAT), so nothing from the checkout may execute here: the base
+      # repo's default branch is cloned separately, its environment is synced,
+      # and its script is copied into this checkout and run with the base
+      # repo's venv python. The script derives REPO_ROOT from its own location,
+      # so the copy is what makes it scan the recordings just copied in, and the
+      # ogx import it performs resolves to the base repo's source.
+      # Only the model-list pass runs here: it is self-contained and fast. The
+      # full unused-recording check needs the PR's own pytest collection and
+      # stays where it is - the pre-commit workflow, where PR code runs without
+      # privileges.
+      - name: Set up uv (trusted prune)
+        if: steps.pr-info.outputs.skip != 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Prune model-list recordings (trusted, from base repo)
+        if: steps.pr-info.outputs.skip != 'true'
+        env:
+          BASE_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$DEFAULT_BRANCH" "https://github.com/${BASE_REPO}.git" /tmp/ogx-trusted
+          cd /tmp/ogx-trusted
+          uv sync --frozen --group dev
+          cd "$GITHUB_WORKSPACE"
+          # Replace any existing file (possibly a symlink committed by the PR)
+          # with a regular file, then verify the copy before running it.
+          rm -f scripts/cleanup_recordings.py
+          cp /tmp/ogx-trusted/scripts/cleanup_recordings.py scripts/cleanup_recordings.py
+          cmp -s /tmp/ogx-trusted/scripts/cleanup_recordings.py scripts/cleanup_recordings.py
+          /tmp/ogx-trusted/.venv/bin/python scripts/cleanup_recordings.py --model-lists-only --delete
 
       - name: Commit and push recordings
         id: commit
