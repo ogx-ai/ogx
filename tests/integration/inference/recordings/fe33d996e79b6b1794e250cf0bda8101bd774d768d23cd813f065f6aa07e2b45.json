@@ -1,0 +1,70 @@
+{
+  "test_id": "tests/integration/inference/test_canary_record_loop.py::test_canary_missing_recording",
+  "request": {
+    "method": "POST",
+    "url": "http://0.0.0.0:11434/v1/v1/chat/completions",
+    "headers": {},
+    "body": {
+      "model": "qwen3.5:0.8b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with the single word: pong"
+        }
+      ],
+      "reasoning_effort": "low"
+    },
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen3.5:0.8b",
+    "provider_metadata": {
+      "openai_sdk_version": "3.76.1"
+    }
+  },
+  "response": {
+    "body": {
+      "__type__": "openai.types.chat.chat_completion.ChatCompletion",
+      "__data__": {
+        "id": "rec-fe33d996e79b",
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "logprobs": null,
+            "message": {
+              "content": "pong",
+              "refusal": null,
+              "role": "assistant",
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "tool_calls": null,
+              "reasoning": "Thinking Process:\n\n1.  **Analyze the Request:**\n    *   Input: \"Reply with the single word: pong\"\n    *   Task: I need to reply to this request.\n    *   Constraint: The response must be a single word.\n    *   Specific Word: The user explicitly specified \"pong\" in the instruction (\"Reply with the single word: pong\"). Wait, does this mean I should use \"pong\" as the answer? No, it says \"Reply with the single word\", and then provides the word. Usually, when a prompt gives a specific target, the model might just need to echo the response or confirm. However, looking at typical AI behavior in this context (like few-shot examples), I need to determine what the *actual* expected output is based on common instruction following protocols for \"Reply with...\" followed by an answer word.\n    *   Interpretation: The user is asking me to output the word \"pong\" specifically. But wait, the prompt says \"Reply with the single word: pong\". This could be interpreted as a command: \"Output 'pong'\". However, there's a potential confusion here. Is it asking for me to reply with the word \"pong\"? Or is it providing an example of what the response should be?\n    *   Let's re-read carefully: \"Reply with the single word: pong\". This looks like an instruction telling me that my answer should be the word \"pong\". It's phrased slightly oddly (\"Reply with the single word: pong\"), but the intent is clearly to get a response containing the word \"pong\".\n    *   Constraint Check: \"Reply with the single word\" (singular) + \"word: pong\". Usually, when a user explicitly says \"reply with [word]\", they expect exactly that. If I add anything else, it violates the constraint or adds noise.\n    *   However, looking at similar instructions for LLMs, sometimes they want me to output a specific term in quotes. But if the instruction is just \"pong\", then the answer should be \"pong\".\n    *   Wait, is there a potential trap? Sometimes these are about role-playing or specific tasks. Let's look at the context of typical user queries involving \"Reply with...\". If I just say \"pong\", that is technically compliant with the constraint.\n    *   Is there an implicit instruction to do something else? Like \"I'm asking you to reply...\". No, it's a direct command.\n    *   Let's consider if this is a test of my ability to follow instructions. The instruction says: Reply with the single word: pong. So I should output the word \"pong\" exactly.\n    *   However, sometimes users ask for specific outputs in prompts like this. Is it possible they want me to reply with \"pong\"? Yes.\n    *   Let's consider another angle: If this is a system prompt or a challenge. But since I am just an AI assistant, the most logical response is to output the word specified.\n    *   Wait, I need to make sure I don't violate safety policies (none for \"pong\" anyway).\n    *   Wait, looking at previous similar instructions in datasets: Sometimes users want me to confirm \"pong\". But usually, it's simpler.\n    *   Is there any hidden context? No.\n    *   Let's try to adhere strictly to the instruction. I should reply with a single word. The word is \"pong\".\n\n    *Self-Correction/Refinement:* Wait, looking at the prompt again: \"Reply with the single word: pong\". This implies the *target* output string is \"pong\". So the response should just be \"pong\".\n    *   However, sometimes prompts like this want me to confirm that I'm following instructions. But since it's a simple \"pong\" keyword... No, wait. If I say \"pong\", that answers the question. If I say \"Hello pong\", does that violate? No.\n    *   Wait, is \"Reply with the single word: pong\" actually asking for a confirmation or a specific string?\n    *   Let's assume the standard behavior: Output exactly what is requested as the word itself.\n    *   Actually, wait. If I just say \"pong\", it might seem like I'm echoing the prompt. Is that allowed? Yes.\n    *   Wait, is there any nuance I'm missing? The instruction says \"Reply with the single word: pong\". So the answer should be \"pong\".\n    *   Let's double-check if there are hidden constraints or specific task types often associated with this format. Often it's a test of token limit or output control. Since it's very short, I'll stick to the core instruction.\n\n    *Final decision:* The prompt asks me to reply with the single word \"pong\". I will output that word.\n    Wait, wait. If I am an AI assistant, and the user says \"Reply with the single word: pong\", sometimes they mean \"What is 'pong'?\" But that's unlikely. Or maybe it's asking for a specific answer. Given the lack of context about what to reply *with* (e.g., \"reply in a code\"), but rather \"Reply with... [word]\", I should follow the word literally.\n    However, looking at common safety filters or policy alignment (None here).\n    Wait, could this be a trick where I need to answer a question that isn't present? No. It's a direct command.\n    Wait, is it asking me to say \"pong\" as in \"Reply: pong\"? Yes.\n    So, output \"pong\".\n\n    *Wait, one more thought:* Is there any context about this being a test of \"Do not answer?\" No, no such constraint exists.\n    Okay, I will output \"pong\"."
+            }
+          }
+        ],
+        "created": 0,
+        "model": "qwen3.5:0.8b",
+        "object": "chat.completion",
+        "metadata": null,
+        "moderation": null,
+        "service_tier": null,
+        "system_fingerprint": "fp_ollama",
+        "usage": {
+          "completion_tokens": 1230,
+          "prompt_tokens": 17,
+          "total_tokens": 1247,
+          "completion_tokens_details": null,
+          "prompt_tokens_details": {
+            "audio_tokens": null,
+            "cache_write_tokens": null,
+            "cached_tokens": 0,
+            "image_tokens": null,
+            "text_tokens": null
+          }
+        }
+      }
+    },
+    "is_streaming": false
+  },
+  "id_normalization_mapping": {}
+}
