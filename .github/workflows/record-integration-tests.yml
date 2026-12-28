@@ -60,6 +60,11 @@ on:
         type: string
         required: false
         default: ''
+      manual_lanes_json:
+        description: 'JSON array of {"setup","suite"} lanes that failed in the replay but are NOT recorded by this run (key-bearing providers, excluded from the secret-free auto dispatch). Rendered in the start comment with the manual maintainer command.'
+        type: string
+        required: false
+        default: ''
       inference_mode:
         description: 'Inference mode: record-if-missing (default) or record (overwrites all existing recordings for the selected provider/suite)'
         type: choice
@@ -89,6 +94,7 @@ jobs:
       pr_head_sha: ${{ steps.compute.outputs.pr_head_sha }}
       pr_head_repo: ${{ steps.compute.outputs.pr_head_repo }}
       is_fork_pr: ${{ steps.compute.outputs.is_fork_pr }}
+      maintainer_can_push: ${{ steps.compute.outputs.maintainer_can_push }}
       providers_to_run: ${{ steps.compute.outputs.providers_to_run }}
       commit_mode: ${{ steps.compute.outputs.commit_mode }}
     steps:
@@ -111,18 +117,23 @@ jobs:
         run: |
           if [ -n "$INPUT_PR_NUMBER" ]; then
             # Fetch PR info via API
-            PR_DATA=$(gh pr view "$INPUT_PR_NUMBER" --repo "$REPO" --json number,headRefName,headRefOid,headRepository,headRepositoryOwner)
+            PR_DATA=$(gh pr view "$INPUT_PR_NUMBER" --repo "$REPO" --json number,headRefName,headRefOid,headRepository,headRepositoryOwner,maintainerCanPush)
             PR_NUMBER="$INPUT_PR_NUMBER"
             HEAD_REF=$(echo "$PR_DATA" | jq -r '.headRefName')
             HEAD_SHA=$(echo "$PR_DATA" | jq -r '.headRefOid')
             # headRepository.nameWithOwner can be empty for fork PRs, so construct it manually
             HEAD_REPO=$(echo "$PR_DATA" | jq -r '"\(.headRepositoryOwner.login)/\(.headRepository.name)"')
+            # The PR author's "Allow edits from maintainers" checkbox. Only
+            # meaningful for fork PRs: same-repo PRs always have write access.
+            MAINTAINER_CAN_PUSH=$(echo "$PR_DATA" | jq -r '.maintainerCanPush')
           else
             # Use current branch
             PR_NUMBER="manual"
             HEAD_REF="$REF_NAME"
             HEAD_SHA="$SHA"
             HEAD_REPO="$REPO"
+            # No PR: the dispatcher's token owns the branch, so pushing works.
+            MAINTAINER_CAN_PUSH="true"
           fi
 
           BASE_REPO="$REPO"
@@ -157,6 +168,7 @@ jobs:
             echo "pr_head_sha=${HEAD_SHA}"
             echo "pr_head_repo=${HEAD_REPO}"
             echo "is_fork_pr=${IS_FORK_PR}"
+            echo "maintainer_can_push=${MAINTAINER_CAN_PUSH}"
             echo "providers_to_run=${PROVIDERS}"
             echo "commit_mode=${COMMIT_MODE}"
           } >> "$GITHUB_OUTPUT"
@@ -222,8 +234,11 @@ jobs:
         env:
           PR_NUM: ${{ needs.compute-pr-info.outputs.pr_number }}
           IS_FORK_PR: ${{ needs.compute-pr-info.outputs.is_fork_pr }}
+          MAINTAINER_CAN_PUSH: ${{ needs.compute-pr-info.outputs.maintainer_can_push }}
+          COMMIT_MODE: ${{ needs.compute-pr-info.outputs.commit_mode }}
           PROVIDERS_TO_RUN: ${{ needs.compute-pr-info.outputs.providers_to_run }}
           LANES_JSON: ${{ inputs.lanes_json }}
+          MANUAL_LANES_JSON: ${{ inputs.manual_lanes_json }}
           INFER_MODE: ${{ inputs.inference_mode }}
         with:
           script: |
@@ -231,9 +246,38 @@ jobs:
             const prNumber = parseInt(process.env.PR_NUM, 10);
             const isForkPr = process.env.IS_FORK_PR === 'true';
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const postComment = (body) =>
+              github.rest.issues.createComment({
+                issue_number: prNumber,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body,
+              });
 
             if (isNaN(prNumber)) {
               core.warning('PR number is not valid, skipping comment');
+              return;
+            }
+
+            // Fork PR without "Allow edits from maintainers": the record
+            // jobs were skipped (their recordings could not be committed
+            // back to the branch and would be thrown away). Ask for the
+            // checkbox and stop.
+            if (
+              isForkPr &&
+              process.env.MAINTAINER_CAN_PUSH !== 'true' &&
+              process.env.COMMIT_MODE !== 'none'
+            ) {
+              try {
+                await postComment(
+                  `${COMMENT_MARKER}\n` +
+                  `**Recording workflow skipped**\n\n` +
+                  `This run was skipped: the PR comes from a fork and "Allow edits from maintainers" is not enabled, so any recordings produced could not be committed to the PR branch and would be thrown away.\n\n` +
+                  `To record these tests, enable **Allow edits from maintainers** on the PR and re-run this workflow.`
+                );
+              } catch (error) {
+                core.warning(`Could not post PR comment: ${error.message}`);
+              }
               return;
             }
 
@@ -256,6 +300,34 @@ jobs:
               scope = `Providers: ${process.env.PROVIDERS_TO_RUN.split(',').map(s => s.trim()).filter(Boolean).join(', ')}`;
             }
 
+            // Failed lanes that this run does NOT record: key-bearing
+            // providers excluded from the secret-free auto dispatch.
+            // manual_lanes_json is a workflow_dispatch input
+            // (attacker-controllable): only render lanes when every field
+            // is a plain identifier, and build the command line solely from
+            // values that pass a stricter identifier check.
+            let manual = '';
+            try {
+              const mlanes = JSON.parse(process.env.MANUAL_LANES_JSON || '[]');
+              const safe = (v) => typeof v === 'string' && /^[\w/-]+$/.test(v);
+              if (Array.isArray(mlanes) && mlanes.length > 0 &&
+                  mlanes.every(l => safe(l.setup) && safe(l.suite))) {
+                const laneList = mlanes.map(l => `- ${l.setup}/${l.suite}`).join('\n');
+                const provs = [...new Set(mlanes.map(l => l.setup))].filter(p => /^[\w-]+$/.test(p));
+                if (provs.length > 0) {
+                  manual =
+                    `\n\n**Not recorded in this run** — these lanes failed in the replay but use key-bearing providers and are excluded from the automatic secret-free dispatch. A manual maintainer run with API keys is required:\n\n` +
+                    `${laneList}\n\n` +
+                    `Manual dispatch command:\n\n\`\`\`bash\n` +
+                    `gh workflow run record-integration-tests.yml --repo ${context.repo.owner}/${context.repo.repo} ` +
+                    `-f pr_number=${prNumber} -f providers=${provs.join(',')} ` +
+                    `-f inference-mode=record-if-missing -f commit-mode=pr\n\`\`\``;
+                }
+              }
+            } catch {
+              manual = '';
+            }
+
             let message =
               `${COMMENT_MARKER}\n` +
               `**Recording workflow in progress**\n\n` +
@@ -267,6 +339,7 @@ jobs:
             if (isForkPr) {
               message += '\n\n**Fork PR**: Recordings will be committed if you have "Allow edits from maintainers" enabled.';
             }
+            message += manual;
 
             // Always post a FRESH comment (one per run, start and summary
             // each). The previous find-and-rewrite behavior silently edited
@@ -274,12 +347,7 @@ jobs:
             // before the in-place edit neither the start nor the final
             // status was visible.
             try {
-              await github.rest.issues.createComment({
-                issue_number: prNumber,
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                body: message,
-              });
+              await postComment(message);
             } catch (error) {
               core.warning(`Could not post PR comment: ${error.message}`);
             }
@@ -287,6 +355,17 @@ jobs:
   # Record tests for each provider
   record-providers:
     needs: compute-pr-info
+    # Fork PRs whose author has not enabled "Allow edits from maintainers"
+    # cannot have recordings committed back to the branch: the commit phase
+    # would push with a read-only token and the recordings would be thrown
+    # away. Skip the record run entirely (the start comment asks for the
+    # checkbox to be enabled) unless commit_mode is none (artifact-only).
+    if: >
+      !(
+        needs.compute-pr-info.outputs.is_fork_pr == 'true' &&
+        needs.compute-pr-info.outputs.maintainer_can_push != 'true' &&
+        needs.compute-pr-info.outputs.commit_mode != 'none'
+      )
     runs-on: ubuntu-latest
     # A full gpt responses record runs live against api.openai.com with a
     # reasoning model (~5s per call, mostly reasoning tokens): the test
@@ -628,7 +707,15 @@ jobs:
   # keep the two in sync). Dispatch with providers=auth (or a list containing it).
   record-auth:
     needs: compute-pr-info
-    if: contains(format(',{0},', needs.compute-pr-info.outputs.providers_to_run), ',auth,')
+    # Same fork guard as record-providers: the auth check is live-inference
+    # compute that is thrown away when the recordings cannot land.
+    if: >
+      contains(format(',{0},', needs.compute-pr-info.outputs.providers_to_run), ',auth,') &&
+      !(
+        needs.compute-pr-info.outputs.is_fork_pr == 'true' &&
+        needs.compute-pr-info.outputs.maintainer_can_push != 'true' &&
+        needs.compute-pr-info.outputs.commit_mode != 'none'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -926,7 +1013,17 @@ jobs:
   # Summary comment on PR
   comment-summary:
     needs: [compute-pr-info, record-providers, record-auth]
-    if: always() && needs.compute-pr-info.outputs.pr_number != 'manual'
+    # The fork guard mirrors the record jobs: when the record run was
+    # skipped for a fork PR without "Allow edits from maintainers", the
+    # start comment already explains why, so no completion comment either.
+    if: >
+      always() &&
+      needs.compute-pr-info.outputs.pr_number != 'manual' &&
+      !(
+        needs.compute-pr-info.outputs.is_fork_pr == 'true' &&
+        needs.compute-pr-info.outputs.maintainer_can_push != 'true' &&
+        needs.compute-pr-info.outputs.commit_mode != 'none'
+      )
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write

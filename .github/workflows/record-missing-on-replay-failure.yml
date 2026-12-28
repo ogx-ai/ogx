@@ -219,6 +219,9 @@ jobs:
           LANES_JSON=$(echo "${DISPATCH_JSON}" | jq -c '.dispatch.lanes')
           INFER_MODE=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.inference_mode')
           COMMIT_MODE=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.commit_mode')
+          # Failed lanes on key-bearing setups: never dispatched (allowlist),
+          # reported in the record run's start comment with a manual command.
+          MANUAL_LANES_JSON=$(echo "${DISPATCH_JSON}" | jq -c '.manual.lanes // []')
           # Sanity: providers are the intersection with the secret-free set
           # (computed by the triage script); re-verify the charset so a
           # malformed value can never reach the API call unquoted. The lane
@@ -236,6 +239,15 @@ jobs:
                   (((.pattern // "") | test("^([A-Za-z0-9_]+)( or [A-Za-z0-9_]+)*$")) or ((.pattern // "") == ""))
                 )' >/dev/null; then
             echo "::error::Unsafe lanes value; aborting dispatch."
+            exit 1
+          fi
+          if ! echo "${MANUAL_LANES_JSON}" | jq -e '
+                type == "array" and
+                all(.[];
+                  (.setup | test("^[a-z0-9-]+$")) and
+                  (.suite | test("^[a-z0-9_]+$"))
+                )' >/dev/null; then
+            echo "::error::Unsafe manual-lanes value; aborting dispatch."
             exit 1
           fi
 
@@ -261,7 +273,8 @@ jobs:
             -f "inputs[lanes_json]=${LANES_JSON}" \
             -f "inputs[providers]=${PROVIDERS}" \
             -f "inputs[inference_mode]=${INFER_MODE}" \
-            -f "inputs[commit_mode]=${COMMIT_MODE}" 2>&1) || {
+            -f "inputs[commit_mode]=${COMMIT_MODE}" \
+            -f "inputs[manual_lanes_json]=${MANUAL_LANES_JSON}" 2>&1) || {
             # Only a permission failure (fork PR: read-only token) degrades to
             # a manual-dispatch summary; any other error is a real failure.
             if echo "${DISPATCH_ERR}" | grep -qiE "403|forbidden|permission"; then
