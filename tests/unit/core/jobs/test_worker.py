@@ -301,7 +301,7 @@ def test_worker_main_reraises_fatal_error(monkeypatch) -> None:
         _worker_main(WorkerConfig(jobs_backend="sql_default"), object(), 999_999)
 
 
-async def _run_logging_worker(config, stop_event) -> None:
+async def _run_logging_worker(config, stop_event, parent_pid) -> None:
     queue = AsyncMock(spec=JobQueue)
     queue.claim_cleanup.return_value = []
     record = JobRecord(
@@ -323,7 +323,7 @@ def _logging_worker_process(config: WorkerConfig, stop_event, stderr_path: str) 
         patch.object(worker, "_run_worker", _run_logging_worker),
     ):
         try:
-            _worker_main(config, stop_event)
+            _worker_main(config, stop_event, os.getpid())
         except RuntimeError as exc:
             if str(exc) != "bootstrap exploded":
                 raise
