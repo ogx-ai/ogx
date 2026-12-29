@@ -63,7 +63,10 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.pull_request.number || github.event.workflow_run.run_id }}
+  # The workflow_run payload carries no pull_request object, so group by the
+  # triggering run id (always present): one group per trigger, cancel-in-progress
+  # as a guard against stacked runs of the same trigger.
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
   cancel-in-progress: true
 
 jobs:
@@ -73,10 +76,14 @@ jobs:
     timeout-minutes: 10
     outputs:
       should_dispatch: ${{ steps.run-triage.outputs.should_dispatch }}
+      # Failed lanes on key-bearing setups (the "manual" section of the plan):
+      # surfaced in a PR comment even when nothing is auto-dispatchable, so a
+      # replay failure is never a silent red without an actionable next step.
+      has_manual: ${{ steps.run-triage.outputs.has_manual }}
       dispatch_json: ${{ steps.run-triage.outputs.dispatch_json }}
-      # The job gate (if:) already guarantees event == pull_request, so the
-      # pull_request context is populated.
-      pr_number: ${{ github.event.workflow_run.pull_request.number }}
+      # The PR number is derived inside the script (the workflow_run payload
+      # carries no pull_request object) and echoed back from the triage step.
+      pr_number: ${{ steps.run-triage.outputs.pr_number }}
     steps:
       # The triage script runs from the base repo (trusted code). The
       # workflow_run event checks out the base repo's default branch by
@@ -98,27 +105,36 @@ jobs:
           # Pass event values via env vars (not ${{ }} interpolation in the
           # command) so that PR-controlled strings cannot inject shell code.
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.run_id }}
+          # The payload fields are .id / .head_branch / .head_sha (no run_id
+          # or pull_request object exists in a workflow_run payload); the PR
+          # number is derived in the script from the head owner + branch.
+          RUN_ID: ${{ github.event.workflow_run.id }}
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_request.number }}
-          PR_HEAD_REF: ${{ github.event.workflow_run.pull_request.head.ref }}
+          PR_HEAD_REF: ${{ github.event.workflow_run.head_branch }}
           PR_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
-          PR_HEAD_SHA: ${{ github.event.workflow_run.pull_request.head.sha }}
+          PR_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          PR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           # --no-project: the script only needs httpx2 (log and trees API
           # fetches) and pydantic (the Setup model in suites.py), so use a
           # throwaway env instead of a full project sync; triage is CPU-only.
           uv run --no-project --with httpx2,pydantic python scripts/recording_triage.py > triage-output.json
           PLAN=$(jq -c '.plan' triage-output.json)
+          PR_NUMBER=$(jq -r '.pr_number' triage-output.json)
           SHOULD_DISPATCH=$(echo "$PLAN" | jq -r '.should_dispatch')
-          echo "should_dispatch=${SHOULD_DISPATCH}" >> "$GITHUB_OUTPUT"
-          echo "dispatch_json=${PLAN}" >> "$GITHUB_OUTPUT"
+          HAS_MANUAL=$(echo "$PLAN" | jq '(.manual.lanes | length) > 0')
+          {
+            echo "should_dispatch=${SHOULD_DISPATCH}"
+            echo "has_manual=${HAS_MANUAL}"
+            echo "dispatch_json=${PLAN}"
+            echo "pr_number=${PR_NUMBER}"
+          } >> "$GITHUB_OUTPUT"
 
           {
             echo "## Recording-missing triage"
             echo
             echo "PR #${PR_NUMBER} | replay run ${RUN_ID}"
-            echo "Failed jobs: \`${PLAN | jq -r '.failed_jobs | join(", ")'}\`"
+            echo "Failed jobs: \`$(echo "$PLAN" | jq -r '.failed_jobs | join(", ")')\`"
             echo
             echo "### Miss events classified as MISSING (dispatch):"
             echo '```'
@@ -140,17 +156,26 @@ jobs:
             echo "$PLAN" | jq -r '.maintainer_path[] | "\(.recording_id)  \(.job_name)"'
             echo '```'
             echo
+            echo "### Failed lanes on key-bearing setups (manual maintainer run required):"
+            echo '```'
+            echo "$PLAN" | jq -r '.manual.lanes[] | "\(.setup)/\(.suite)"'
+            echo '```'
+            echo
             echo "Dispatch decision: **${SHOULD_DISPATCH}**"
             while IFS= read -r note; do echo "- ${note}"; done < <(echo "$PLAN" | jq -r '.notes[]')
             if [ "${SHOULD_DISPATCH}" = "true" ]; then
               echo
-              echo "Dispatch inputs: \`${PLAN | jq -c '.dispatch'}\`"
+              echo "Dispatch inputs: \`$(echo "$PLAN" | jq -c '.dispatch')\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   dispatch:
     needs: triage
-    if: needs.triage.outputs.should_dispatch == 'true' && !cancelled()
+    # Runs for anything dispatchable, or when there are manual lanes to
+    # surface: with no auto-dispatchable lanes the job posts the manual
+    # maintainer comment instead of dispatching, so a replay failure always
+    # leaves an actionable note on the PR.
+    if: (needs.triage.outputs.should_dispatch == 'true' || needs.triage.outputs.has_manual == 'true') && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -161,6 +186,7 @@ jobs:
       # wait for it to finish; if it is still going after the wait, skip the
       # dispatch.
       - name: Wait for in-progress record runs of this PR
+        if: needs.triage.outputs.should_dispatch == 'true'
         env:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -173,9 +199,14 @@ jobs:
             # workflow's run-name), not head_branch: dispatches target the
             # default branch, so head_branch is that branch for every
             # dispatched run. PR_NUMBER is an integer, so the interpolation
-            # into the jq program is injection-safe.
+            # into the jq program is injection-safe. The filter goes through
+            # a shell variable: a single-quoted segment ending in word-
+            # boundary "#" (as in contains("PR #"'"${PR_NUMBER}"'...)) trips
+            # a bash parsing quirk that leaves the adjacent double quotes
+            # literal in the constructed program.
+            PR_TITLE_FILTER="PR #${PR_NUMBER}"
             IN_PROGRESS=$(gh api "repos/${REPO}/actions/workflows/record-integration-tests.yml/runs?per_page=50" \
-              --jq '[.workflow_runs[] | select(.status == "in_progress" and ((.display_title // "") | contains("PR #"'"${PR_NUMBER}"'")))] | length')
+              --jq '[.workflow_runs[] | select(.status == "in_progress" and ((.display_title // "") | contains("'"${PR_TITLE_FILTER}"'")))] | length')
             if [ "${IN_PROGRESS}" = "0" ]; then
               echo "No in-progress record run after $((i - 1)) checks."
               exit 0
@@ -200,6 +231,55 @@ jobs:
           DISPATCH_JSON: ${{ needs.triage.outputs.dispatch_json }}
           PR_NUMBER: ${{ needs.triage.outputs.pr_number }}
         run: |
+          PLAN_SHOULD_DISPATCH=$(echo "${DISPATCH_JSON}" | jq -r '.should_dispatch')
+          # Failed lanes on key-bearing setups: never dispatched (allowlist).
+          # With auto dispatch, the record run's start comment carries them;
+          # without, this job posts them as a PR comment on its own.
+          MANUAL_LANES_JSON=$(echo "${DISPATCH_JSON}" | jq -c '.manual.lanes // []')
+          if ! echo "${MANUAL_LANES_JSON}" | jq -e '
+                type == "array" and
+                all(.[];
+                  (.setup | test("^[a-z0-9-]+$")) and
+                  (.suite | test("^[a-z0-9_]+$"))
+                )' >/dev/null; then
+            echo "::error::Unsafe manual-lanes value; aborting."
+            exit 1
+          fi
+
+          if [ "${PLAN_SHOULD_DISPATCH}" != "true" ]; then
+            # Nothing auto-dispatchable (e.g. only key-bearing lanes failed):
+            # post the manual maintainer note so the replay failure is never
+            # a silent red. RELEASE_PAT (repo scope) so the comment works for
+            # fork PRs, whose workflow token is read-only.
+            MANUAL_PROVIDERS=$(echo "${MANUAL_LANES_JSON}" | jq -r '[.[].setup] | unique | join(",")')
+            LANE_LIST=$(echo "${MANUAL_LANES_JSON}" | jq -r 'map("- \(.setup)/\(.suite)") | join("\n")')
+            BODY=$(printf '%s\n' \
+              '<!-- record-integration-tests-bot -->' \
+              '**Replay failures need manual maintainer action**' \
+              '' \
+              'The replay run failed, but no lane could be auto-dispatched: the failed lanes below use key-bearing providers and are excluded from the secret-free auto dispatch, so no record run was started.' \
+              '' \
+              'Lanes not covered by any record run:' \
+              "${LANE_LIST}" \
+              '' \
+              'A maintainer with API keys can record them:' \
+              '' \
+              '```bash' \
+              "gh workflow run record-integration-tests.yml --repo ${REPO} \\" \
+              "  -f pr_number=${PR_NUMBER} -f providers=${MANUAL_PROVIDERS} -f inference-mode=record-if-missing -f commit-mode=pr" \
+              '```')
+            COMMENT_ERR=$(gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f "body=${BODY}" 2>&1) || {
+              echo "Could not post the manual-lanes comment (${COMMENT_ERR}); it is also in the step summary below."
+              {
+                echo
+                echo "## Manual dispatch required (no auto-dispatchable lanes)"
+                echo
+                echo "${BODY}"
+              } >> "$GITHUB_STEP_SUMMARY"
+            }
+            exit 0
+          fi
+
           PROVIDERS=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.providers')
           LANES_JSON=$(echo "${DISPATCH_JSON}" | jq -c '.dispatch.lanes')
           INFER_MODE=$(echo "${DISPATCH_JSON}" | jq -r '.dispatch.inference_mode')
@@ -224,18 +304,30 @@ jobs:
             exit 1
           fi
 
-          # No ref on the dispatch: it runs the DEFAULT BRANCH's copy of the
-          # record workflow. A fork PR's head branch does not exist in the
-          # base repo (the API would reject the dispatch), and the canonical
-          # definition is the right one to execute regardless. The recorded
-          # code is resolved from pr_number via the API inside the workflow,
-          # independent of the dispatch ref.
+          # The dispatch runs the DEFAULT BRANCH's copy of the record
+          # workflow: a fork PR's head branch does not exist in the base
+          # repo, and the canonical definition is the right one to execute
+          # regardless. The recorded code is resolved from pr_number via the
+          # API inside the workflow, independent of the dispatch ref. The
+          # dispatch API requires ref explicitly (it 422s when omitted), so
+          # resolve the default branch rather than assuming a default.
+          DEFAULT_BRANCH=$(gh api "repos/${REPO}" --jq .default_branch) || {
+            echo "::error::Failed to resolve the default branch for the dispatch ref."
+            exit 1
+          }
+          # All dispatch inputs must be STRINGS, whatever type the record
+          # workflow declares: the API rejects non-string values with a 422
+          # ("Invalid value for input ..."). Use -f (raw string fields)
+          # rather than -F: -F's magic type conversion would turn the
+          # all-numeric PR number into a JSON number and 422 the dispatch.
           DISPATCH_ERR=$(gh api -X POST "repos/${REPO}/actions/workflows/record-integration-tests.yml/dispatches" \
-            -F "inputs[pr_number]=${PR_NUMBER}" \
-            -F "inputs[lanes_json]=${LANES_JSON}" \
-            -F "inputs[providers]=${PROVIDERS}" \
-            -F "inputs[inference_mode]=${INFER_MODE}" \
-            -F "inputs[commit_mode]=${COMMIT_MODE}" 2>&1) || {
+            -f "ref=${DEFAULT_BRANCH}" \
+            -f "inputs[pr_number]=${PR_NUMBER}" \
+            -f "inputs[lanes_json]=${LANES_JSON}" \
+            -f "inputs[providers]=${PROVIDERS}" \
+            -f "inputs[inference_mode]=${INFER_MODE}" \
+            -f "inputs[commit_mode]=${COMMIT_MODE}" \
+            -f "inputs[manual_lanes_json]=${MANUAL_LANES_JSON}" 2>&1) || {
             # Only a permission failure (fork PR: read-only token) degrades to
             # a manual-dispatch summary; any other error is a real failure.
             if echo "${DISPATCH_ERR}" | grep -qiE "403|forbidden|permission"; then

@@ -60,6 +60,7 @@ from ogx_api.common.content_types import (
 from ogx_api.common.errors import (
     AuthServiceUnavailableError,
     BatchNotFoundError,
+    ChatCompletionNotFoundError,
     ConflictError,
     ConnectorNotFoundError,
     ConnectorToolNotFoundError,
@@ -611,6 +612,7 @@ __all__ = [
     "Bf16QuantizationConfig",
     "ChatCompletionMessage",
     "ChatCompletionMessageList",
+    "ChatCompletionNotFoundError",
     "ChatCompletionResponseEventType",
     "CompletionRequest",
     "EmbeddingTaskType",

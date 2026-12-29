@@ -17,7 +17,8 @@ on:
     # run on every PR, and so docs-only queue entries still get a merge-ref
     # run. The matrix generator decides which lanes run — it emits a single
     # no-op lane for docs-only diffs instead of the real matrix. The
-    # fixed-name gate rollup below renders on merge groups only.
+    # fixed-name gate rollup below renders in both contexts (PR heads and
+    # merge groups) under the single required check name.
   merge_group:
     branches:
       - main
@@ -243,48 +244,34 @@ jobs:
           echo "Docs-only diff: no integration lanes selected; this no-op lane exists so the Integration Tests gate check is always present."
 
   integration-gate:
-    # Fixed-name rollup of the matrix above — the single integration check
-    # branch protection requires. Event-driven on the happy path: it starts
-    # when the matrix finishes and costs no wall-clock watch time (unlike
-    # the old ci-status polling watcher it replaces). always() so a failed
-    # or skipped-upstream matrix still produces a verdict here instead of
-    # silently dropping the required check.
-    #
-    # Flake window (merge groups only — on PRs the failed matrix job can
-    # always be rerun directly): when the matrix fails, the gate does not
-    # fail immediately. An operator (or a landing flow watching the merge
-    # queue) can re-run just the failed legs — `gh run rerun <run> --job
-    # <id>` or `gh run rerun <run> --failed` — instead of the entry being
-    # ejected and the whole merge group re-running. A failure starts a
-    # FLAKE_WINDOW_SECONDS (default 5 min) idle timer: if no rerun has
-    # started by expiry the gate fails and the entry ejects (re-queue as
-    # usual); a rerun in flight is waited out unconditionally; a green rerun
-    # turns the gate green; a red rerun restarts the timer and the loop
-    # repeats. There is deliberately no total budget: the loop only keeps
-    # going while reruns keep arriving, so an operator re-running a stubborn
-    # leg is never cut off mid-sequence — the idle timer is the only
-    # convergence requirement. The job cannot outlive its merge group (an
-    # ejected or cancelled run cancels this job with it), and
-    # timeout-minutes is a platform backstop only.
+    # The single fixed-name rollup of the matrix above — the one
+    # integration check branch protection requires, under the same name in
+    # both contexts (the previous pair, a merge-only flake-window gate and
+    # a PR-only verdict gate, is collapsed into this). Verdict-only and
+    # immediate: a red matrix leg makes this check red at the PR head or
+    # merge ref, so a failing or flaky run blocks until the failed legs are
+    # re-run (the re-run produces a new run and a new, green gate). There
+    # is deliberately no flake window here: an in-run window can never
+    # rescue a failure in place (while it runs, this run is in_progress
+    # and GitHub refuses reruns of in-progress runs), so a window in this
+    # position is only a bounded delay before the verdict. A flake window
+    # that can rescue lives in a separate run (see the deferred
+    # gate-watch design notes).
     name: Integration Tests (gate)
     needs: [generate-matrix, run-replay-mode-tests]
-    # Merge groups only: branch protection evaluates required checks on the
-    # merge group's merge ref, where this job runs; a gate verdict on a PR
-    # head gates nothing (on PRs, a failed matrix job is simply rerun). The
-    # skipped head check blocks direct merges, making the queue the only
-    # merge path — matching how main is operated.
-    if: ${{ always() && github.event_name == 'merge_group' }}
+    #
+    # Recordings: when a red leg is a missing recording, the
+    # record-missing-on-replay-failure workflow (main context, holds the
+    # dispatch token) dispatches the record workflow for it. This job
+    # deliberately does not dispatch: this workflow runs on the PR head,
+    # where a fork can edit the file, so no secret lives here.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    # Platform backstop, not a design budget: the loop converges through the
-    # idle timer and only continues while reruns keep arriving. 360 is
-    # GitHub's maximum job timeout.
-    timeout-minutes: 360
+    timeout-minutes: 10
     permissions:
       actions: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      FLAKE_WINDOW_SECONDS: "300"
-      FLAKE_POLL_SECONDS: "15"
     steps:
       - name: Evaluate matrix results
         env:
@@ -299,49 +286,23 @@ jobs:
           esac
           case "$MATRIX_RESULT" in
             success|skipped) exit 0 ;;
+            cancelled)
+              # The run was cancelled (e.g. a superseding push): nothing to
+              # gate on — the next run produces the verdict.
+              echo "Integration matrix was cancelled — no verdict."
+              exit 0
+              ;;
           esac
-          echo "::warning::integration matrix ended with '$MATRIX_RESULT' — entering the flake window"
-
-          # The matrix lives in this same workflow run, so the window polls
-          # the run itself: run_attempt increments on every rerun, and the
-          # run's status/conclusion reflect the latest attempt. A rerun that
-          # leaves any leg red keeps the run red, which restarts the timer
-          # for the remaining legs; run-level success means every leg is
-          # green.
-          fetch_run() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-              --jq '[.status, .conclusion, .run_attempt] | @tsv'
-          }
-          read -r run_status run_conclusion last_attempt <<< "$(fetch_run)"
-          window_deadline=$(( $(date +%s) + FLAKE_WINDOW_SECONDS ))
-          echo "Matrix failed on attempt $last_attempt. Window: ${FLAKE_WINDOW_SECONDS}s idle per failure; a rerun in flight is waited out. Re-run the failed legs (gh run rerun $GITHUB_RUN_ID --failed) to keep this entry alive."
-
-          while :; do
-            read -r run_status run_conclusion attempt <<< "$(fetch_run)"
-            if [[ "$run_status" != "completed" ]]; then
-              # A rerun is queued or in flight — wait it out.
-              sleep "$FLAKE_POLL_SECONDS"
-              continue
-            fi
-            case "$run_conclusion" in
-              success)
-                echo "Rerun (attempt $attempt) concluded success — gate green."
-                exit 0
-                ;;
-              failure)
-                if (( attempt > last_attempt )); then
-                  last_attempt="$attempt"
-                  window_deadline=$(( $(date +%s) + FLAKE_WINDOW_SECONDS ))
-                  echo "Attempt $attempt failed — granting a fresh ${FLAKE_WINDOW_SECONDS}s window for the remaining legs."
-                elif (( $(date +%s) >= window_deadline )); then
-                  echo "::error::no rerun within ${FLAKE_WINDOW_SECONDS}s of the failure — failing the gate; re-queue the merge queue entry as usual"
-                  exit 1
-                fi
-                ;;
-              *)
-                echo "::error::run ended with '$run_conclusion' — failing the gate"
-                exit 1
-                ;;
-            esac
-            sleep "$FLAKE_POLL_SECONDS"
-          done
+          FAILED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | .name')
+          {
+            echo "## Integration Tests (gate)"
+            echo
+            echo "Integration matrix failed on this PR head. Failed legs:"
+            echo
+            while IFS= read -r name; do echo "- \`${name}\`"; done <<< "$FAILED"
+            echo
+            echo "Re-run the failed legs (\`gh run rerun \${GITHUB_RUN_ID} --failed\`); for a missing recording the targeted record dispatch fires on its own and the pushed recording turns the re-run green."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::integration matrix ended with '$MATRIX_RESULT' — failed legs listed in the job summary"
+          exit 1

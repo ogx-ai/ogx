@@ -22,7 +22,13 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from ogx.log import LoggingConfig, _reset_logging_state, parse_yaml_config, setup_logging
+from ogx.log import (
+    LoggingConfig,
+    _reset_logging_state,
+    get_configured_category_levels,
+    parse_yaml_config,
+    setup_logging,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +41,17 @@ def _clean_logging_state():
 
 class TestLoggingConfiguration:
     """Test logging configuration setup"""
+
+    def test_configured_levels_snapshot_tracks_current_root_and_is_independent(self):
+        assert get_configured_category_levels() is None
+        setup_logging({"core": logging.DEBUG, "root": logging.DEBUG})
+        setup_logging({"core": logging.WARNING})
+        levels = get_configured_category_levels()
+        assert levels is not None
+        assert levels["core"] == logging.WARNING
+        assert levels["root"] == logging.WARNING
+        levels["core"] = logging.ERROR
+        assert get_configured_category_levels()["core"] == logging.WARNING
 
     def test_parse_yaml_config_with_custom_levels(self):
         """Test that custom log levels from YAML are correctly parsed"""
