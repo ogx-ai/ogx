@@ -255,8 +255,9 @@ jobs:
     # rescue a failure in place (while it runs, this run is in_progress
     # and GitHub refuses reruns of in-progress runs), so a window in this
     # position is only a bounded delay before the verdict. A flake window
-    # that can rescue lives in a separate run (see the deferred
-    # gate-watch design notes).
+    # that can rescue must live in a separate run (it would author a
+    # pending check on the merge ref before the verdict, then dispatch a
+    # copy of this workflow to drive the window); that design is deferred.
     name: Integration Tests (gate)
     needs: [generate-matrix, run-replay-mode-tests]
     #
