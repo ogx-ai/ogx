@@ -203,26 +203,23 @@ async def prepare_openai_completion_params(**params):
 def get_stream_options_for_telemetry(
     stream_options: dict[str, Any] | None,
     is_streaming: bool,
-    supports_stream_options: bool = True,
 ) -> dict[str, Any] | None:
     """
     Inject stream_options when streaming and telemetry is active.
 
     Active telemetry takes precedence over caller preference to ensure
-    complete and consistent observability metrics.
+    complete and consistent observability metrics. Backends that reject the
+    stream_options parameter override the mixin's _add_telemetry_stream_options
+    to skip the injection.
 
     Args:
         stream_options: Existing stream options from the request
         is_streaming: Whether this is a streaming request
-        supports_stream_options: Whether the provider supports stream_options parameter
 
     Returns:
         Updated stream_options with include_usage=True if conditions are met, otherwise original options
     """
     if not is_streaming:
-        return stream_options
-
-    if not supports_stream_options:
         return stream_options
 
     from opentelemetry import trace

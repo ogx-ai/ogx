@@ -273,6 +273,11 @@ def anthropic_request_to_openai(
 
     ``thinking`` (enabled or adaptive) is mapped to ``reasoning_effort`` when the target
     model is ``reasoning_capable`` and rejected otherwise, rather than silently dropped.
+
+    Streaming requests set ``stream_options.include_usage`` so the backend sends the
+    final usage chunk: Anthropic streams always report usage in ``message_delta``, but
+    OpenAI-compatible backends skip it unless asked. Backends that reject the parameter
+    drop it in their adapter's request sanitization.
     """
     thinking = request.thinking
     reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
@@ -304,6 +309,10 @@ def anthropic_request_to_openai(
     if request.top_k is not None:
         extra_body["top_k"] = request.top_k
 
+    stream_options: dict[str, Any] | None = None
+    if request.stream:
+        stream_options = {"include_usage": True}
+
     return OpenAIChatCompletionRequestWithExtraBody(
         model=request.model,
         messages=messages,  # type: ignore[arg-type]
@@ -315,6 +324,7 @@ def anthropic_request_to_openai(
         tool_choice=tool_choice,
         parallel_tool_calls=parallel_tool_calls,
         stream=request.stream or False,
+        stream_options=stream_options,
         service_tier=request.service_tier,  # type: ignore[arg-type]
         reasoning_effort=reasoning_effort,
         **(extra_body or {}),

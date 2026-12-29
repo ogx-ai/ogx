@@ -228,8 +228,20 @@ jobs:
           # Clean up workspace files (artifacts, metadata) to ensure empty directory for clone
           rm -f recordings-*.zip pr-metadata.zip pr-info.json
           git clone --depth 1 --branch "${HEAD_REF}" "https://x-access-token:${GH_TOKEN}@github.com/${HEAD_REPO}.git" .
+          # Remove the token from the stored remote URL so it does not persist
+          # in .git/config where code run from the checked-out tree could read
+          # it. The push re-embeds it explicitly in the push URL.
+          git remote set-url origin "https://github.com/${HEAD_REPO}.git"
           mv /tmp/recordings-temp recordings-temp 2>/dev/null || true
 
+      # No checkout-verification step here: the former one compared the checkout
+      # against the triggering run's head sha, which is only the PR head for
+      # pull_request-created runs — dispatched record runs carry the dispatch
+      # ref's head by design, so the comparison can never pass for them. The
+      # protection it stood for already exists with the correct reference: the
+      # pr-info step above skips stale artifacts when the PR head moved since
+      # recording (API check), and the push below is non-force, so it is
+      # rejected if the branch moves again before the push lands.
       - name: Copy recordings to repo
         if: steps.pr-info.outputs.skip != 'true'
         run: |
@@ -273,35 +285,60 @@ jobs:
             fi
           fi
 
-      - name: Set up uv
+      # The model-list prune step (and the uv setup/sync it required) was removed
+      # from this workflow. It executed repository-supplied code; on fork PRs that
+      # code is untrusted, and this job is privileged. Model-list cleanup is now
+      # performed by the "Prune model-list recordings (trusted, from base repo)"
+      # step below, which runs the base repo's own script and environment instead.
+      # Do not re-add a prune that runs code from the checked-out PR branch.
+
+      # Prune redundant/legacy model-list recordings with the BASE repo's cleanup
+      # script and environment (trusted code). The checkout above is the PR branch
+      # - untrusted on fork PRs - and this job is privileged (it pushes with
+      # RELEASE_PAT), so nothing from the checkout may execute here: the base
+      # repo's default branch is cloned separately, its environment is synced,
+      # and its script is copied into this checkout and run with the base
+      # repo's venv python. The script derives REPO_ROOT from its own location,
+      # so the copy is what makes it scan the recordings just copied in, and the
+      # ogx import it performs resolves to the base repo's source.
+      # Only the model-list pass runs here: it is self-contained and fast. The
+      # full unused-recording check needs the PR's own pytest collection and
+      # stays where it is - the pre-commit workflow, where PR code runs without
+      # privileges.
+      - name: Set up uv (trusted prune)
         if: steps.pr-info.outputs.skip != 'true'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # Pin to 3.13: new enough to sync PR branches that have raised
-          # requires-python to >=3.13, old enough that every locked dependency
-          # (e.g. onnxruntime 1.31.1) still ships a wheel. Without an explicit
-          # pin, uv falls back to the runner image's system python (3.14 on
-          # Ubuntu 26), where onnxruntime has no wheel and `uv sync` fails.
-          python-version: "3.13"
 
-      - name: Sync dev dependencies
+      - name: Prune model-list recordings (trusted, from base repo)
         if: steps.pr-info.outputs.skip != 'true'
-        run: uv sync --group dev
-
-      # Model-list recordings accumulate a new digest whenever a provider's
-      # catalog drifts between recordings. Prune the redundant digests here so
-      # the pushed commit is already a fixed point of the CI cleanup check.
-      - name: Prune redundant model-list recordings
-        if: steps.pr-info.outputs.skip != 'true'
-        run: PYTHONPATH=$PWD uv run --no-sync --group dev ./scripts/cleanup_recordings.py --model-lists-only --delete
+        env:
+          BASE_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$DEFAULT_BRANCH" "https://github.com/${BASE_REPO}.git" /tmp/ogx-trusted
+          cd /tmp/ogx-trusted
+          uv sync --frozen --group dev
+          cd "$GITHUB_WORKSPACE"
+          # Replace any existing file (possibly a symlink committed by the PR)
+          # with a regular file, then verify the copy before running it.
+          rm -f scripts/cleanup_recordings.py
+          cp /tmp/ogx-trusted/scripts/cleanup_recordings.py scripts/cleanup_recordings.py
+          cmp -s /tmp/ogx-trusted/scripts/cleanup_recordings.py scripts/cleanup_recordings.py
+          /tmp/ogx-trusted/.venv/bin/python scripts/cleanup_recordings.py --model-lists-only --delete
 
       - name: Commit and push recordings
         id: commit
         if: steps.pr-info.outputs.skip != 'true'
         env:
-          # Branch mode and fork pushes need RELEASE_PAT: it can push to the base repo and,
-          # for branch mode, lets the opened PR trigger CI (github.token-created PRs don't).
-          GH_TOKEN: ${{ (steps.pr-info.outputs.is_fork_pr == 'true' || steps.pr-info.outputs.commit_to_branch == 'true') && secrets.RELEASE_PAT || github.token }}
+          # The loop-closing push must emit workflow events so the replay
+          # re-runs: GITHUB_TOKEN pushes create no workflow events, so every
+          # push (same-repo and fork alike) uses RELEASE_PAT. Fork pushes also
+          # need it because github.token cannot write to another repo. No
+          # feedback risk: the record workflow is dispatch-only (no
+          # pull_request trigger), so a recordings push can only re-run the
+          # replay.
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
           PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
           HEAD_REPO: ${{ steps.pr-info.outputs.head_repo }}
           HEAD_REF: ${{ steps.pr-info.outputs.head_ref }}
