@@ -8,6 +8,7 @@ import logging  # allow-direct-logging
 import os
 import re
 from logging.config import dictConfig  # allow-direct-logging
+from types import TracebackType
 from typing import Any
 
 import structlog  # allow-direct-logging
@@ -74,6 +75,33 @@ def _redact_sensitive_keys(logger, method_name, event_dict):
         if key in event_dict:
             event_dict[key] = "<REDACTED>"
     return event_dict
+
+
+def _format_exception_locations(exc_info: tuple[type[BaseException], BaseException, TracebackType | None]) -> str:
+    """Render exception types and locations without messages, source lines, or locals."""
+    _, initial_exception, traceback = exc_info
+    exception: BaseException | None = initial_exception
+    exceptions: list[tuple[BaseException, TracebackType | None]] = []
+    seen: set[int] = set()
+    while exception is not None and id(exception) not in seen:
+        seen.add(id(exception))
+        exceptions.append((exception, traceback))
+        cause = exception.__cause__
+        if cause is None and not exception.__suppress_context__:
+            cause = exception.__context__
+        exception = cause
+        traceback = cause.__traceback__ if cause is not None else None
+
+    parts = []
+    for exception, traceback in reversed(exceptions):
+        lines = ["Traceback (most recent call last):"]
+        while traceback is not None:
+            code = traceback.tb_frame.f_code
+            lines.append(f'  File "{code.co_filename}", line {traceback.tb_lineno}, in {code.co_name}')
+            traceback = traceback.tb_next
+        lines.append(type(exception).__qualname__)
+        parts.append("\n".join(lines))
+    return "\n\nDuring handling of the above exception:\n\n".join(parts)
 
 
 class LoggingConfig(BaseModel):
@@ -429,12 +457,13 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
     # the event message so Rich can display it nicely.
     assert _shared_processors is not None, "structlog must be configured before setup_logging() builds formatters"
     shared_processors = _shared_processors
+    exception_renderer = structlog.processors.ExceptionRenderer(_format_exception_locations)
 
     if json_output:
         # JSON renderer for production
         formatter = structlog.stdlib.ProcessorFormatter(
             processors=[
-                structlog.processors.format_exc_info,
+                exception_renderer,
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 structlog.processors.JSONRenderer(),
             ],
@@ -457,6 +486,7 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
         console_formatter = structlog.stdlib.ProcessorFormatter(
             processors=[
                 _extract_event_message,
+                exception_renderer,
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 structlog.dev.ConsoleRenderer(colors=False, pad_event=0),
             ],
@@ -467,7 +497,7 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
             "console": {
                 "()": CustomRichHandler,
                 "formatter": "structlog_console",
-                "rich_tracebacks": True,
+                "rich_tracebacks": False,
                 "show_time": False,
                 "show_path": False,
                 "markup": True,
@@ -480,6 +510,7 @@ def setup_logging(category_levels: dict[str, int] | None = None, log_file: str |
         file_formatter = structlog.stdlib.ProcessorFormatter(
             processors=[
                 _extract_event_message,
+                exception_renderer,
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 structlog.dev.ConsoleRenderer(colors=False, pad_event=0, pad_level=False),
             ],
