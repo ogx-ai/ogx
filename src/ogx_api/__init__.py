@@ -92,6 +92,7 @@ from .common.content_types import (
 from .common.errors import (
     AuthServiceUnavailableError,
     BatchNotFoundError,
+    ChatCompletionNotFoundError,
     ConflictError,
     ConnectorNotFoundError,
     ConnectorToolNotFoundError,
@@ -636,6 +637,7 @@ __all__ = [
     "ChatCompletionInputType",
     "ChatCompletionMessage",
     "ChatCompletionMessageList",
+    "ChatCompletionNotFoundError",
     "ChatCompletionResponseEventType",
     "Chunk",
     "ChunkForDeletion",

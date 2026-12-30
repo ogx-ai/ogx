@@ -88,3 +88,9 @@ OGX_LOG_FILE=/tmp/ogx.log ogx run starter
 
 Categories: `all`, `core`, `server`, `router`, `inference`, `tools`, `client`.
 Levels: `debug`, `info`, `warning`, `error`, `critical`.
+
+Job workers configure their own logging in spawned processes, using the server's
+category levels and the inherited `OGX_LOG_FORMAT` and `OGX_LOG_FILE` settings.
+Handlers attached programmatically in the server, such as OTLP exporters, are
+not inherited by workers; collect worker stderr or configure export separately
+in each worker process.

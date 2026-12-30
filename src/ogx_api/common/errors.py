@@ -251,6 +251,18 @@ class BatchNotFoundError(ResourceNotFoundError):
         super().__init__(batch_id, resource_type="Batch", client_command="batches.list", resource_name_plural="batches")
 
 
+class ChatCompletionNotFoundError(ResourceNotFoundError):
+    """raised when OGX cannot find a referenced chat completion"""
+
+    def __init__(self, completion_id: str) -> None:
+        super().__init__(
+            completion_id,
+            resource_type="Chat completion",
+            client_command="chat.completions.list",
+            resource_name_plural="chat completions",
+        )
+
+
 class UnsupportedModelError(OGXError):
     """raised when model is not present in the list of supported models"""
 
