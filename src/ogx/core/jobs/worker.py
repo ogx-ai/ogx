@@ -33,7 +33,7 @@ from ogx.core.request_headers import RequestProviderDataContext
 from ogx.core.storage.datatypes import SqlStoreReference, StorageBackendConfig
 from ogx.core.storage.sqlstore.sqlstore import get_system_sqlstore, register_sqlstore_backends
 from ogx.core.utils.dynamic import instantiate_class_type
-from ogx.log import get_logger
+from ogx.log import get_configured_category_levels, get_logger, setup_logging
 from ogx_api import Api
 
 from .dispatch import get_dispatcher
@@ -57,6 +57,7 @@ class WorkerConfig(BaseModel):
     poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS
     maintenance_interval_seconds: float = DEFAULT_MAINTENANCE_INTERVAL_SECONDS
     descriptors: list[ProviderDescriptor] = Field(default_factory=list)
+    category_levels: dict[str, int] | None = None
 
 
 async def _build_impl(descriptor: ProviderDescriptor) -> object:
@@ -186,7 +187,7 @@ def _server_still_present(parent_pid: int) -> bool:
     return os.getppid() == parent_pid
 
 
-async def _run_worker(config: WorkerConfig, stop_event: EventType) -> None:
+async def _run_worker(config: WorkerConfig, stop_event: EventType, parent_pid: int) -> None:
     register_sqlstore_backends(config.backends)
     store = await get_system_sqlstore(SqlStoreReference(backend=config.jobs_backend, table_name=config.jobs_table))
     queue = JobQueue(store, config.jobs_table, config.lease_ttl_seconds)
@@ -207,8 +208,11 @@ async def _run_worker(config: WorkerConfig, stop_event: EventType) -> None:
     # worker cannot be signalled by it after the server dies. Detect parent
     # death directly: an orphaned pool would otherwise keep leasing jobs
     # forever, while any queued work is already safe in the SQL queue for the
-    # (re)started server's pool to drain.
-    parent_pid = os.getppid()
+    # (re)started server's pool to drain. The spawner passes its pid
+    # explicitly instead of the worker recording os.getppid() here: a parent
+    # that dies during startup would otherwise leave the worker holding the
+    # re-parent target's pid, which its own check can never detect as
+    # changed, and it would keep running forever.
 
     loop = asyncio.get_running_loop()
     last_maintenance = 0.0
@@ -236,10 +240,11 @@ async def _run_worker(config: WorkerConfig, stop_event: EventType) -> None:
     logger.info("Worker stopping", worker_id=worker_id)
 
 
-def _worker_main(config: WorkerConfig, stop_event: EventType) -> None:
+def _worker_main(config: WorkerConfig, stop_event: EventType, parent_pid: int) -> None:
     """Process entrypoint (must be module-level for the spawn start method)."""
+    setup_logging(config.category_levels)
     try:
-        asyncio.run(_run_worker(config, stop_event))
+        asyncio.run(_run_worker(config, stop_event, parent_pid))
     except Exception as e:
         # The traceback is formatted into the message because this is the only
         # record of a child's death: the parent sees an exit code, not the error.
@@ -287,7 +292,7 @@ class WorkerPool:
     def _spawn_process(self) -> mp.process.BaseProcess:
         if self._ctx is None or self._config is None or self._stop_event is None:
             raise RuntimeError("Failed to spawn worker process: worker pool is not configured.")
-        proc = self._ctx.Process(target=_worker_main, args=(self._config, self._stop_event), daemon=True)
+        proc = self._ctx.Process(target=_worker_main, args=(self._config, self._stop_event, os.getpid()), daemon=True)
         proc.start()
         return proc
 
@@ -343,6 +348,7 @@ class WorkerPool:
             jobs_table=self.jobs_table,
             lease_ttl_seconds=self.lease_ttl_seconds,
             descriptors=self._descriptors,
+            category_levels=get_configured_category_levels(),
         )
         ctx = mp.get_context("spawn")
         self._ctx = ctx

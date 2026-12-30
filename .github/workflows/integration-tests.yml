@@ -12,21 +12,13 @@ on:
       - main
       - 'release-[0-9]+.[0-9]+.x'
     types: [opened, synchronize, reopened]
-    paths:
-      - 'src/ogx/**'
-      - '!src/ogx_ui/**'
-      - 'tests/**'
-      - 'uv.lock'
-      - 'pyproject.toml'
-      - '.github/workflows/integration-tests.yml' # This workflow
-      - '.github/actions/setup-llamacpp/action.yml'
-      - '.github/actions/setup-ollama/action.yml'
-      - '.github/actions/setup-sglang/action.yml'
-      - '.github/actions/setup-tei/action.yml'
-      - '.github/actions/setup-test-environment/action.yml'
-      - '.github/actions/run-and-record-tests/action.yml'
-      - 'scripts/integration-tests.sh'
-      - 'scripts/generate_ci_matrix.py'
+    # No path filter: this workflow must fire on every PR so the replay lanes
+    # (the advisory integration signal and the replay-must-exist contract)
+    # run on every PR, and so docs-only queue entries still get a merge-ref
+    # run. The matrix generator decides which lanes run — it emits a single
+    # no-op lane for docs-only diffs instead of the real matrix. The
+    # fixed-name gate rollup below renders in both contexts (PR heads and
+    # merge groups) under the single required check name.
   merge_group:
     branches:
       - main
@@ -41,9 +33,9 @@ on:
         type: boolean
         default: false
       test-setup:
-        description: 'Test against a specific setup'
+        description: 'Run only this setup''s lanes (empty = full matrix; e.g., ollama-postgres)'
         type: string
-        default: 'ollama'
+        default: ''
   workflow_call:
     inputs:
       matrix_key:
@@ -121,12 +113,14 @@ jobs:
         run: |
           # Generate matrix from CI_MATRIX in tests/integration/ci_matrix.json
           # Supports schedule-based, manual input, and workflow_call overrides
-          # On PRs, pass changed files to filter matrix to relevant providers
+          # On PRs, pass changed files to filter matrix to relevant providers,
+          # and the event name so merge-only lanes are excluded
           MATRIX=$(PYTHONPATH=. python3 scripts/generate_ci_matrix.py \
             --schedule "${{ github.event.schedule }}" \
             --test-setup "${{ github.event.inputs.test-setup || '' }}" \
             --matrix-key "${{ inputs.matrix_key || 'default' }}" \
-            --changed-files-file "${{ steps.changed-files.outputs.file }}")
+            --changed-files-file "${{ steps.changed-files.outputs.file }}" \
+            --event-name "${{ github.event_name }}")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "Generated matrix: $MATRIX"
 
@@ -157,6 +151,7 @@ jobs:
 
     steps:
       - name: Checkout repository
+        if: ${{ matrix.config.noop != true }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.pr_head_sha || github.event.pull_request.head.sha || github.sha }}
@@ -165,8 +160,8 @@ jobs:
       # a trusted commit, not from PR checkout. This is critical for security when
       # called from pull_request_target workflows.
       - name: Setup test environment
-        if: ${{ matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client) }}
-        uses: ogx-ai/ogx/.github/actions/setup-test-environment@4c20a572242fcad0756024243e114503964661fd
+        if: ${{ matrix.config.noop != true && (matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client)) }}
+        uses: ogx-ai/ogx/.github/actions/setup-test-environment@ac68f12809e0c115c09e63199ff60a0822383ef6
         env:
           SGLANG_MODEL: ${{ matrix.config.setup == 'sglang-systemone' && 'togethercomputer/Tev1-0.8B-experimental' || 'Qwen/Qwen3.5-0.8B' }}
         with:
@@ -177,7 +172,7 @@ jobs:
           inference-mode: ${{ matrix.config.inference_mode || 'replay' }}
 
       - name: Setup Node.js for TypeScript client tests
-        if: ${{ matrix.client == 'server' }}
+        if: ${{ matrix.config.noop != true && matrix.client == 'server' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{matrix.node-version}}
@@ -186,15 +181,15 @@ jobs:
           package-manager-cache: ${{ !inputs.disable_cache }}
 
       - name: Setup TypeScript client
-        if: ${{ matrix.client == 'server' }}
+        if: ${{ matrix.config.noop != true && matrix.client == 'server' }}
         id: setup-ts-client
-        uses: ogx-ai/ogx/.github/actions/setup-typescript-client@4c20a572242fcad0756024243e114503964661fd
+        uses: ogx-ai/ogx/.github/actions/setup-typescript-client@ac68f12809e0c115c09e63199ff60a0822383ef6
         with:
           client-version: ${{ matrix.client-version }}
 
       - name: Run tests
-        if: ${{ matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client) }}
-        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@4c20a572242fcad0756024243e114503964661fd
+        if: ${{ matrix.config.noop != true && (matrix.config.allowed_clients == null || contains(matrix.config.allowed_clients, matrix.client)) }}
+        uses: ogx-ai/ogx/.github/actions/run-and-record-tests@ac68f12809e0c115c09e63199ff60a0822383ef6
         env:
           OPENAI_API_KEY: dummy
           AZURE_API_KEY: replay-mode-dummy-key
@@ -242,3 +237,73 @@ jobs:
           suite: ${{ matrix.config.suite }}
           target-branch: ${{ inputs.pr_head_ref || '' }}
           is-fork-pr: ${{ inputs.is_fork_pr && 'true' || (github.event_name != 'merge_group' && github.event.pull_request.head.repo.full_name != github.repository && 'true' || 'false') }}
+
+      - name: No-op lane summary
+        if: ${{ matrix.config.noop == true }}
+        run: |
+          echo "Docs-only diff: no integration lanes selected; this no-op lane exists so the Integration Tests gate check is always present."
+
+  integration-gate:
+    # The single fixed-name rollup of the matrix above — the one
+    # integration check branch protection requires, under the same name in
+    # both contexts (the previous pair, a merge-only flake-window gate and
+    # a PR-only verdict gate, is collapsed into this). Verdict-only and
+    # immediate: a red matrix leg makes this check red at the PR head or
+    # merge ref, so a failing or flaky run blocks until the failed legs are
+    # re-run (the re-run produces a new run and a new, green gate). There
+    # is deliberately no flake window here: an in-run window can never
+    # rescue a failure in place (while it runs, this run is in_progress
+    # and GitHub refuses reruns of in-progress runs), so a window in this
+    # position is only a bounded delay before the verdict. A flake window
+    # that can rescue must live in a separate run (it would author a
+    # pending check on the merge ref before the verdict, then dispatch a
+    # copy of this workflow to drive the window); that design is deferred.
+    name: Integration Tests (gate)
+    needs: [generate-matrix, run-replay-mode-tests]
+    #
+    # Recordings: when a red leg is a missing recording, the
+    # record-missing-on-replay-failure workflow (main context, holds the
+    # dispatch token) dispatches the record workflow for it. This job
+    # deliberately does not dispatch: this workflow runs on the PR head,
+    # where a fork can edit the file, so no secret lives here.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Evaluate matrix results
+        env:
+          GEN_RESULT: ${{ needs.generate-matrix.result }}
+          MATRIX_RESULT: ${{ needs.run-replay-mode-tests.result }}
+        run: |
+          echo "generate-matrix: $GEN_RESULT"
+          echo "run-replay-mode-tests: $MATRIX_RESULT"
+          case "$GEN_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::matrix generation ended with '$GEN_RESULT'"; exit 1 ;;
+          esac
+          case "$MATRIX_RESULT" in
+            success|skipped) exit 0 ;;
+            cancelled)
+              # The run was cancelled (e.g. a superseding push): nothing to
+              # gate on — the next run produces the verdict.
+              echo "Integration matrix was cancelled — no verdict."
+              exit 0
+              ;;
+          esac
+          FAILED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | .name')
+          {
+            echo "## Integration Tests (gate)"
+            echo
+            echo "Integration matrix failed on this PR head. Failed legs:"
+            echo
+            while IFS= read -r name; do echo "- \`${name}\`"; done <<< "$FAILED"
+            echo
+            echo "Re-run the failed legs (\`gh run rerun \${GITHUB_RUN_ID} --failed\`); for a missing recording the targeted record dispatch fires on its own and the pushed recording turns the re-run green."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::integration matrix ended with '$MATRIX_RESULT' — failed legs listed in the job summary"
+          exit 1

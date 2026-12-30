@@ -7,7 +7,6 @@ OGX uses GitHub Actions for Continuous Integration (CI). Below is a table detail
 | Backward Compatibility Check | [backward-compat.yml](backward-compat.yml) | Check backward compatibility for config.yaml files |
 | Build Distribution Images | [build-distributions.yml](build-distributions.yml) | Build Distribution Images |
 | Check Provider Versions | [check-provider-versions.yml](check-provider-versions.yml) | Open issues when the vLLM, Ollama, llama.cpp or TEI servers we record against have newer releases |
-| CI Status | [ci-status.yml](ci-status.yml) | Aggregate CI check status |
 | CodeQL Workflow Security Scan | [codeql.yml](codeql.yml) | CodeQL Workflow Security Scan |
 | Commit Constraint Updates | [commit-constraint-updates.yml](commit-constraint-updates.yml) | Commit Constraint Updates |
 | Commit Recordings | [commit-recordings.yml](commit-recordings.yml) | Commit Recordings |
@@ -30,7 +29,8 @@ OGX uses GitHub Actions for Continuous Integration (CI). Below is a table detail
 | Test OGX Build | [providers-build.yml](providers-build.yml) | Test ogx build and list-deps |
 | Build, test, and publish packages | [pypi.yml](pypi.yml) | Build, test, and publish packages |
 | Quickstart Smoke Test | [quickstart-tests.yml](quickstart-tests.yml) | Run the docs quickstart against a fresh ogx install |
-| Integration Tests (Record) | [record-integration-tests.yml](record-integration-tests.yml) | Auto-record missing test recordings for PR |
+| Integration Tests (Record) | [record-integration-tests.yml](record-integration-tests.yml) | Record missing test recordings for PR |
+| Record Missing on Replay Failure | [record-missing-on-replay-failure.yml](record-missing-on-replay-failure.yml) | Triage failed replay runs and dispatch targeted record-if-missing runs |
 | Release Branch Scheduled CI | [release-branch-scheduled-ci.yml](release-branch-scheduled-ci.yml) | Scheduled CI checks for active release branches |
 | Check semantic PR titles | [semantic-pr.yml](semantic-pr.yml) | Ensure that PR titles follow the conventional commit spec |
 | Close stale issues and PRs | [stale_bot.yml](stale_bot.yml) | Run the Stale Bot action |

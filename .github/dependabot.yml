@@ -16,6 +16,20 @@ updates:
     commit-message:
       prefix: chore(github-deps)
 
+  # Composite actions live outside the default workflows directory, which the
+  # lane above does not scan; without this lane their pins drift unmanaged.
+  - package-ecosystem: "github-actions"
+    directory: "/.github/actions"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+    groups:
+      github-deps:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore(github-deps)
+
   - package-ecosystem: "uv"
     directory: "/"
     schedule:

@@ -14,6 +14,7 @@ from ogx.core.exceptions.mapping import translate_exception_to_http
 from ogx.core.exceptions.translation import translate_exception
 from ogx_api.common.errors import (
     BatchNotFoundError,
+    ChatCompletionNotFoundError,
     ClientListCommand,
     ConflictError,
     ConversationItemNotFoundError,
@@ -296,6 +297,12 @@ class TestTranslateException:
         exc = BatchNotFoundError("batch-123")
         result = translate_exception(exc)
         assert result.status_code == httpx2.codes.NOT_FOUND
+
+    def test_chat_completion_not_found_error_uses_404(self):
+        exc = ChatCompletionNotFoundError("chatcmpl-123")
+        result = translate_exception(exc)
+        assert result.status_code == httpx2.codes.NOT_FOUND
+        assert "chatcmpl-123" in result.detail
 
     def test_conflict_error_uses_409(self):
         """ConflictError(OGXError) has status_code 409 CONFLICT."""
