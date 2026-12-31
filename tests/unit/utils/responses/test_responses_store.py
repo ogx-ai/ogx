@@ -4,12 +4,18 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import json
+import sqlite3
 import time
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 
+from ogx.core.access_control.access_control import default_policy
+from ogx.core.access_control.conditions import User
 from ogx.core.storage.datatypes import ResponsesStoreReference, SqliteSqlStoreConfig
 from ogx.core.storage.sqlstore.sqlstore import register_sqlstore_backends
 from ogx.providers.utils.responses.responses_store import ResponsesStore, _apply_include_filter
@@ -702,3 +708,134 @@ async def test_stored_response_with_legacy_null_schema_text_format_reads_back():
         await store.delete_response_object("legacy-parent")
         with pytest.raises(ResponseNotFoundError):
             await store.get_response_object("legacy-parent")
+
+
+async def test_get_response_status_tracks_writes_and_skips_response_object():
+    """get_response_status tracks every write path without selecting or loading response_object."""
+    with TemporaryDirectory() as tmp_dir:
+        store = build_store(tmp_dir + "/status.db")
+        await store.initialize()
+
+        now = int(time.time())
+        parent = create_test_response_object("resp-status-parent", now)
+        parent.status = "queued"
+        await store.store_response_object(parent, [create_test_response_input("hi", "in-1")], [])
+        assert await store.get_response_status("resp-status-parent") == "queued"
+
+        parent.status = "in_progress"
+        await store.upsert_response_object(parent, [create_test_response_input("hi", "in-1")], [])
+        assert await store.get_response_status("resp-status-parent") == "in_progress"
+
+        parent.status = "cancelled"
+        await store.update_response_object(parent)
+        assert await store.get_response_status("resp-status-parent") == "cancelled"
+
+        child = create_test_response_object("resp-status-child", now + 1)
+        child.status = "in_progress"
+        child.previous_response_id = "resp-status-parent"
+        await store.store_response_object(
+            child, [create_test_response_input("next", "in-2")], [], incremental_input=True
+        )
+        # Clear status before deleting the parent so the assertion proves _materialize_incremental_children writes it.
+        await store.sql_store.sql_store.update("responses", {"status": None}, where={"id": "resp-status-child"})
+        await store.delete_response_object("resp-status-parent")
+
+        executed_sql: list[str] = []
+
+        def record_sql(conn, cursor, statement, parameters, context, executemany):
+            executed_sql.append(statement)
+
+        engine = store.sql_store.sql_store._engine
+        assert engine is not None
+        event.listen(engine.sync_engine, "before_cursor_execute", record_sql)
+        try:
+            with patch(
+                "ogx.providers.utils.responses.responses_store._load_stored_response",
+                side_effect=AssertionError("unexpected response_object deserialization"),
+            ):
+                assert await store.get_response_status("resp-status-child") == "in_progress"
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", record_sql)
+
+        select_sqls = [sql for sql in executed_sql if sql.lstrip().upper().startswith("SELECT")]
+        assert select_sqls
+        for sql in select_sqls:
+            select_list = sql.split("FROM", 1)[0]
+            for omitted_col in ("response_object", "model", "created_at", "previous_response_id", "input_storage_mode"):
+                assert omitted_col not in select_list
+
+        # Pre-migration row with NULL status column falls back to get_response_object.
+        await store.sql_store.sql_store.update("responses", {"status": None}, where={"id": "resp-status-child"})
+        assert await store.get_response_status("resp-status-child") == "in_progress"
+
+
+async def test_initialize_migrates_legacy_table_without_status_column():
+    """Initializing ResponsesStore over a legacy table without status adds the column and reads legacy rows."""
+    with TemporaryDirectory() as tmp_dir:
+        db_path = tmp_dir + "/legacy_no_status.db"
+        conn = sqlite3.connect(db_path)
+        try:
+            legacy_resp = create_test_response_object("legacy-resp", int(time.time()))
+            legacy_resp.status = "in_progress"
+            payload = legacy_resp.model_dump()
+            payload["input"] = []
+            payload["messages"] = []
+            conn.execute(
+                """
+                CREATE TABLE responses (
+                    id TEXT PRIMARY KEY,
+                    created_at INTEGER,
+                    response_object JSON,
+                    model TEXT,
+                    previous_response_id TEXT,
+                    input_storage_mode TEXT,
+                    access_attributes JSON,
+                    owner_principal TEXT
+                )
+                """
+            )
+            conn.execute(
+                "INSERT INTO responses VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("legacy-resp", legacy_resp.created_at, json.dumps(payload), legacy_resp.model, None, None, None, ""),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        store = build_store(db_path)
+        await store.initialize()
+        assert await store.get_response_status("legacy-resp") == "in_progress"
+
+        # Writing the row populates the newly added status column.
+        legacy_resp.status = "cancelled"
+        await store.update_response_object(legacy_resp)
+        with patch(
+            "ogx.providers.utils.responses.responses_store._load_stored_response",
+            side_effect=AssertionError("unexpected response_object deserialization"),
+        ):
+            assert await store.get_response_status("legacy-resp") == "cancelled"
+
+
+async def test_get_response_status_hides_denied_rows_like_missing():
+    """Denied and missing responses both raise identical ResponseNotFoundError."""
+    with TemporaryDirectory() as tmp_dir:
+        store = build_store(tmp_dir + "/status_acl.db", policy=default_policy())
+        await store.initialize()
+
+        alice = User("alice", {"roles": ["eng"]})
+        bob = User("bob", {"roles": ["sales"]})
+
+        with patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user", return_value=alice):
+            resp = create_test_response_object("resp-private", int(time.time()))
+            resp.status = "in_progress"
+            await store.store_response_object(resp, [], [])
+            assert await store.get_response_status("resp-private") == "in_progress"
+
+        with patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user", return_value=bob):
+            with pytest.raises(ResponseNotFoundError) as denied_exc:
+                await store.get_response_status("resp-private")
+            with pytest.raises(ResponseNotFoundError) as missing_exc:
+                await store.get_response_status("resp-missing")
+
+        assert type(denied_exc.value) is type(missing_exc.value)
+        assert denied_exc.value.status_code == missing_exc.value.status_code

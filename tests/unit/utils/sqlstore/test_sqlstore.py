@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import event, inspect
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ogx.core.storage.datatypes import PostgresSqlStoreConfig
 from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
@@ -825,5 +827,91 @@ async def test_sqlvalue_json_and_datetime_roundtrip():
 
         await store.delete("docs", {"id": "doc-1"})
         assert await store.fetch_one("docs", {"id": "doc-1"}) is None
+
+        await store.shutdown()
+
+
+async def test_fetch_column_projection_and_validation():
+    """fetch_all and fetch_one project only requested columns across filters and dialects."""
+    with TemporaryDirectory() as tmp_dir:
+        db_path = tmp_dir + "/projection.db"
+        store = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=db_path))
+
+        await store.create_table(
+            "responses",
+            {
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "created_at": ColumnType.INTEGER,
+                "status": ColumnType.STRING,
+                "response_object": ColumnType.JSON,
+            },
+        )
+        await store.insert(
+            "responses",
+            [
+                {"id": "r1", "created_at": 1, "status": "queued", "response_object": {"blob": "a" * 1000}},
+                {"id": "r2", "created_at": 2, "status": "in_progress", "response_object": {"blob": "b" * 1000}},
+                {"id": "r3", "created_at": 3, "status": "cancelled", "response_object": {"blob": "c" * 1000}},
+            ],
+        )
+
+        assert store._engine is not None
+        executed_sql: list[str] = []
+
+        def record_sql(conn, cursor, statement, parameters, context, executemany):
+            executed_sql.append(statement)
+
+        event.listen(store._engine.sync_engine, "before_cursor_execute", record_sql)
+        try:
+            page = await store.fetch_all(
+                "responses",
+                where={"created_at": {">=": 1}},
+                order_by=[("created_at", "asc")],
+                cursor=("id", "r1"),
+                limit=1,
+                columns=["status", "status"],
+            )
+            assert page.data == [{"status": "in_progress"}]
+            assert page.has_more is True
+
+            one = await store.fetch_one("responses", where={"id": "r3"}, columns=["status"])
+            assert one == {"status": "cancelled"}
+        finally:
+            event.remove(store._engine.sync_engine, "before_cursor_execute", record_sql)
+
+        select_sqls = [sql for sql in executed_sql if sql.lstrip().upper().startswith("SELECT")]
+        # First SELECT is fetch_all's cursor lookup; the remaining two are the projected data queries.
+        assert len(select_sqls) == 3
+        for sql in select_sqls[1:]:
+            select_list = sql.split("FROM", 1)[0].strip()
+            assert select_list == "SELECT responses.status"
+
+        captured_statements = []
+        orig_execute = AsyncSession.execute
+
+        async def capture_execute(self, statement, *args, **kwargs):
+            captured_statements.append(statement)
+            return await orig_execute(self, statement, *args, **kwargs)
+
+        with patch.object(AsyncSession, "execute", capture_execute):
+            pg_probe = await store.fetch_all(
+                "responses",
+                where={"created_at": {">=": 2}},
+                where_sql="status != :excluded",
+                where_sql_params={"excluded": "failed"},
+                order_by=[("created_at", "asc")],
+                limit=1,
+                columns=["status"],
+            )
+        assert pg_probe.data == [{"status": "in_progress"}]
+        pg_sql = str(captured_statements[-1].compile(dialect=postgresql.dialect()))
+        assert pg_sql.split("FROM", 1)[0].strip() == "SELECT responses.status"
+
+        with pytest.raises(ValueError, match="Failed to fetch rows: columns must not be empty"):
+            await store.fetch_all("responses", columns=[])
+        with pytest.raises(ValueError, match="Failed to fetch rows: columns must not be empty"):
+            await store.fetch_one("responses", where={"id": "r1"}, columns=[])
+        with pytest.raises(ValueError, match="Failed to fetch rows: column 'missing' not found in table 'responses'"):
+            await store.fetch_one("responses", where={"id": "r1"}, columns=["missing"])
 
         await store.shutdown()

@@ -87,6 +87,7 @@ class SqlStore(Protocol):
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
+        columns: Sequence[str] | None = None,
     ) -> PaginatedResponse: ...
 
     async def fetch_one(
@@ -96,6 +97,7 @@ class SqlStore(Protocol):
         where_sql: str | None = None,
         where_sql_params: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
+        columns: Sequence[str] | None = None,
     ) -> dict[str, SqlValue] | None: ...
 
     async def update(

@@ -1228,9 +1228,9 @@ class OpenAIResponsesImpl:
                     result_response = stream_chunk.response
                 case _:
                     if time.monotonic() - last_cancellation_check >= BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS:
-                        current = await self.responses_store.get_response_object(response_id, reconstruct_input=False)
+                        status = await self.responses_store.get_response_status(response_id)
                         last_cancellation_check = time.monotonic()
-                        if current.status == "cancelled":
+                        if status == "cancelled":
                             logger.info("Background response was cancelled during processing", response_id=response_id)
                             return
 
