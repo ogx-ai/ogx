@@ -9,7 +9,13 @@
 import asyncio
 import inspect
 import re
+import time
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from opentelemetry import trace
@@ -17,23 +23,32 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
 
 from ogx.core.access_control.conditions import User
+from ogx.core.access_control.datatypes import Action
 from ogx.core.request_headers import PROVIDER_DATA_VAR, get_authenticated_user
+from ogx.core.storage.datatypes import ResponsesStoreReference, SqliteSqlStoreConfig
+from ogx.core.storage.sqlstore.sqlstore import register_sqlstore_backends, shutdown_sqlstore_backends
 from ogx.core.task import capture_request_context, create_detached_background_task
 from ogx.providers.inline.responses.builtin.responses.openai_responses import (
+    BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS,
     STREAMING_PERSISTED_EVENT_TYPES,
     OpenAIResponsesImpl,
     _BackgroundWorkItem,
 )
-from ogx.providers.utils.responses.responses_store import _OpenAIResponseObjectWithInputAndMessages
+from ogx.providers.utils.responses.responses_store import ResponsesStore, _OpenAIResponseObjectWithInputAndMessages
 from ogx_api import (
     ConflictError,
     CreateResponseRequest,
     OpenAIResponseError,
+    OpenAIResponseMessage,
     OpenAIResponseObject,
     OpenAIResponseObjectStreamResponseCompleted,
     OpenAIResponseObjectStreamResponseInProgress,
+    OpenAIResponseObjectStreamResponseOutputItemDone,
     OpenAIResponseObjectStreamResponseOutputTextDelta,
+    OpenAIResponseOutputMessageContentOutputText,
+    OpenAIUserMessageParam,
 )
+from ogx_api.internal.sqlstore import SqlValue
 
 
 class TestBackgroundFieldInResponseObject:
@@ -171,11 +186,11 @@ class TestResponseErrorForBackground:
         assert response.error.code == "processing_error"
 
 
-def _make_responses_impl():
+def _make_responses_impl(responses_store: ResponsesStore | AsyncMock | None = None) -> OpenAIResponsesImpl:
     """Create an OpenAIResponsesImpl with all dependencies mocked."""
     return OpenAIResponsesImpl(
         inference_api=AsyncMock(),
-        responses_store=AsyncMock(),
+        responses_store=responses_store if responses_store is not None else AsyncMock(),
         vector_io_api=AsyncMock(),
         moderation_endpoint=None,
         conversations_api=AsyncMock(),
@@ -378,6 +393,261 @@ class TestBackgroundResponseCancellation:
                 pass
 
         assert response_id not in impl._background_response_status_locks
+
+
+class TestBackgroundCancellationCheckThrottling:
+    """Verify mid-stream cancellation checks are throttled without losing cancellation safety."""
+
+    @staticmethod
+    @asynccontextmanager
+    async def _sqlite_store() -> AsyncIterator[ResponsesStore]:
+        backend_name = f"sql_responses_{uuid4().hex}"
+        register_sqlstore_backends({backend_name: SqliteSqlStoreConfig(db_path=":memory:")})
+        store = ResponsesStore(
+            ResponsesStoreReference(backend=backend_name, table_name="responses"),
+            policy=[],
+        )
+        await store.initialize()
+        try:
+            yield store
+        finally:
+            await shutdown_sqlstore_backends()
+
+    @staticmethod
+    def _make_delta(seq: int) -> OpenAIResponseObjectStreamResponseOutputTextDelta:
+        return OpenAIResponseObjectStreamResponseOutputTextDelta(
+            content_index=0,
+            delta="x",
+            item_id="msg_123",
+            output_index=0,
+            sequence_number=seq,
+        )
+
+    async def test_delta_burst_within_interval_skips_repeated_store_reads(self) -> None:
+        async with self._sqlite_store() as store:
+            impl = _make_responses_impl(responses_store=store)
+            row = OpenAIResponseObject(
+                id="resp_throttle_burst",
+                model="test-model",
+                created_at=1234567890,
+                status="queued",
+                background=True,
+                output=[],
+                store=True,
+            )
+            await store.store_response_object(row, [], [])
+
+            now = 100.0
+            delta_reads = 0
+            reads_before_interval = -1
+            history = "x" * 10000
+            original_fetch_one = store.sql_store.fetch_one
+
+            async def counting_fetch_one(
+                table: str,
+                where: Mapping[str, SqlValue] | None = None,
+                order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
+                action: Action = Action.READ,
+            ) -> dict[str, SqlValue] | None:
+                nonlocal delta_reads
+                delta_reads += 1
+                fetched: dict[str, SqlValue] | None = await original_fetch_one(
+                    table=table, where=where, order_by=order_by, action=action
+                )
+                return fetched
+
+            async def fake_stream(
+                request: CreateResponseRequest,
+                response_id: str | None = None,
+                input_items: list[object] | None = None,
+            ) -> AsyncIterator[object]:
+                nonlocal now, reads_before_interval
+                done = OpenAIResponseObjectStreamResponseOutputItemDone(
+                    response_id=row.id,
+                    item=OpenAIResponseMessage(
+                        id="msg_123",
+                        role="assistant",
+                        status="completed",
+                        content=[OpenAIResponseOutputMessageContentOutputText(text="ok")],
+                    ),
+                    output_index=0,
+                    sequence_number=0,
+                )
+                source = SimpleNamespace(
+                    response_id=row.id,
+                    final_messages=None,
+                    ctx=SimpleNamespace(messages=[OpenAIUserMessageParam(content=history)]),
+                    _snapshot_response=lambda status, outputs: row.model_copy(update={"status": status}),
+                )
+                await impl._persist_streaming_state(
+                    stream_chunk=done,
+                    orchestrator=source,
+                    input_items=[],
+                    output_items=[],
+                    is_background_response=True,
+                )
+                persisted = await store.get_response_object(row.id, reconstruct_input=False)
+                assert persisted.messages == [OpenAIUserMessageParam(content=history)]
+                yield done
+                with patch.object(store.sql_store, "fetch_one", counting_fetch_one):
+                    for seq in range(1, 51):
+                        now = 100.0 + (BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.99) * (seq / 50)
+                        yield self._make_delta(seq)
+                    reads_before_interval = delta_reads
+                    now = 100.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
+                    yield self._make_delta(51)
+                    # Subsequent deltas within the reset interval must not re-read the store.
+                    for seq in range(52, 102):
+                        now = (
+                            100.0
+                            + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
+                            + (BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.99) * ((seq - 51) / 50)
+                        )
+                        yield self._make_delta(seq)
+                completed = row.model_copy(update={"status": "completed"})
+                yield OpenAIResponseObjectStreamResponseCompleted(response=completed, sequence_number=102)
+
+            with (
+                patch(
+                    "ogx.providers.inline.responses.builtin.responses.openai_responses.time",
+                    SimpleNamespace(monotonic=lambda: now, time=time.time),
+                ),
+                patch.object(impl, "_create_streaming_response", side_effect=fake_stream),
+            ):
+                await impl._run_background_response_loop(response_id=row.id, input="hi", model="test-model")
+
+            assert reads_before_interval == 0
+            assert delta_reads == 1
+            stored = await store.get_response_object(row.id, reconstruct_input=False)
+            assert stored.status == "completed"
+
+    async def test_interval_elapsed_detects_external_cancellation_and_stops_stream(self) -> None:
+        async with self._sqlite_store() as store:
+            impl = _make_responses_impl(responses_store=store)
+            row = OpenAIResponseObject(
+                id="resp_throttle_cancel",
+                model="test-model",
+                created_at=1234567890,
+                status="queued",
+                background=True,
+                output=[],
+                store=True,
+            )
+            await store.store_response_object(row, [], [])
+
+            now = 200.0
+            consumed = 0
+
+            async def fake_stream(
+                request: CreateResponseRequest,
+                response_id: str | None = None,
+                input_items: list[object] | None = None,
+            ) -> AsyncIterator[object]:
+                nonlocal now, consumed
+                now = 200.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.5
+                consumed += 1
+                yield self._make_delta(1)
+
+                cancelled = row.model_copy(update={"status": "cancelled"})
+                await store.update_response_object(cancelled)
+
+                now = 200.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
+                consumed += 1
+                yield self._make_delta(2)
+
+                consumed += 1
+                yield self._make_delta(3)
+
+            with (
+                patch(
+                    "ogx.providers.inline.responses.builtin.responses.openai_responses.time",
+                    SimpleNamespace(monotonic=lambda: now, time=time.time),
+                ),
+                patch.object(impl, "_create_streaming_response", side_effect=fake_stream),
+            ):
+                await impl._run_background_response_loop(response_id=row.id, input="hi", model="test-model")
+
+            assert consumed == 2
+            stored = await store.get_response_object(row.id, reconstruct_input=False)
+            assert stored.status == "cancelled"
+
+    async def test_fast_stream_cancellation_caught_by_locked_final_check(self) -> None:
+        async with self._sqlite_store() as store:
+            impl = _make_responses_impl(responses_store=store)
+            row = OpenAIResponseObject(
+                id="resp_throttle_fast_cancel",
+                model="test-model",
+                created_at=1234567890,
+                status="queued",
+                background=True,
+                output=[],
+                store=True,
+            )
+            await store.store_response_object(row, [], [])
+
+            now = 300.0
+
+            async def fake_stream(
+                request: CreateResponseRequest,
+                response_id: str | None = None,
+                input_items: list[object] | None = None,
+            ) -> AsyncIterator[object]:
+                nonlocal now
+                now = 300.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.25
+                yield self._make_delta(1)
+                await store.update_response_object(row.model_copy(update={"status": "cancelled"}))
+                completed = row.model_copy(update={"status": "completed"})
+                yield OpenAIResponseObjectStreamResponseCompleted(response=completed, sequence_number=2)
+
+            with (
+                patch(
+                    "ogx.providers.inline.responses.builtin.responses.openai_responses.time",
+                    SimpleNamespace(monotonic=lambda: now, time=time.time),
+                ),
+                patch.object(impl, "_create_streaming_response", side_effect=fake_stream),
+            ):
+                await impl._run_background_response_loop(response_id=row.id, input="hi", model="test-model")
+
+            stored = await store.get_response_object(row.id, reconstruct_input=False)
+            assert stored.status == "cancelled"
+
+    async def test_terminal_event_after_interval_skips_redundant_unlocked_check(self) -> None:
+        mock_store = AsyncMock()
+        queued = OpenAIResponseObject(
+            id="resp_throttle_terminal",
+            model="test-model",
+            created_at=1234567890,
+            status="queued",
+            background=True,
+            output=[],
+            store=True,
+        )
+        mock_store.get_response_object = AsyncMock(return_value=queued)
+        mock_store.update_response_object = AsyncMock()
+        impl = _make_responses_impl(responses_store=mock_store)
+        now = 400.0
+
+        async def fake_stream(
+            request: CreateResponseRequest,
+            response_id: str | None = None,
+            input_items: list[object] | None = None,
+        ) -> AsyncIterator[object]:
+            nonlocal now
+            now = 400.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 2.0
+            completed = queued.model_copy(update={"status": "completed"})
+            yield OpenAIResponseObjectStreamResponseCompleted(response=completed, sequence_number=1)
+
+        with (
+            patch(
+                "ogx.providers.inline.responses.builtin.responses.openai_responses.time",
+                SimpleNamespace(monotonic=lambda: now, time=time.time),
+            ),
+            patch.object(impl, "_create_streaming_response", side_effect=fake_stream),
+        ):
+            await impl._run_background_response_loop(response_id=queued.id, input="hi", model="test-model")
+
+        # Once before streaming starts and once in the locked final check.
+        assert mock_store.get_response_object.await_count == 2
 
 
 class TestBackgroundResponseParameters:
