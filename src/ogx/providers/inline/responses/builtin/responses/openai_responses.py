@@ -104,6 +104,7 @@ from .utils import (
 logger = get_logger(name=__name__, category="openai_responses")
 
 BACKGROUND_RESPONSE_TIMEOUT_SECONDS = 300  # 5 minutes
+BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS = 1.0
 BACKGROUND_QUEUE_MAX_SIZE = 100
 BACKGROUND_NUM_WORKERS = 10
 STREAMING_PERSISTED_EVENT_TYPES = {
@@ -1219,19 +1220,19 @@ class OpenAIResponsesImpl:
         stream_gen = self._create_streaming_response(request, response_id=response_id, input_items=storage_input_items)
 
         result_response = None
+        last_cancellation_check = time.monotonic()
 
         async for stream_chunk in stream_gen:
-            # Check for cancellation periodically
-            current = await self.responses_store.get_response_object(response_id, reconstruct_input=False)
-            if current.status == "cancelled":
-                logger.info("Background response was cancelled during processing", response_id=response_id)
-                return
-
             match stream_chunk.type:
                 case "response.completed" | "response.incomplete" | "response.failed":
                     result_response = stream_chunk.response
                 case _:
-                    pass
+                    if time.monotonic() - last_cancellation_check >= BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS:
+                        current = await self.responses_store.get_response_object(response_id, reconstruct_input=False)
+                        last_cancellation_check = time.monotonic()
+                        if current.status == "cancelled":
+                            logger.info("Background response was cancelled during processing", response_id=response_id)
+                            return
 
         if result_response is not None:
             async with self._get_background_response_status_lock(response_id):
