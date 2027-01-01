@@ -47,6 +47,14 @@ class Setup(BaseModel):
     # recordings are still referenced: cleanup_recordings.py collects the suites
     # that default to an excluded setup when computing orphans.
     matrix_excluded: bool = False
+    # Setups that can be recorded with no repository secrets: they run against
+    # locally started servers (or a keyless backend), so the on-demand
+    # record-missing-on-replay-failure dispatch may include them for any PR,
+    # including forks. The default is False on purpose: a new setup that
+    # actually needs an API key but is left unmarked simply stays on the
+    # maintainer-dispatch path. Single source of truth for the triage
+    # dispatch allowlist (scripts/recording_triage.py).
+    secret_free: bool = False
 
 
 # Global setups - can be used with any suite "technically" but in reality, some setups might work
@@ -55,6 +63,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
     "ollama": Setup(
         name="ollama",
         description="Local Ollama provider with text and vision models",
+        secret_free=True,
         env={
             "OLLAMA_URL": "http://0.0.0.0:11434/v1",
         },
@@ -68,6 +77,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
     "ollama-postgres": Setup(
         name="ollama-postgres",
         description="Server-mode tests with Postgres-backed persistence",
+        secret_free=True,
         env={
             "OLLAMA_URL": "http://0.0.0.0:11434/v1",
             "POSTGRES_HOST": "127.0.0.1",
@@ -85,6 +95,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
     "vllm": Setup(
         name="vllm",
         description="vLLM provider with a text model",
+        secret_free=True,
         env={
             "VLLM_URL": "http://localhost:8000/v1",
         },
@@ -100,6 +111,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "decisions API (/v1/systemone), via vLLM's CPU next-token read strategy. Small "
             "enough for the CI-pinned CPU wheel, unlike SGLang's 9B clef-flash."
         ),
+        secret_free=True,
         env={
             "VLLM_URL": "http://localhost:8000/v1",
         },
@@ -115,6 +127,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "endpoint paths to it; the adapter strips it again for the root-level /health "
             "probe. Embeddings come from the local sentence-transformers provider."
         ),
+        secret_free=True,
         env={
             "SGLANG_URL": "http://localhost:30000/v1",
         },
@@ -130,6 +143,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "next-token scoring path. Recording requires an AMX runner with the pinned CPU image. The URL must include "
             "the /v1 prefix because the OpenAI SDK appends endpoint paths to it."
         ),
+        secret_free=True,
         env={
             "SGLANG_URL": "http://localhost:30000/v1",
         },
@@ -140,6 +154,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
     "ollama-systemone": Setup(
         name="ollama",
         description="Local Ollama provider with a SystemOne decision model (tev1:0.8b)",
+        secret_free=True,
         env={
             "OLLAMA_URL": "http://0.0.0.0:11434/v1",
         },
@@ -338,6 +353,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "system messages, their content is echoed after the sentinel so tests can "
             "assert on what OGX sent to the model; keep in sync with scripts/mock_backend.py."
         ),
+        secret_free=True,
         env={
             "LLAMA_CPP_SERVER_URL": "http://127.0.0.1:8090/v1",
         },
@@ -356,6 +372,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "endpoint. The URL must include the /v1 prefix because the OpenAI SDK appends "
             "endpoint paths to it."
         ),
+        secret_free=True,
         env={
             "LLAMA_CPP_SERVER_URL": "http://localhost:8080/v1",
         },
@@ -375,6 +392,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "The URL must include the /v1 prefix because the OpenAI SDK appends endpoint "
             "paths to it."
         ),
+        secret_free=True,
         env={
             "LLAMA_CPP_SERVER_URL": "http://localhost:8080/v1",
         },
@@ -390,6 +408,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "model must not use this setup. The URL must include the /v1 prefix because the "
             "OpenAI SDK appends endpoint paths to it."
         ),
+        secret_free=True,
         env={
             "TEI_URL": "http://localhost:8080/v1",
         },
@@ -507,6 +526,7 @@ SETUP_DEFINITIONS: dict[str, Setup] = {
             "Web search suite keyless: with no backend API key set, web search "
             "resolution falls through to the placeholder backend"
         ),
+        secret_free=True,
         env={
             "OLLAMA_URL": "http://0.0.0.0:11434/v1",
         },

@@ -54,6 +54,32 @@ CORE_PATHS = [
     "tests/integration/conftest",
 ]
 
+# Diffs consisting solely of these paths need no test lanes at all. The
+# integration-tests workflow fires on every PR (no path filter) so branch
+# protection can require its fixed-name gate check; when the whole diff is
+# docs-only we emit a single no-op lane instead of the real matrix.
+# Deliberately narrow: nested .md files (e.g. src/ogx/README.md) and anything
+# under src/, tests/, scripts/, or .github/ stay in the conservative
+# full-matrix path.
+NOOP_PATH_PREFIXES = (
+    "docs/",
+    ".github/ISSUE_TEMPLATE/",
+    ".github/pull_request_template.md",
+)
+NOOP_FILENAMES = ("LICENSE", "LICENSE.txt")
+
+# Emitted when the whole diff is docs-only. The workflow's steps short-circuit
+# on the "noop" flag, so the lane checks out nothing and runs no tests.
+NOOP_MATRIX_CONFIG: dict[str, object] = {"suite": "noop", "setup": "noop", "noop": True}
+
+
+def _is_noop_file(filepath: str) -> bool:
+    """Whether a changed file can never affect test outcomes."""
+    if filepath.startswith(NOOP_PATH_PREFIXES):
+        return True
+    # Top-level files only: LICENSE and any top-level *.md (README.md etc.).
+    return "/" not in filepath and (filepath.endswith(".md") or filepath in NOOP_FILENAMES)
+
 
 def _setups_from_changed_files(changed_files: list[str]) -> set[str] | None:
     """Determine which test setups are needed based on changed files.
@@ -88,15 +114,24 @@ def _filter_matrix_by_setups(matrix: list[dict], setups: set[str]) -> list[dict]
     return [config for config in matrix if config.get("setup") in setups]
 
 
-def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_files: list[str] | None = None):
+def generate_matrix(
+    schedule="",
+    test_setup="",
+    matrix_key="default",
+    changed_files: list[str] | None = None,
+    event_name="",
+):
     """
     Generate test matrix based on schedule, manual input, or matrix key.
 
     Args:
         schedule: GitHub cron schedule string (e.g., "1 0 * * 0" for weekly)
-        test_setup: Manual test setup input (e.g., "ollama", "gpt")
+        test_setup: Manual test setup input (e.g., "ollama", "gpt"); when
+            non-empty only that setup's matrix lanes are generated
         matrix_key: Matrix configuration key from ci_matrix.json (e.g., "default")
         changed_files: List of changed file paths for targeted PR testing
+        event_name: GitHub event name; merge-only lanes are excluded on
+            pull_request runs (merge groups, pushes, and schedules keep them)
 
     Returns:
         Matrix configuration as JSON string
@@ -113,8 +148,23 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
     else:
         matrix = DEFAULT_MATRIX
 
+    # Manual setup selection (workflow_dispatch --test-setup): run only the
+    # lanes for that setup — the escape hatch for running a lane that PR
+    # filtering or the merge-only exclusion keeps out of the default matrix.
+    # An unknown setup name is a typo, so fail loudly instead of silently
+    # running the full matrix.
+    if test_setup:
+        selected = [config for config in matrix if config.get("setup") == test_setup]
+        if not selected:
+            available = sorted({str(config.get("setup")) for config in matrix})
+            raise ValueError(f"Unknown test setup '{test_setup}'. Available setups: {', '.join(available)}")
+        matrix = selected
+
     # For PRs with changed files, filter to only relevant provider tests
     if changed_files is not None:
+        if changed_files and all(_is_noop_file(f) for f in changed_files):
+            print("Docs-only diff; emitting no-op matrix lane", file=sys.stderr)
+            return json.dumps({"include": [dict(NOOP_MATRIX_CONFIG)]})
         setups = _setups_from_changed_files(changed_files)
         if setups is not None:
             filtered = _filter_matrix_by_setups(matrix, setups)
@@ -126,6 +176,16 @@ def generate_matrix(schedule="", test_setup="", matrix_key="default", changed_fi
                 )
             else:
                 print("No matching configs after filtering, using full matrix", file=sys.stderr)
+
+    # Merge-only lanes (flagged in ci_matrix.json) run on merge groups,
+    # pushes, and schedules — never on pull_request runs, keeping the
+    # PR-side matrix lean. The workflow_dispatch escape hatch is unaffected:
+    # a dispatch is not a pull_request event.
+    if event_name == "pull_request":
+        kept = [config for config in matrix if not config.get("merge_only")]
+        if not kept:
+            raise ValueError("Merge-only exclusion emptied the matrix; check the merge_only flags in ci_matrix.json")
+        matrix = kept
 
     # GitHub Actions expects {"include": [...]} format
     return json.dumps({"include": matrix})
@@ -143,6 +203,11 @@ if __name__ == "__main__":
         default="",
         help="Path to a file with one changed file path per line",
     )
+    parser.add_argument(
+        "--event-name",
+        default="",
+        help="GitHub event name; merge-only lanes are excluded on pull_request runs",
+    )
 
     args = parser.parse_args()
 
@@ -151,4 +216,4 @@ if __name__ == "__main__":
         changed_file = Path(args.changed_files_file)
         if changed_file.is_file():
             changed = [line.strip() for line in changed_file.read_text().splitlines() if line.strip()] or None
-    print(generate_matrix(args.schedule, args.test_setup, args.matrix_key, changed))
+    print(generate_matrix(args.schedule, args.test_setup, args.matrix_key, changed, args.event_name))
