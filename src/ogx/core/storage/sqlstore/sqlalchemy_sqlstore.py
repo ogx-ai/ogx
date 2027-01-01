@@ -324,12 +324,10 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         async with self.async_session() as session:
             table_obj = self.metadata.tables[table]
             if columns is not None:
-                if not columns:
-                    raise ValueError("Failed to fetch rows: columns must not be empty")
+                assert columns, "fetch_all columns must not be empty"
                 requested = list(dict.fromkeys(columns))
                 for col in requested:
-                    if col not in table_obj.c:
-                        raise ValueError(f"Failed to fetch rows: column '{col}' not found in table '{table}'")
+                    assert col in table_obj.c, f"column '{col}' not found in table '{table}'"
                 query = select(*(table_obj.c[col] for col in requested))
             else:
                 query = select(table_obj)
@@ -637,6 +635,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
                 logger.debug("Column already exists, skipping", table=table, column=column_name)
             else:
                 raise RuntimeError(f"Failed to add column {column_name} to {table}") from e
+
+    def table_columns(self, table: str) -> set[str] | None:
+        """Return the columns of ``table`` as registered in this store's metadata, or None if unknown."""
+        table_obj = self.metadata.tables.get(table)
+        return set(table_obj.c.keys()) if table_obj is not None else None
 
     async def table_exists(self, table: str) -> bool:
         """Return whether ``table`` is present in the database, registered with this store or not."""

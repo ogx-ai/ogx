@@ -22,7 +22,6 @@ from ogx.core.access_control.datatypes import AccessRule, Action, Scope
 from ogx.core.datatypes import TenancyConfig, TenancyMode, User
 from ogx.core.request_headers import get_authenticated_user
 from ogx.core.storage.datatypes import SqlStoreReference, StorageBackendType
-from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
 from ogx.core.storage.sqlstore.sqlstore import _sqlstore_impl
 from ogx.log import get_logger
 from ogx_api import ConflictError, PaginatedResponse
@@ -157,14 +156,17 @@ class AuthorizedSqlStore:
         self._detect_database_type()
         self._validate_sql_optimized_policy()
 
+    def table_columns(self, table: str) -> set[str] | None:
+        """Column names for ``table`` on the wrapped store, or None when the schema cannot be proven."""
+        columns = self.sql_store.table_columns(table)
+        if columns is None and table in self._table_columns:
+            return set(self._table_columns[table])
+        return columns
+
     def _table_has_column(self, table: str, column: str) -> bool | None:
-        if isinstance(self.sql_store, SqlAlchemySqlStoreImpl):
-            table_obj = self.sql_store.metadata.tables.get(table)
-            if table_obj is not None:
-                return column in table_obj.c
-        if table in self._table_columns:
-            return column in self._table_columns[table]
-        return None
+        """Whether ``table`` has ``column``, or None when the schema cannot be proven (fail closed)."""
+        columns = self.table_columns(table)
+        return column in columns if columns is not None else None
 
     def _detect_database_type(self) -> None:
         """Detect the database type from the underlying SQL store."""
@@ -375,8 +377,7 @@ class AuthorizedSqlStore:
         requested_columns: list[str] | None = None
         fetch_columns: list[str] | None = None
         if columns is not None:
-            if not columns:
-                raise ValueError("Failed to fetch rows: columns must not be empty")
+            assert columns, "fetch_all columns must not be empty"
             requested_columns = list(dict.fromkeys(columns))
             has_id = self._table_has_column(table, "id")
             if has_id is not None:

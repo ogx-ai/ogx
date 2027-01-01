@@ -907,11 +907,11 @@ async def test_fetch_column_projection_and_validation():
         pg_sql = str(captured_statements[-1].compile(dialect=postgresql.dialect()))
         assert pg_sql.split("FROM", 1)[0].strip() == "SELECT responses.status"
 
-        with pytest.raises(ValueError, match="Failed to fetch rows: columns must not be empty"):
+        with pytest.raises(AssertionError, match="fetch_all columns must not be empty"):
             await store.fetch_all("responses", columns=[])
-        with pytest.raises(ValueError, match="Failed to fetch rows: columns must not be empty"):
+        with pytest.raises(AssertionError, match="fetch_all columns must not be empty"):
             await store.fetch_one("responses", where={"id": "r1"}, columns=[])
-        with pytest.raises(ValueError, match="Failed to fetch rows: column 'missing' not found in table 'responses'"):
+        with pytest.raises(AssertionError, match="column 'missing' not found in table 'responses'"):
             await store.fetch_one("responses", where={"id": "r1"}, columns=["missing"])
 
         await store.shutdown()
