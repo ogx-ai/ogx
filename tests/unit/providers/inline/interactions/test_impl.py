@@ -158,7 +158,8 @@ class TestRequestTranslation:
 
     def test_streaming_request_requests_usage(self, impl):
         # interaction.complete reports usage, which OpenAI-compatible backends
-        # only stream back when stream_options.include_usage is set.
+        # only stream back when stream_options.include_usage is set. Backends
+        # that reject the parameter drop it in their adapter, not here.
         request = GoogleCreateInteractionRequest(model="m", input="Hi", stream=True)
         result = _build_and_translate(impl, request)
         assert result.stream_options == {"include_usage": True}

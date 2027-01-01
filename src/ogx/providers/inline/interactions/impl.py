@@ -377,7 +377,9 @@ class BuiltinInteractionsImpl(Interactions):
         tools = self._convert_tools_to_openai(request.tools) if request.tools else None
 
         # interaction.complete always carries usage, but OpenAI-compatible backends
-        # only send the final usage chunk when the request asks for it.
+        # only send the final usage chunk when the request asks for it. Backends
+        # that reject stream_options drop it in their adapter sanitization, as in
+        # the Anthropic translation path, so no gate is needed here.
         stream_options: dict[str, Any] | None = None
         if request.stream:
             stream_options = {"include_usage": True}
