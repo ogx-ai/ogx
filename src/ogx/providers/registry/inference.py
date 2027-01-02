@@ -51,6 +51,16 @@ def available_providers() -> list[ProviderSpec]:
         ),
         RemoteProviderSpec(
             api=Api.inference,
+            adapter_type="assetfeed",
+            provider_type="remote::assetfeed",
+            pip_packages=[],
+            module="ogx.providers.remote.inference.assetfeed",
+            config_class="ogx.providers.remote.inference.assetfeed.AssetFeedImplConfig",
+            provider_data_validator="ogx.providers.remote.inference.assetfeed.config.AssetFeedProviderDataValidator",
+            description="AssetFeed inference provider for embeddings and OCR. The chat completions endpoint only reads text from images.",
+        ),
+        RemoteProviderSpec(
+            api=Api.inference,
             adapter_type="mistral",
             provider_type="remote::mistral",
             pip_packages=[],
