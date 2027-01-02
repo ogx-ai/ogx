@@ -203,6 +203,30 @@ class TestMessageBatchCreation:
             await results_iter.__anext__()
 
 
+class TestListMessageBatchesPagination:
+    async def test_before_id_returns_the_page_right_before_the_cursor(self, impl):
+        # Listed newest first: ids[0] is the newest batch.
+        created = [await impl.create_message_batch(TestMessageBatchCreation._batch_request()) for _ in range(7)]
+        ids = [batch.id for batch in reversed(created)]
+
+        first_page = await impl.list_message_batches(ListMessageBatchesRequest(limit=2))
+        assert [b.id for b in first_page.data] == ids[0:2]
+        assert first_page.has_more is True
+
+        third_page = await impl.list_message_batches(ListMessageBatchesRequest(limit=2, after_id=ids[3]))
+        assert [b.id for b in third_page.data] == ids[4:6]
+
+        second_page = await impl.list_message_batches(ListMessageBatchesRequest(limit=2, before_id=ids[4]))
+        assert [b.id for b in second_page.data] == ids[2:4]
+        assert second_page.first_id == ids[2]
+        assert second_page.last_id == ids[3]
+        assert second_page.has_more is True
+
+        back_to_first = await impl.list_message_batches(ListMessageBatchesRequest(limit=2, before_id=ids[2]))
+        assert [b.id for b in back_to_first.data] == ids[0:2]
+        assert back_to_first.has_more is False
+
+
 class TestLegacyKvMigration:
     """Startup migration of batch metadata written by the pre-authorization
     implementation (KV store keys with no owner information)."""
