@@ -152,8 +152,21 @@ class AuthorizedSqlStore:
         self.policy = policy
         self.tenancy_mode = tenancy_mode
         self.default_tenant_id = default_tenant_id
+        self._table_columns: dict[str, set[str]] = {}
         self._detect_database_type()
         self._validate_sql_optimized_policy()
+
+    def table_columns(self, table: str) -> set[str] | None:
+        """Column names for ``table`` on the wrapped store, or None when the schema cannot be proven."""
+        columns = self.sql_store.table_columns(table)
+        if columns is None and table in self._table_columns:
+            return set(self._table_columns[table])
+        return columns
+
+    def _table_has_column(self, table: str, column: str) -> bool | None:
+        """Whether ``table`` has ``column``, or None when the schema cannot be proven (fail closed)."""
+        columns = self.table_columns(table)
+        return column in columns if columns is not None else None
 
     def _detect_database_type(self) -> None:
         """Detect the database type from the underlying SQL store."""
@@ -191,6 +204,7 @@ class AuthorizedSqlStore:
             enhanced_schema["tenant_id"] = ColumnType.STRING
 
         await self.sql_store.create_table(table, enhanced_schema)
+        self._table_columns.setdefault(table, set(enhanced_schema))
         await self.sql_store.add_column_if_not_exists(table, "access_attributes", ColumnType.JSON)
         await self.sql_store.add_column_if_not_exists(table, "owner_principal", ColumnType.STRING)
         if self.tenancy_mode != TenancyMode.DISABLED:
@@ -211,6 +225,8 @@ class AuthorizedSqlStore:
     ) -> None:
         """Expose schema migration helper from the wrapped SQL store."""
         await self.sql_store.add_column_if_not_exists(table, column_name, column_type, nullable)
+        if table in self._table_columns:
+            self._table_columns[table].add(column_name)
 
     async def create_index(self, index_name: str, table: str, columns: Sequence[str]) -> None:
         """Create an index through the wrapped SQL store."""
@@ -355,8 +371,23 @@ class AuthorizedSqlStore:
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
         action: Action = Action.READ,
+        columns: Sequence[str] | None = None,
     ) -> PaginatedResponse:
         """Fetch all rows with automatic access control filtering."""
+        requested_columns: list[str] | None = None
+        fetch_columns: list[str] | None = None
+        if columns is not None:
+            assert columns, "fetch_all columns must not be empty"
+            requested_columns = list(dict.fromkeys(columns))
+            has_id = self._table_has_column(table, "id")
+            if has_id is not None:
+                auth_columns = ["access_attributes", "owner_principal"]
+                if self.tenancy_mode != TenancyMode.DISABLED:
+                    auth_columns.append("tenant_id")
+                if has_id:
+                    auth_columns.append("id")
+                fetch_columns = list(dict.fromkeys([*requested_columns, *auth_columns]))
+
         current_user = get_authenticated_user()
         access_where, access_params = self._build_access_control_where_clause(self.policy)
         tenant_where, tenant_params = self._build_tenant_filter(current_user)
@@ -372,6 +403,7 @@ class AuthorizedSqlStore:
             limit=limit,
             order_by=order_by,
             cursor=cursor,
+            columns=fetch_columns,
         )
 
         filtered_rows = []
@@ -394,7 +426,10 @@ class AuthorizedSqlStore:
             sql_record = SqlRecord(str(record_id), table, owner)
 
             if is_action_allowed(self.policy, action, sql_record, policy_user):
-                filtered_rows.append(row)
+                if requested_columns is not None:
+                    filtered_rows.append({col: row[col] for col in requested_columns})
+                else:
+                    filtered_rows.append(row)
 
         return PaginatedResponse(
             data=filtered_rows,
@@ -407,6 +442,7 @@ class AuthorizedSqlStore:
         where: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         action: Action = Action.READ,
+        columns: Sequence[str] | None = None,
     ) -> dict[str, SqlValue] | None:
         """Fetch one row with automatic access control checking."""
         results = await self.fetch_all(
@@ -415,6 +451,7 @@ class AuthorizedSqlStore:
             limit=1,
             order_by=order_by,
             action=action,
+            columns=columns,
         )
 
         return results.data[0] if results.data else None

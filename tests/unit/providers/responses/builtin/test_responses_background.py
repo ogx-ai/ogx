@@ -10,7 +10,7 @@ import asyncio
 import inspect
 import re
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Literal
@@ -21,6 +21,7 @@ import pytest
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
+from sqlalchemy import event
 
 from ogx.core.access_control.conditions import User
 from ogx.core.access_control.datatypes import Action
@@ -440,6 +441,9 @@ class TestBackgroundCancellationCheckThrottling:
             now = 100.0
             delta_reads = 0
             reads_before_interval = -1
+            observed_columns: list[list[str] | None] = []
+            observed_rows: list[dict[str, SqlValue] | None] = []
+            delta_sqls: list[str] = []
             history = "x" * 10000
             original_fetch_one = store.sql_store.fetch_one
 
@@ -448,13 +452,19 @@ class TestBackgroundCancellationCheckThrottling:
                 where: Mapping[str, SqlValue] | None = None,
                 order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
                 action: Action = Action.READ,
+                columns: Sequence[str] | None = None,
             ) -> dict[str, SqlValue] | None:
                 nonlocal delta_reads
                 delta_reads += 1
+                observed_columns.append(list(columns) if columns is not None else None)
                 fetched: dict[str, SqlValue] | None = await original_fetch_one(
-                    table=table, where=where, order_by=order_by, action=action
+                    table=table, where=where, order_by=order_by, action=action, columns=columns
                 )
+                observed_rows.append(fetched)
                 return fetched
+
+            def record_sql(conn, cursor, statement, parameters, context, executemany):
+                delta_sqls.append(statement)
 
             async def fake_stream(
                 request: CreateResponseRequest,
@@ -489,21 +499,33 @@ class TestBackgroundCancellationCheckThrottling:
                 persisted = await store.get_response_object(row.id, reconstruct_input=False)
                 assert persisted.messages == [OpenAIUserMessageParam(content=history)]
                 yield done
-                with patch.object(store.sql_store, "fetch_one", counting_fetch_one):
-                    for seq in range(1, 51):
-                        now = 100.0 + (BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.99) * (seq / 50)
-                        yield self._make_delta(seq)
-                    reads_before_interval = delta_reads
-                    now = 100.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
-                    yield self._make_delta(51)
-                    # Subsequent deltas within the reset interval must not re-read the store.
-                    for seq in range(52, 102):
-                        now = (
-                            100.0
-                            + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
-                            + (BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.99) * ((seq - 51) / 50)
-                        )
-                        yield self._make_delta(seq)
+                engine = store.sql_store.sql_store._engine
+                assert engine is not None
+                event.listen(engine.sync_engine, "before_cursor_execute", record_sql)
+                try:
+                    with (
+                        patch.object(store.sql_store, "fetch_one", counting_fetch_one),
+                        patch(
+                            "ogx.providers.utils.responses.responses_store._load_stored_response",
+                            side_effect=AssertionError("unexpected response_object deserialization during delta burst"),
+                        ),
+                    ):
+                        for seq in range(1, 51):
+                            now = 100.0 + (BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.99) * (seq / 50)
+                            yield self._make_delta(seq)
+                        reads_before_interval = delta_reads
+                        now = 100.0 + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
+                        yield self._make_delta(51)
+                        # Subsequent deltas within the reset interval must not re-read the store.
+                        for seq in range(52, 102):
+                            now = (
+                                100.0
+                                + BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS
+                                + (BACKGROUND_CANCELLATION_CHECK_INTERVAL_SECONDS * 0.99) * ((seq - 51) / 50)
+                            )
+                            yield self._make_delta(seq)
+                finally:
+                    event.remove(engine.sync_engine, "before_cursor_execute", record_sql)
                 completed = row.model_copy(update={"status": "completed"})
                 yield OpenAIResponseObjectStreamResponseCompleted(response=completed, sequence_number=102)
 
@@ -518,6 +540,13 @@ class TestBackgroundCancellationCheckThrottling:
 
             assert reads_before_interval == 0
             assert delta_reads == 1
+            assert observed_columns == [["status"]]
+            assert observed_rows == [{"status": "in_progress"}]
+            select_sqls = [sql for sql in delta_sqls if sql.lstrip().upper().startswith("SELECT")]
+            assert len(select_sqls) == 1
+            select_list = select_sqls[0].split("FROM", 1)[0]
+            for omitted_col in ("response_object", "model", "created_at", "previous_response_id", "input_storage_mode"):
+                assert omitted_col not in select_list
             stored = await store.get_response_object(row.id, reconstruct_input=False)
             assert stored.status == "completed"
 
@@ -648,6 +677,7 @@ class TestBackgroundCancellationCheckThrottling:
 
         # Once before streaming starts and once in the locked final check.
         assert mock_store.get_response_object.await_count == 2
+        mock_store.get_response_status.assert_not_awaited()
 
 
 class TestBackgroundResponseParameters:

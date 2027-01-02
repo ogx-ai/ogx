@@ -8,10 +8,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import event
 
 from ogx.core.access_control.access_control import AccessDeniedError, default_policy, is_action_allowed
 from ogx.core.access_control.conditions import User
-from ogx.core.access_control.datatypes import Action
+from ogx.core.access_control.datatypes import AccessRule, Action, Scope
+from ogx.core.datatypes import TenancyMode
 from ogx.core.storage.sqlstore.authorized_sqlstore import AuthorizedSqlStore, SqlRecord
 from ogx.core.storage.sqlstore.sqlalchemy_sqlstore import SqlAlchemySqlStoreImpl
 from ogx.core.storage.sqlstore.sqlstore import PostgresSqlStoreConfig, SqliteSqlStoreConfig
@@ -664,3 +666,201 @@ async def test_delete_race_does_not_remove_newly_inserted_unauthorized_rows(mock
         assert len(raw.data) == 1
         assert raw.data[0]["id"] == "doc2"
         assert raw.data[0]["title"] == "Secret"
+
+
+@patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user")
+async def test_authorized_fetch_column_projection_enforces_abac_and_strips_auth_columns(mock_get_authenticated_user):
+    """Projected reads keep auth/id columns only for policy evaluation and strip them before returning."""
+    with TemporaryDirectory() as tmp_dir:
+        base_sqlstore = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=tmp_dir + "/test_proj.db"))
+        sqlstore = AuthorizedSqlStore(base_sqlstore, default_policy(), tenancy_mode=TenancyMode.MULTI)
+
+        await sqlstore.create_table(
+            table="docs",
+            schema={
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "status": ColumnType.STRING,
+                "payload": ColumnType.JSON,
+            },
+        )
+        await sqlstore.create_table(
+            table="kv_no_id",
+            schema={
+                "k": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "v": ColumnType.STRING,
+            },
+        )
+
+        alice = User("alice", {"roles": ["eng"]}, tenant_id="tenant-a")
+        bob = User("bob", {"roles": ["sales"]}, tenant_id="tenant-a")
+        alice_other_tenant = User("alice", {"roles": ["eng"]}, tenant_id="tenant-b")
+
+        mock_get_authenticated_user.return_value = alice
+        await sqlstore.insert("docs", {"id": "doc-allow", "status": "in_progress", "payload": {"big": "x" * 100}})
+        await sqlstore.insert("docs", {"id": "doc-deny", "status": "queued", "payload": {"big": "y" * 100}})
+        await sqlstore.insert("kv_no_id", {"k": "k1", "v": "secret"})
+
+        executed_sql: list[str] = []
+
+        def record_sql(conn, cursor, statement, parameters, context, executemany):
+            executed_sql.append(statement)
+
+        assert base_sqlstore._engine is not None
+        event.listen(base_sqlstore._engine.sync_engine, "before_cursor_execute", record_sql)
+        try:
+            assert await sqlstore.fetch_one("docs", where={"id": "doc-allow"}, columns=["status"]) == {
+                "status": "in_progress"
+            }
+            assert (await sqlstore.fetch_all("docs", order_by=[("id", "asc")], columns=["status"])).data == [
+                {"status": "in_progress"},
+                {"status": "queued"},
+            ]
+        finally:
+            event.remove(base_sqlstore._engine.sync_engine, "before_cursor_execute", record_sql)
+
+        select_sqls = [sql for sql in executed_sql if sql.lstrip().upper().startswith("SELECT")]
+        assert len(select_sqls) == 2
+        for sql in select_sqls:
+            assert "payload" not in sql.split("FROM", 1)[0]
+
+        # Denied user in same tenant and same user in another tenant both get None / [].
+        mock_get_authenticated_user.return_value = bob
+        assert await sqlstore.fetch_one("docs", where={"id": "doc-allow"}, columns=["status"]) is None
+        assert (await sqlstore.fetch_all("docs", columns=["status"])).data == []
+
+        mock_get_authenticated_user.return_value = alice_other_tenant
+        assert await sqlstore.fetch_one("docs", where={"id": "doc-allow"}, columns=["status"]) is None
+
+        # Custom resource-ID policy requires `id` to be loaded internally on pre-existing base store.
+        id_policy = [
+            AccessRule(
+                permit=Scope(actions=[Action.READ], resource="sql_record::docs::doc-allow"),
+                when=["user is owner"],
+            )
+        ]
+        wrapped_store = AuthorizedSqlStore(base_sqlstore, id_policy, tenancy_mode=TenancyMode.MULTI)
+        mock_get_authenticated_user.return_value = alice
+        assert await wrapped_store.fetch_one("docs", where={"id": "doc-allow"}, columns=["status"]) == {
+            "status": "in_progress"
+        }
+        assert await wrapped_store.fetch_one("docs", where={"id": "doc-deny"}, columns=["status"]) is None
+
+        # A non-SqlAlchemy wrapper that delegates introspection still projects correctly.
+        # (The fail-closed path for a store that cannot prove its schema is pinned in
+        # test_fetch_column_projection_uses_table_columns_capability.)
+        class ForwardingStore:
+            def __init__(self, inner):
+                self._inner = inner
+                self.config = inner.config
+
+            def table_columns(self, table: str):
+                return self._inner.table_columns(table)
+
+            async def fetch_all(self, **kwargs):
+                return await self._inner.fetch_all(**kwargs)
+
+        forbid_policy = [
+            AccessRule(forbid=Scope(actions=[Action.READ], resource="sql_record::docs::doc-deny")),
+            AccessRule(permit=Scope(actions=[Action.READ]), when=["user is owner"]),
+        ]
+        forwarding_auth = AuthorizedSqlStore(
+            ForwardingStore(base_sqlstore), forbid_policy, tenancy_mode=TenancyMode.MULTI
+        )
+        assert await forwarding_auth.fetch_one("docs", where={"id": "doc-allow"}, columns=["status"]) == {
+            "status": "in_progress"
+        }
+        assert await forwarding_auth.fetch_one("docs", where={"id": "doc-deny"}, columns=["status"]) is None
+
+        # Tables without an `id` column still project cleanly.
+        assert await sqlstore.fetch_one("kv_no_id", where={"k": "k1"}, columns=["v"]) == {"v": "secret"}
+
+        with pytest.raises(AssertionError, match="fetch_all columns must not be empty"):
+            await sqlstore.fetch_one("docs", where={"id": "doc-allow"}, columns=[])
+
+        await base_sqlstore.shutdown()
+
+
+@patch("ogx.core.storage.sqlstore.authorized_sqlstore.get_authenticated_user")
+async def test_fetch_column_projection_uses_table_columns_capability(mock_get_authenticated_user):
+    """Projection dispatches on the wrapped store's table_columns capability, not its class."""
+    with TemporaryDirectory() as tmp_dir:
+        base_sqlstore = SqlAlchemySqlStoreImpl(SqliteSqlStoreConfig(db_path=tmp_dir + "/test_cap.db"))
+        sqlstore = AuthorizedSqlStore(base_sqlstore, default_policy(), tenancy_mode=TenancyMode.MULTI)
+        await sqlstore.create_table(
+            table="docs",
+            schema={
+                "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
+                "status": ColumnType.STRING,
+                "payload": ColumnType.JSON,
+            },
+        )
+
+        alice = User("alice", {"roles": ["eng"]}, tenant_id="tenant-a")
+        mock_get_authenticated_user.return_value = alice
+        await sqlstore.insert("docs", {"id": "doc-1", "status": "in_progress", "payload": {"big": "x" * 100}})
+
+        executed_sql: list[str] = []
+
+        def record_sql(conn, cursor, statement, parameters, context, executemany):
+            executed_sql.append(statement)
+
+        assert base_sqlstore._engine is not None
+        event.listen(base_sqlstore._engine.sync_engine, "before_cursor_execute", record_sql)
+
+        try:
+            # A non-SqlAlchemy wrapper that exposes the capability gets projection.
+            class ForwardingStore:
+                def __init__(self, inner):
+                    self._inner = inner
+                    self.config = inner.config
+
+                def table_columns(self, table: str):
+                    return self._inner.table_columns(table)
+
+                async def fetch_all(self, **kwargs):
+                    return await self._inner.fetch_all(**kwargs)
+
+                async def fetch_one(self, **kwargs):
+                    return await self._inner.fetch_one(**kwargs)
+
+            cap_auth = AuthorizedSqlStore(
+                ForwardingStore(base_sqlstore), default_policy(), tenancy_mode=TenancyMode.MULTI
+            )
+            assert await cap_auth.fetch_one("docs", where={"id": "doc-1"}, columns=["status"]) == {
+                "status": "in_progress"
+            }
+
+            projected_sqls = [sql for sql in executed_sql if sql.lstrip().upper().startswith("SELECT")]
+            assert len(projected_sqls) == 1
+            assert "payload" not in projected_sqls[0].split("FROM", 1)[0]
+
+            # A store that cannot prove the schema fails closed to a full fetch, stripped in Python.
+            class OpaqueStore:
+                def __init__(self, inner):
+                    self._inner = inner
+                    self.config = inner.config
+
+                def table_columns(self, table: str):
+                    return None
+
+                async def fetch_all(self, **kwargs):
+                    return await self._inner.fetch_all(**kwargs)
+
+                async def fetch_one(self, **kwargs):
+                    return await self._inner.fetch_one(**kwargs)
+
+            executed_sql.clear()
+            opaque_auth = AuthorizedSqlStore(
+                OpaqueStore(base_sqlstore), default_policy(), tenancy_mode=TenancyMode.MULTI
+            )
+            assert await opaque_auth.fetch_one("docs", where={"id": "doc-1"}, columns=["status"]) == {
+                "status": "in_progress"
+            }
+        finally:
+            event.remove(base_sqlstore._engine.sync_engine, "before_cursor_execute", record_sql)
+
+        select_sqls = [sql for sql in executed_sql if sql.lstrip().upper().startswith("SELECT")]
+        assert len(select_sqls) == 1
+        assert "payload" in select_sqls[0].split("FROM", 1)[0]
+
+        await base_sqlstore.shutdown()
