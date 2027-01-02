@@ -176,6 +176,13 @@ class TestCountTokens:
         )
         assert count > 0
 
+    def test_count_tokens_accepts_special_token_text(self):
+        impl = self._make_impl(tokenizer_encoding="cl100k_base")
+        text = "What does <|endoftext|> mean?"
+        count = impl._count_tokens(text, model="test")
+        assert count > 0
+        assert impl._count_tokens([OpenAIResponseMessage(role="user", content=text)], model="test") == count
+
     def test_count_tokens_invalid_extra_body_raises(self):
         impl = self._make_impl()
         with pytest.raises(InvalidParameterError):
