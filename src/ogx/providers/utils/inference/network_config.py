@@ -39,6 +39,9 @@ class TLSConfig(BaseModel):
     def validate_verify(cls, v: bool | str | Path) -> bool | Path:
         if isinstance(v, bool):
             return v
+        # Env var substitution leaves values such as VLLM_TLS_VERIFY=0 as strings.
+        if isinstance(v, str) and v.strip().lower() in ("0", "1", "true", "false"):
+            return v.strip().lower() in ("1", "true")
         if isinstance(v, str):
             cert_path = Path(v).expanduser().resolve()
         else:
