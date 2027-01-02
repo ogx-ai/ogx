@@ -7,16 +7,20 @@
 """Backend-contract tests for KVStore implementations.
 
 Runs the same test suite against every backend that can be instantiated
-without external services (InmemoryKVStoreImpl, SqliteKVStoreImpl).
+without external services (InmemoryKVStoreImpl, SqliteKVStoreImpl, and
+RedisKVStoreImpl backed by fakeredis).
 Every backend must produce identical results for these tests.
 """
 
 from datetime import UTC, datetime, timedelta
 
+import fakeredis
 import pytest
 
-from ogx.core.storage.datatypes import SqliteKVStoreConfig
+from ogx.core.storage.datatypes import RedisKVStoreConfig, SqliteKVStoreConfig
 from ogx.core.storage.kvstore.kvstore import InmemoryKVStoreImpl
+from ogx.core.storage.kvstore.redis import redis as redis_kvstore
+from ogx.core.storage.kvstore.redis.redis import RedisKVStoreImpl
 from ogx.core.storage.kvstore.sqlite.sqlite import SqliteKVStoreImpl
 from ogx_api.internal.kvstore import KVStore
 
@@ -38,11 +42,27 @@ async def sqlite_store():
     await store.shutdown()
 
 
-@pytest.fixture(params=["inmemory", "sqlite"])
-async def store(request, inmemory_store, sqlite_store) -> KVStore:
-    if request.param == "inmemory":
-        return inmemory_store
-    return sqlite_store
+@pytest.fixture
+def fake_redis_server(monkeypatch):
+    """Route RedisKVStoreImpl.initialize() to an in-process fakeredis server shared by all clients in a test."""
+    server = fakeredis.FakeServer()
+    monkeypatch.setattr(
+        redis_kvstore.Redis, "from_url", lambda url, **kwargs: fakeredis.FakeAsyncRedis(server=server, **kwargs)
+    )
+    return server
+
+
+@pytest.fixture
+async def redis_store(fake_redis_server):
+    store = RedisKVStoreImpl(RedisKVStoreConfig(namespace="contract"))
+    await store.initialize()
+    yield store
+    await store.shutdown()
+
+
+@pytest.fixture(params=["inmemory", "sqlite", "redis"])
+async def store(request, inmemory_store, sqlite_store, redis_store) -> KVStore:
+    return {"inmemory": inmemory_store, "sqlite": sqlite_store, "redis": redis_store}[request.param]
 
 
 # -- Basic CRUD ---------------------------------------------------------------
@@ -287,3 +307,57 @@ async def test_namespace_range_isolation_sqlite(tmp_path):
 
     await store_a.shutdown()
     await store_b.shutdown()
+
+
+async def test_namespace_range_isolation_redis(fake_redis_server):
+    """Range queries only return keys from the same namespace (shared Redis server)."""
+    store_a = RedisKVStoreImpl(RedisKVStoreConfig(namespace="ns_a"))
+    store_b = RedisKVStoreImpl(RedisKVStoreConfig(namespace="ns_b"))
+    await store_a.initialize()
+    await store_b.initialize()
+
+    await store_a.set("a", "a_in_ns_a")
+    await store_a.set("m", "m_in_ns_a")
+    await store_b.set("a", "a_in_ns_b")
+
+    assert await store_a.values_in_range("a", "z") == ["a_in_ns_a", "m_in_ns_a"]
+    assert await store_b.values_in_range("a", "z") == ["a_in_ns_b"]
+    assert await store_a.keys_in_range("a", "z") == ["a", "m"]
+
+    await store_a.shutdown()
+    await store_b.shutdown()
+
+
+async def test_redis_namespaced_keys_in_range_roundtrip_through_get(fake_redis_server):
+    """Regression for #7165: keys_in_range must return un-namespaced keys so get() finds them.
+
+    The KV-to-SQL migration lists vector-store file keys with keys_in_range and reads each with get();
+    namespaced keys made every get() miss, so no files were migrated.
+    """
+    store = RedisKVStoreImpl(RedisKVStoreConfig(namespace="vector_io::faiss"))
+    await store.initialize()
+
+    prefix = "openai_vector_stores_files:v3::vs_123:"  # same layout as the migration in openai_vector_store_mixin
+    await store.set(f"{prefix}file-a", '{"id": "file-a"}')
+    await store.set(f"{prefix}file-b", '{"id": "file-b"}')
+    await store.set("openai_vector_stores_files:v3::vs_1234:file-c", '{"id": "file-c"}')
+
+    keys = await store.keys_in_range(prefix, f"{prefix}\xff")
+    assert keys == [f"{prefix}file-a", f"{prefix}file-b"]
+    assert [await store.get(key) for key in keys] == ['{"id": "file-a"}', '{"id": "file-b"}']
+    assert await store.values_in_range(prefix, f"{prefix}\xff") == ['{"id": "file-a"}', '{"id": "file-b"}']
+
+    await store.shutdown()
+
+
+async def test_redis_range_escapes_glob_metacharacters(fake_redis_server):
+    """SCAN MATCH must treat glob metacharacters in the namespace/prefix literally."""
+    store = RedisKVStoreImpl(RedisKVStoreConfig(namespace="ns[1]"))
+    await store.initialize()
+
+    await store.set("k*1", "v1")
+    await store.set("kx1", "v2")
+
+    assert await store.keys_in_range("k*", "k*\xff") == ["k*1"]
+
+    await store.shutdown()
