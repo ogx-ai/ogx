@@ -349,6 +349,35 @@ class TestOpenAIVectorStoreMixin:
         assert mock_inference_api.openai_embeddings.await_count == 2
         mixin.insert_chunks.assert_not_awaited()
 
+    @pytest.mark.parametrize("new_metadata", [{"team": "search"}, {}])
+    async def test_update_metadata_keeps_store_config(
+        self, mock_inference_api, mock_files_api, mock_kvstore, new_metadata
+    ):
+        """Replacing a store's metadata must keep the embedding and provider settings that
+        create_vector_store keeps in it, so files can still be attached afterwards."""
+        mixin = self._make_attach_mixin(mock_inference_api, mock_files_api, mock_kvstore, num_chunks=1)
+        store_info = _make_full_store_info("test_vector_store", "docs")
+        store_info["metadata"] = {
+            "owner": "alice",
+            "provider_id": "faiss",
+            "embedding_model": "ollama/nomic-embed-text",
+            "embedding_dimension": "1",
+        }
+        mixin.openai_vector_stores["test_vector_store"] = store_info
+
+        updated = await mixin.openai_update_vector_store(
+            "test_vector_store", OpenAIUpdateVectorStoreRequest(metadata=new_metadata)
+        )
+
+        assert updated.metadata == {
+            **new_metadata,
+            "provider_id": "faiss",
+            "embedding_model": "ollama/nomic-embed-text",
+            "embedding_dimension": "1",
+        }
+        result = await self._attach(mixin)
+        assert result.status == "completed", result.last_error
+
 
 def _fake_embeddings(params):
     """Embed "chunk <i>" as [i] so tests can check each chunk got its own embedding."""
