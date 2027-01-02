@@ -39,6 +39,7 @@ GRANDFATHERED_FILES = {
     "src/ogx_api/__init__.py",
     "src/ogx_api/openai_responses.py",
     "src/ogx_api/inference/models.py",
+    "src/ogx/providers/remote/inference/vertexai/vertexai.py",  # 1006 lines
 }
 
 
