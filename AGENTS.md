@@ -201,7 +201,7 @@ When making code changes, check whether the following documentation needs updati
   - `src/ogx/providers/README.md`, `src/ogx/providers/inline/README.md`
   - `src/ogx/providers/remote/README.md`, `src/ogx/providers/registry/README.md`
   - `src/ogx/providers/utils/README.md`, `src/ogx/providers/utils/inference/README.md`
-  - `src/ogx/providers/inline/agents/README.md`
+  - `src/ogx/providers/inline/responses/README.md`
   - `src/ogx/providers/remote/inference/README.md`
   - `src/ogx/distributions/README.md`
   - `scripts/README.md`
