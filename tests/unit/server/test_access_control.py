@@ -4,6 +4,9 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import re
+import textwrap
+from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -11,8 +14,9 @@ import yaml
 from pydantic import TypeAdapter, ValidationError
 
 from ogx.core.access_control.access_control import AccessDeniedError, is_action_allowed
-from ogx.core.datatypes import AccessRule, ModelWithOwner, User
+from ogx.core.datatypes import AccessRule, ModelWithOwner, User, VectorStoreWithOwner
 from ogx.core.routers.inference import InferenceRouter
+from ogx.core.routing_tables.common import CommonRoutingTableImpl
 from ogx.core.routing_tables.models import ModelsRoutingTable
 from ogx_api import Api, Model, ModelNotFoundError, ModelType, RegisterModelRequest, UnregisterModelRequest
 
@@ -958,3 +962,111 @@ def test_invalid_regex_pattern_in_access_policy_logs_warning(caplog):
 
     # Check that warnings were logged
     assert "Invalid regex pattern in access_policy" in caplog.text
+
+
+# --- Documented policies (issue #7309) ---
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+DOCUMENTED_TEAM_POLICY = """
+- permit:
+    actions: [read]
+    resource: model::*
+  description: all users have read access to models
+- forbid:
+    actions: [create, delete]
+    resource: model::*
+  unless: user with admin in roles
+  description: only user with admin role can create or delete models
+- permit:
+    actions: [create, read, delete]
+  when: user is owner
+  description: users can create resources other than models and read and delete those they own
+- permit:
+    actions: [read]
+  when: user in owners teams
+  description: any user has read access to any resource created by a user with the same team
+"""
+
+
+def _find_access_policies(node: object) -> list[object]:
+    if isinstance(node, dict):
+        found = [node["access_policy"]] if "access_policy" in node else []
+        for value in node.values():
+            found.extend(_find_access_policies(value))
+        return found
+    if isinstance(node, list):
+        return [policy for item in node for policy in _find_access_policies(item)]
+    return []
+
+
+def _yaml_blocks(text: str) -> list[str]:
+    return re.findall(r"```yaml\n(.*?)```", text, flags=re.DOTALL)
+
+
+def test_documented_access_policies_load():
+    doc = (REPO_ROOT / "docs/docs/distributions/configuration.mdx").read_text()
+    documents = [document for block in _yaml_blocks(doc) for document in yaml.safe_load_all(block)]
+    policies = [policy for document in documents for policy in _find_access_policies(document)]
+    assert policies, "Failed to find any access_policy examples in configuration.mdx"
+    for policy in policies:
+        TypeAdapter(list[AccessRule]).validate_python(policy)
+
+
+def test_access_rule_docstring_examples_load():
+    examples = AccessRule.__doc__.split("Some examples in yaml:")[1]
+    TypeAdapter(list[AccessRule]).validate_python(yaml.safe_load(textwrap.dedent(examples)))
+
+
+@pytest.fixture
+async def vector_store_routing_table(cached_disk_dist_registry):
+    mock_vector_io = Mock()
+    mock_vector_io.__provider_spec__ = MagicMock()
+    mock_vector_io.__provider_spec__.api = Api.vector_io
+    mock_vector_io.register_vector_store = AsyncMock()
+    mock_vector_io._ensure_openai_metadata_exists = AsyncMock()
+    policy = TypeAdapter(list[AccessRule]).validate_python(yaml.safe_load(DOCUMENTED_TEAM_POLICY))
+    return CommonRoutingTableImpl({"test_provider": mock_vector_io}, cached_disk_dist_registry, policy)
+
+
+def _vector_store(identifier: str) -> VectorStoreWithOwner:
+    return VectorStoreWithOwner(
+        identifier=identifier, provider_id="test_provider", embedding_model="m", embedding_dimension=3
+    )
+
+
+@patch("ogx.core.routing_tables.common.get_authenticated_user")
+async def test_user_is_owner_permits_create(mock_get_authenticated_user, vector_store_routing_table):
+    alice = User("alice", {"roles": ["user"], "teams": ["ml"]})
+    mock_get_authenticated_user.return_value = alice
+
+    registered = await vector_store_routing_table.register_object(_vector_store("vs1"))
+
+    assert registered.owner == alice
+    assert await vector_store_routing_table.get_object_by_identifier("vector_store", "vs1") is not None
+
+
+@patch("ogx.core.routing_tables.common.get_authenticated_user")
+async def test_documented_team_policy_shares_reads_within_team(mock_get_authenticated_user, vector_store_routing_table):
+    mock_get_authenticated_user.return_value = User("alice", {"roles": ["user"], "teams": ["ml"]})
+    await vector_store_routing_table.register_object(_vector_store("vs-ml"))
+
+    mock_get_authenticated_user.return_value = User("bob", {"roles": ["user"], "teams": ["ml"]})
+    assert await vector_store_routing_table.get_object_by_identifier("vector_store", "vs-ml") is not None
+
+    mock_get_authenticated_user.return_value = User("carol", {"roles": ["user"], "teams": ["infra"]})
+    assert await vector_store_routing_table.get_object_by_identifier("vector_store", "vs-ml") is None
+
+
+@patch("ogx.core.routing_tables.common.get_authenticated_user")
+async def test_documented_team_policy_still_restricts_model_create(
+    mock_get_authenticated_user, vector_store_routing_table
+):
+    model = ModelWithOwner(
+        identifier="m1", provider_id="test_provider", provider_resource_id="m1", model_type=ModelType.llm
+    )
+    mock_get_authenticated_user.return_value = User("alice", {"roles": ["user"]})
+
+    with pytest.raises(AccessDeniedError):
+        await vector_store_routing_table.register_object(model)
+    assert model.owner is None

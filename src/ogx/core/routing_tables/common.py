@@ -186,7 +186,10 @@ class CommonRoutingTableImpl(RoutingTable):
 
         # If object supports access control but no attributes set, use creator's attributes
         creator = get_authenticated_user()
-        if not is_action_allowed(self.policy, Action.CREATE, obj, creator):
+        # Evaluate create against the object as it will be stored, owned by its creator,
+        # so that owner-based conditions such as 'user is owner' can permit creation.
+        candidate = obj.model_copy(update={"owner": creator}) if creator else obj
+        if not is_action_allowed(self.policy, Action.CREATE, candidate, creator):
             raise AccessDeniedError("create", obj, creator)
         if creator:
             obj.owner = creator
