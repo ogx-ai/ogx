@@ -30,11 +30,13 @@ The central utility class. Provides implementations of:
 - `openai_completion()` -- Text completions via `AsyncOpenAI`
 - `openai_embeddings()` -- Embedding generation via `AsyncOpenAI`
 
-Customizable via class attributes:
+Customizable via class attributes and hooks:
 
 - `overwrite_completion_id` -- Replace response IDs with internal IDs
 - `download_images` -- Download and base64-encode images for providers that need it
-- `supports_stream_options` -- Disable stream_options for providers that don't support it
+- `_add_telemetry_stream_options` -- Override to skip the telemetry stream_options
+  injection for providers that reject the parameter; those adapters also strip
+  client or translation provided values in their request sanitization
 
 Providers extend this mixin and implement `get_base_url()` to point at their API. It also
 provides `anthropic_messages()`/`anthropic_count_tokens()` via translation to OpenAI chat
