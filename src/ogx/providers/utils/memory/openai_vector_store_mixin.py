@@ -195,9 +195,40 @@ class OpenAIVectorStoreMixin(ABC):
                 "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
                 "store_id": ColumnType.STRING,
                 "file_id": ColumnType.STRING,
+                "created_at": ColumnType.INTEGER,
+                "status": ColumnType.STRING,
                 "file_data": ColumnType.JSON,
             },
         )
+        sql_store = self.metadata_store.sql_store
+        await sql_store.add_column_if_not_exists(TABLE_VECTOR_STORE_FILES, "created_at", ColumnType.INTEGER)
+        await sql_store.add_column_if_not_exists(TABLE_VECTOR_STORE_FILES, "status", ColumnType.STRING)
+        await sql_store.create_index(
+            "idx_vector_store_files_store_created_at",
+            TABLE_VECTOR_STORE_FILES,
+            ["store_id", "created_at"],
+        )
+        await sql_store.create_index(
+            "idx_vector_store_files_store_status_created_at",
+            TABLE_VECTOR_STORE_FILES,
+            ["store_id", "status", "created_at"],
+        )
+        legacy_rows = await self._fetch_all_metadata_rows_unfiltered(
+            table=TABLE_VECTOR_STORE_FILES,
+            where={"created_at": None},
+        )
+        for row in legacy_rows:
+            file_info = row["file_data"]
+            await sql_store.upsert(
+                table=TABLE_VECTOR_STORE_FILES,
+                data={
+                    "id": row["id"],
+                    "created_at": file_info["created_at"],
+                    "status": file_info["status"],
+                },
+                conflict_columns=["id"],
+                update_columns=["created_at", "status"],
+            )
         await self.metadata_store.create_table(
             TABLE_VECTOR_STORE_FILE_CONTENTS,
             {
@@ -232,6 +263,83 @@ class OpenAIVectorStoreMixin(ABC):
     async def _fetch_one_metadata_row_unfiltered(self, table: str, **kwargs: Any) -> dict[str, Any] | None:
         rows = await self._fetch_all_metadata_rows_unfiltered(table=table, limit=1, **kwargs)
         return rows[0] if rows else None
+
+    async def _list_openai_vector_store_file_page(
+        self,
+        store_id: str,
+        limit: int,
+        order: str,
+        after: str | None = None,
+        before: str | None = None,
+        status: str | None = None,
+        file_ids: list[str] | None = None,
+    ) -> tuple[list[dict[str, Any]], bool] | None:
+        """Fetch a sorted vector-store file page directly from SQL metadata."""
+        if not self.metadata_store:
+            return None
+        if file_ids is not None and not file_ids:
+            return [], False
+
+        where: dict[str, Any] = {"store_id": store_id}
+        if status:
+            where["status"] = status
+
+        where_sql_parts = []
+        where_sql_params: dict[str, Any] = {}
+        if file_ids is not None:
+            where_sql_params.update({f"batch_member_{index}": file_id for index, file_id in enumerate(file_ids)})
+            placeholders = ", ".join(f":{key}" for key in where_sql_params)
+            where_sql_parts.append(f"file_id IN ({placeholders})")
+
+        before_found = False
+        for cursor_id, is_after in ((after, True), (before, False)):
+            if not cursor_id:
+                continue
+            cursor_where = {"store_id": store_id, "file_id": cursor_id}
+            if status:
+                cursor_where["status"] = status
+            cursor_row = await self._fetch_one_metadata_row_unfiltered(
+                table=TABLE_VECTOR_STORE_FILES,
+                where=cursor_where,
+                where_sql=" AND ".join(where_sql_parts) if where_sql_parts else None,
+                where_sql_params=where_sql_params or None,
+            )
+            if not cursor_row:
+                continue
+            if not is_after:
+                before_found = True
+            if is_after:
+                comparison = "<" if order == "desc" else ">"
+                id_comparison = ">"
+            else:
+                comparison = ">" if order == "desc" else "<"
+                id_comparison = "<"
+            where_sql_parts.append(
+                f"(created_at {comparison} :cursor_created_at_{'after' if is_after else 'before'} "
+                f"OR (created_at = :cursor_created_at_{'after' if is_after else 'before'} "
+                f"AND id {id_comparison} :cursor_id_{'after' if is_after else 'before'}))"
+            )
+            suffix = "after" if is_after else "before"
+            where_sql_params[f"cursor_created_at_{suffix}"] = cursor_row["created_at"]
+            where_sql_params[f"cursor_id_{suffix}"] = cursor_row["id"]
+
+        query_order = "desc" if order == "desc" else "asc"
+        if before_found:
+            order_by = [("created_at", "asc" if query_order == "desc" else "desc"), ("id", "desc")]
+        else:
+            order_by = [("created_at", query_order)]
+        result = await self.metadata_store.sql_store.fetch_all(
+            table=TABLE_VECTOR_STORE_FILES,
+            where=where,
+            where_sql=" AND ".join(where_sql_parts) if where_sql_parts else None,
+            where_sql_params=where_sql_params or None,
+            limit=limit,
+            order_by=order_by,
+        )
+        rows = cast(list[dict[str, Any]], result.data)
+        if before_found:
+            rows.reverse()
+        return [row["file_data"] for row in rows], result.has_more
 
     def _migration_tenant_data(self) -> tuple[dict[str, Any], list[str]]:
         tenancy_config = get_default_tenancy_config()
@@ -320,13 +428,15 @@ class OpenAIVectorStoreMixin(ABC):
                         "id": f"{store_id}:{file_id}",
                         "store_id": store_id,
                         "file_id": file_id,
+                        "created_at": file_info["created_at"],
+                        "status": file_info["status"],
                         "file_data": file_info,
                         "owner_principal": "",
                         "access_attributes": None,
                         **tenant_data,
                     },
                     conflict_columns=["id"],
-                    update_columns=["store_id", "file_id", "file_data", *tenant_update_columns],
+                    update_columns=["store_id", "file_id", "created_at", "status", "file_data", *tenant_update_columns],
                 )
                 migrated_files += 1
 
@@ -519,9 +629,16 @@ class OpenAIVectorStoreMixin(ABC):
         if self.metadata_store:
             await self.metadata_store.upsert(
                 table=TABLE_VECTOR_STORE_FILES,
-                data={"id": f"{store_id}:{file_id}", "store_id": store_id, "file_id": file_id, "file_data": file_info},
+                data={
+                    "id": f"{store_id}:{file_id}",
+                    "store_id": store_id,
+                    "file_id": file_id,
+                    "created_at": file_info["created_at"],
+                    "status": file_info["status"],
+                    "file_data": file_info,
+                },
                 conflict_columns=["id"],
-                update_columns=["file_data"],
+                update_columns=["created_at", "status", "file_data"],
             )
             for idx, chunk in enumerate(file_contents):
                 await self.metadata_store.upsert(
@@ -579,7 +696,11 @@ class OpenAIVectorStoreMixin(ABC):
         if self.metadata_store:
             await self.metadata_store.update(
                 table=TABLE_VECTOR_STORE_FILES,
-                data={"file_data": file_info},
+                data={
+                    "created_at": file_info["created_at"],
+                    "status": file_info["status"],
+                    "file_data": file_info,
+                },
                 where={"store_id": store_id, "file_id": file_id},
             )
         else:
@@ -1535,41 +1656,47 @@ class OpenAIVectorStoreMixin(ABC):
 
         store_info = await self._get_authorized_openai_vector_store(vector_store_id)
 
-        file_objects: list[VectorStoreFileObject] = []
-        for file_id in store_info["file_ids"]:
-            file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
-            file_object = VectorStoreFileObject(**file_info)
-            if filter and file_object.status != filter:
-                continue
-            file_objects.append(file_object)
+        sql_page = await self._list_openai_vector_store_file_page(
+            vector_store_id,
+            limit,
+            order,
+            after=after,
+            before=before,
+            status=filter,
+        )
+        if sql_page is not None:
+            file_data, has_more = sql_page
+            limited_files = [VectorStoreFileObject(**info) for info in file_data]
+        else:
+            file_objects: list[VectorStoreFileObject] = []
+            for file_id in store_info["file_ids"]:
+                file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+                file_object = VectorStoreFileObject(**file_info)
+                if filter and file_object.status != filter:
+                    continue
+                file_objects.append(file_object)
 
-        # Sort by created_at
-        reverse_order = order == "desc"
-        file_objects.sort(key=lambda x: x.created_at, reverse=reverse_order)
+            file_objects.sort(key=lambda x: x.created_at, reverse=order == "desc")
 
-        # Apply cursor-based pagination
-        if after:
-            after_index = next((i for i, file in enumerate(file_objects) if file.id == after), -1)
-            if after_index >= 0:
-                file_objects = file_objects[after_index + 1 :]
+            if after:
+                after_index = next((i for i, file in enumerate(file_objects) if file.id == after), -1)
+                if after_index >= 0:
+                    file_objects = file_objects[after_index + 1 :]
 
-        before_found = False
-        if before:
-            before_index = next(
-                (i for i, file in enumerate(file_objects) if file.id == before),
-                len(file_objects),
-            )
-            before_found = before_index < len(file_objects)
-            file_objects = file_objects[:before_index]
+            before_found = False
+            if before:
+                before_index = next(
+                    (i for i, file in enumerate(file_objects) if file.id == before),
+                    len(file_objects),
+                )
+                before_found = before_index < len(file_objects)
+                file_objects = file_objects[:before_index]
 
-        # Apply limit. A `before` cursor asks for the page immediately preceding it,
-        # so keep the items closest to the cursor rather than the head of the list.
-        limited_files = file_objects[-limit:] if before_found else file_objects[:limit]
+            limited_files = file_objects[-limit:] if before_found else file_objects[:limit]
+            has_more = len(file_objects) > limit
 
-        # Determine pagination info
-        has_more = len(file_objects) > limit
-        first_id = limited_files[0].id if file_objects else ""
-        last_id = limited_files[-1].id if file_objects else ""
+        first_id = limited_files[0].id if limited_files else ""
+        last_id = limited_files[-1].id if limited_files else ""
 
         return VectorStoreListFilesResponse(
             data=limited_files,
@@ -1909,50 +2036,51 @@ class OpenAIVectorStoreMixin(ABC):
             raise ValueError(f"File batch {batch_id} does not belong to vector store {vector_store_id}")
 
         file_ids = batch_info["file_ids"]
-        file_objects = []
-
-        # This could be slow for large batches if we load every file object.
-        # But we need to load them to filter/sort.
-        # Ideally we would store files per batch in a way that is efficiently queryable.
-        # For now, load them.
-        for file_id in file_ids:
-            try:
-                file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
-                if not file_info:
+        sql_page = await self._list_openai_vector_store_file_page(
+            vector_store_id,
+            limit,
+            order,
+            after=after,
+            before=before,
+            status=filter,
+            file_ids=file_ids,
+        )
+        if sql_page is not None:
+            file_data, has_more = sql_page
+            limited_files = [VectorStoreFileObject(**info) for info in file_data]
+        else:
+            file_objects = []
+            for file_id in file_ids:
+                try:
+                    file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+                    if not file_info:
+                        continue
+                    file_object = VectorStoreFileObject(**file_info)
+                    if filter and file_object.status != filter:
+                        continue
+                    file_objects.append(file_object)
+                except Exception:
                     continue
-                file_object = VectorStoreFileObject(**file_info)
-                if filter and file_object.status != filter:
-                    continue
-                file_objects.append(file_object)
-            except Exception:
-                # File might have been deleted or failed to load
-                continue
 
-        # Sort by created_at
-        reverse_order = order == "desc"
-        file_objects.sort(key=lambda x: x.created_at, reverse=reverse_order)
+            file_objects.sort(key=lambda x: x.created_at, reverse=order == "desc")
 
-        # Apply cursor-based pagination
-        if after:
-            after_index = next((i for i, file in enumerate(file_objects) if file.id == after), -1)
-            if after_index >= 0:
-                file_objects = file_objects[after_index + 1 :]
+            if after:
+                after_index = next((i for i, file in enumerate(file_objects) if file.id == after), -1)
+                if after_index >= 0:
+                    file_objects = file_objects[after_index + 1 :]
 
-        before_found = False
-        if before:
-            before_index = next(
-                (i for i, file in enumerate(file_objects) if file.id == before),
-                len(file_objects),
-            )
-            before_found = before_index < len(file_objects)
-            file_objects = file_objects[:before_index]
+            before_found = False
+            if before:
+                before_index = next(
+                    (i for i, file in enumerate(file_objects) if file.id == before),
+                    len(file_objects),
+                )
+                before_found = before_index < len(file_objects)
+                file_objects = file_objects[:before_index]
 
-        # Apply limit. A `before` cursor asks for the page immediately preceding it,
-        # so keep the items closest to the cursor rather than the head of the list.
-        limited_files = file_objects[-limit:] if before_found else file_objects[:limit]
+            limited_files = file_objects[-limit:] if before_found else file_objects[:limit]
+            has_more = len(file_objects) > limit
 
-        # Determine pagination info
-        has_more = len(file_objects) > limit
         first_id = limited_files[0].id if limited_files else ""
         last_id = limited_files[-1].id if limited_files else ""
 
