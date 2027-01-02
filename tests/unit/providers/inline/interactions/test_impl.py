@@ -710,6 +710,38 @@ class TestToolCallingRequestTranslation:
         assert m2["tool_call_id"] == "call_123"
         assert '"temperature": 72' in m2["content"]
 
+    def test_function_response_turn_with_text_first_keeps_tool_messages_first(self, impl):
+        request = GoogleCreateInteractionRequest(
+            model="m",
+            input=[
+                GoogleInputTurn(role="user", content=[GoogleTextContent(text="Weather in NYC and LA?")]),
+                GoogleInputTurn(
+                    role="model",
+                    content=[
+                        GoogleFunctionCallContent(id="call_1", name="get_weather", args={"location": "NYC"}),
+                        GoogleFunctionCallContent(id="call_2", name="get_weather", args={"location": "LA"}),
+                    ],
+                ),
+                GoogleInputTurn(
+                    role="user",
+                    content=[
+                        GoogleTextContent(text="Here are the results."),
+                        GoogleFunctionResponseContent(call_id="call_1", name="get_weather", response={"t": 72}),
+                        GoogleTextContent(text="Answer in Celsius."),
+                        GoogleFunctionResponseContent(call_id="call_2", name="get_weather", response={"t": 80}),
+                    ],
+                ),
+            ],
+        )
+        result = _build_and_translate(impl, request)
+
+        messages = [_msg_to_dict(m) for m in result.messages]
+        # Every tool message must directly follow the assistant tool_calls message (or another
+        # tool message), so the turn's own text comes after all of its function results.
+        assert [m["role"] for m in messages] == ["user", "assistant", "tool", "tool", "user"]
+        assert [m["tool_call_id"] for m in messages[2:4]] == ["call_1", "call_2"]
+        assert messages[4]["content"] == "Here are the results.\nAnswer in Celsius."
+
     def test_model_turn_with_text_and_function_call(self, impl):
         request = GoogleCreateInteractionRequest(
             model="m",
