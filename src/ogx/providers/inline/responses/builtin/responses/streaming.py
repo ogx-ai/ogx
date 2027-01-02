@@ -769,14 +769,17 @@ class StreamingResponseOrchestrator:
                     next_turn_messages,
                     has_hallucinated_retries,
                 ) = self._separate_tool_calls(current_response, messages, completion_result_data.reasoning_content)
-                # Reasoning is independent of the response type — whether the assistant
-                # response is a tool call or a content message, reasoning (if present)
-                # is added to output_messages before processing choices.
-                # The reasoning_content field is populated by the provider via
-                # openai_chat_completions_with_reasoning, which maps provider-specific
-                # reasoning fields to the standard reasoning_content attribute.
+                # Finalize items that were already announced in-stream (reasoning, message,
+                # and client-side function calls) in the exact output_index order they were
+                # announced, before appending post-stream items such as MCP approval requests
+                # or server-side tool calls.
+                used_tool_call_indices: set[int] = set()
+                announced_turn_items: list[tuple[int, str, Any]] = []
+                unannounced_reasoning_item: OpenAIResponseOutputMessageReasoningItem | None = None
+                unannounced_messages: list[OpenAIResponseMessage] = []
+                unannounced_function_calls: list[tuple[OpenAIChatCompletionToolCall, str | None]] = []
+
                 if completion_result_data.reasoning_content:
-                    # The item was already announced (output_item.added) while its text streamed.
                     reasoning_item = OpenAIResponseOutputMessageReasoningItem(
                         id=completion_result_data.reasoning_item_id or f"rs_{uuid.uuid4().hex}",
                         summary=[],
@@ -785,18 +788,6 @@ class StreamingResponseOrchestrator:
                         ],
                         status="in_progress",
                     )
-                    reasoning_output_index = len(output_messages)
-                    output_messages.append(reasoning_item)
-
-                    if completion_result_data.reasoning_item_id is None:
-                        self.sequence_number += 1
-                        yield OpenAIResponseObjectStreamResponseOutputItemAdded(
-                            response_id=self.response_id,
-                            item=reasoning_item,
-                            output_index=reasoning_output_index,
-                            sequence_number=self.sequence_number,
-                        )
-
                     if should_summarize_reasoning(self.reasoning):
                         summary_mode = (
                             self.reasoning.summary if self.reasoning and self.reasoning.summary else "concise"
@@ -814,40 +805,122 @@ class StreamingResponseOrchestrator:
                         for usage in summary_usage_list:
                             self._accumulate_usage(usage)
 
-                    reasoning_item.status = "completed"
+                    if completion_result_data.reasoning_output_index is not None:
+                        announced_turn_items.append(
+                            (completion_result_data.reasoning_output_index, "reasoning", reasoning_item)
+                        )
+                    else:
+                        unannounced_reasoning_item = reasoning_item
+
+                assigned_message_slot_used = False
+                for choice in current_response.choices:
+                    has_tool_calls = choice.message.tool_calls and self.ctx.response_tools
+                    if (
+                        not has_tool_calls
+                        or choice.message.content
+                        or (not assigned_message_slot_used and completion_result_data.message_output_index is not None)
+                    ):
+                        response_message = await convert_chat_choice_to_response_message(
+                            choice,
+                            self.citation_files,
+                            message_id=completion_result_data.message_item_id,
+                        )
+                        if not assigned_message_slot_used and completion_result_data.message_output_index is not None:
+                            assigned_message_slot_used = True
+                            announced_turn_items.append(
+                                (completion_result_data.message_output_index, "message", response_message)
+                            )
+                        else:
+                            unannounced_messages.append(response_message)
+
+                for tool_call in function_tool_calls:
+                    tc_index, matching_item_id = self._match_tool_call_index(
+                        tool_call, completion_result_data, used_tool_call_indices
+                    )
+                    if tc_index is not None and tc_index in completion_result_data.tool_call_output_indices:
+                        announced_turn_items.append(
+                            (
+                                completion_result_data.tool_call_output_indices[tc_index],
+                                "function_call",
+                                (tool_call, matching_item_id),
+                            )
+                        )
+                    else:
+                        unannounced_function_calls.append((tool_call, matching_item_id))
+
+                for _, item_kind, payload in sorted(announced_turn_items, key=lambda entry: entry[0]):
+                    if item_kind == "reasoning":
+                        reasoning_item = payload
+                        reasoning_item.status = "completed"
+                        output_messages.append(reasoning_item)
+                        self.sequence_number += 1
+                        yield OpenAIResponseObjectStreamResponseOutputItemDone(
+                            response_id=self.response_id,
+                            item=reasoning_item,
+                            output_index=len(output_messages) - 1,
+                            sequence_number=self.sequence_number,
+                        )
+                    elif item_kind == "message":
+                        output_messages.append(payload)
+                    elif item_kind == "function_call":
+                        tool_call, matching_item_id = payload
+                        final_item_id = matching_item_id or f"fc_{uuid.uuid4()}"
+                        call_name, call_namespace = self._function_call_identity(tool_call.function.name)
+                        function_call_item = OpenAIResponseOutputMessageFunctionToolCall(
+                            arguments=tool_call.function.arguments or "",
+                            call_id=tool_call.id,
+                            name=call_name,
+                            id=final_item_id,
+                            status="completed",
+                            namespace=call_namespace,
+                        )
+                        output_messages.append(function_call_item)
+                        self.sequence_number += 1
+                        yield OpenAIResponseObjectStreamResponseOutputItemDone(
+                            response_id=self.response_id,
+                            item=function_call_item,
+                            output_index=len(output_messages) - 1,
+                            sequence_number=self.sequence_number,
+                        )
+
+                if unannounced_reasoning_item is not None:
+                    reasoning_output_index = len(output_messages)
+                    output_messages.append(unannounced_reasoning_item)
+                    if completion_result_data.reasoning_item_id is None:
+                        self.sequence_number += 1
+                        yield OpenAIResponseObjectStreamResponseOutputItemAdded(
+                            response_id=self.response_id,
+                            item=unannounced_reasoning_item,
+                            output_index=reasoning_output_index,
+                            sequence_number=self.sequence_number,
+                        )
+                    unannounced_reasoning_item.status = "completed"
                     self.sequence_number += 1
                     yield OpenAIResponseObjectStreamResponseOutputItemDone(
                         response_id=self.response_id,
-                        item=reasoning_item,
+                        item=unannounced_reasoning_item,
                         output_index=reasoning_output_index,
                         sequence_number=self.sequence_number,
                     )
 
-                for choice in current_response.choices:
-                    has_tool_calls = choice.message.tool_calls and self.ctx.response_tools
-                    if not has_tool_calls or choice.message.content:
-                        output_messages.append(
-                            await convert_chat_choice_to_response_message(
-                                choice,
-                                self.citation_files,
-                                message_id=completion_result_data.message_item_id,
-                            )
-                        )
-                # Approval requests follow the reasoning item and the message, which were
-                # given the first output indexes of this turn while streaming.
+                output_messages.extend(unannounced_messages)
+
+                # Approval requests follow all items announced in-stream for this turn.
                 for tool_call in approvals:
                     async for evt in self._add_mcp_approval_request(
                         tool_call.function.name, tool_call.function.arguments, output_messages
                     ):
                         yield evt
 
-                # Execute tool calls and coordinate results
+                # Execute server-side tool calls (and emit fallback events for any
+                # unannounced client function calls).
                 async for stream_event in self._coordinate_tool_execution(
-                    function_tool_calls,
+                    [tc for tc, _ in unannounced_function_calls],
                     non_function_tool_calls,
                     completion_result_data,
                     output_messages,
                     next_turn_messages,
+                    used_tool_call_indices=used_tool_call_indices,
                 ):
                     yield stream_event
                 messages = next_turn_messages
@@ -1266,6 +1339,7 @@ class StreamingResponseOrchestrator:
         reasoning_item_id = f"rs_{uuid.uuid4().hex}"
         reasoning_output_index: int | None = None
         tool_call_output_indices: dict[int, int] = {}
+        tool_call_argument_deltas: dict[int, list[str]] = {}
         reasoning_text_accumulated = []
         refusal_text_accumulated = []
         pending_guardrail_events: list[OpenAIResponseObjectStream] = []
@@ -1420,84 +1494,89 @@ class StreamingResponseOrchestrator:
                     refusal_text_accumulated.append(chunk_choice.delta.refusal)
 
                 # Aggregate tool call arguments across chunks
-                # Note: The type: ignore comments below suppress pre-existing mypy
-                # issues that surfaced when we added the
-                # chunk: OpenAIChatCompletionChunk annotation above.
                 if chunk_choice.delta.tool_calls:
                     for tool_call in chunk_choice.delta.tool_calls:
                         response_tool_call = chat_response_tool_calls.get(tool_call.index, None)
                         # Create new tool call entry if this is the first chunk for this index
-                        is_new_tool_call = response_tool_call is None
-                        if is_new_tool_call:
+                        if response_tool_call is None:
                             tool_call_dict: dict[str, Any] = tool_call.model_dump()
                             tool_call_dict.pop("type", None)
-                            # arguments may be None in the first streaming delta (name/index arrive before arguments)
-                            # Initialize to "" so subsequent argument chunks accumulate correctly.
+                            # Always start with empty arguments and accumulate non-empty deltas below.
                             # The final "{}" fallback is applied at the end of streaming.
-                            if tool_call_dict.get("function") and tool_call_dict["function"].get("arguments") is None:
+                            if tool_call_dict.get("function"):
                                 tool_call_dict["function"]["arguments"] = ""
                             response_tool_call = OpenAIChatCompletionToolCall(**tool_call_dict)
                             chat_response_tool_calls[tool_call.index] = response_tool_call
+                            tool_call_item_ids[tool_call.index] = f"fc_{uuid.uuid4()}"
+                        else:
+                            if not response_tool_call.id and tool_call.id:
+                                response_tool_call.id = tool_call.id
+                            if (
+                                response_tool_call.function
+                                and not response_tool_call.function.name
+                                and tool_call.function
+                                and tool_call.function.name
+                            ):
+                                response_tool_call.function.name = tool_call.function.name
 
-                            # Create item ID for this tool call for streaming events
-                            tool_call_item_id = f"fc_{uuid.uuid4()}"
-                            tool_call_item_ids[tool_call.index] = tool_call_item_id
+                        delta_arguments = (
+                            tool_call.function.arguments if tool_call.function and tool_call.function.arguments else ""
+                        )
+                        if delta_arguments and response_tool_call.function is not None:
+                            response_tool_call.function.arguments = (
+                                response_tool_call.function.arguments or ""
+                            ) + delta_arguments
 
-                            # Emit output_item.added event for the new function call
-                            self.sequence_number += 1
-                            is_mcp_tool = tool_call.function.name and tool_call.function.name in self.mcp_tool_to_server
-                            if not is_mcp_tool and tool_call.function.name not in _SERVER_SIDE_BUILTIN_TOOL_NAMES:
+                        # Only client-side function calls are announced during chunk streaming.
+                        # Server-executed tools (MCP, web_search, file_search) and unrecognized
+                        # calls in server-only loops either emit their own typed item later in
+                        # _coordinate_tool_execution, become mcp_approval_request items, or are
+                        # retried/skipped without producing a function_call output item.
+                        if self._is_client_function_tool_call(response_tool_call):
+                            tool_call_item_id = tool_call_item_ids[tool_call.index]
+                            newly_announced = tool_call.index not in tool_call_output_indices
+                            if newly_announced:
+                                assert response_tool_call.function is not None
                                 tool_call_output_indices[tool_call.index] = next_output_index
                                 next_output_index += 1
-                                # for MCP tools (and even other non-function tools) we emit an output message item later
-                                call_name, call_namespace = self._function_call_identity(tool_call.function.name)
+                                call_name, call_namespace = self._function_call_identity(
+                                    response_tool_call.function.name
+                                )
                                 function_call_item = OpenAIResponseOutputMessageFunctionToolCall(
                                     arguments="",  # Will be filled incrementally via delta events
-                                    call_id=tool_call.id or "",
+                                    call_id=response_tool_call.id or "",
                                     name=call_name,
                                     id=tool_call_item_id,
                                     status="in_progress",
                                     namespace=call_namespace,
                                 )
+                                self.sequence_number += 1
                                 yield OpenAIResponseObjectStreamResponseOutputItemAdded(
                                     response_id=self.response_id,
                                     item=function_call_item,
                                     output_index=tool_call_output_indices[tool_call.index],
                                     sequence_number=self.sequence_number,
                                 )
+                                for buffered_delta in tool_call_argument_deltas.get(tool_call.index, ()):
+                                    self.sequence_number += 1
+                                    yield OpenAIResponseObjectStreamResponseFunctionCallArgumentsDelta(
+                                        delta=buffered_delta,
+                                        item_id=tool_call_item_id,
+                                        output_index=tool_call_output_indices[tool_call.index],
+                                        sequence_number=self.sequence_number,
+                                    )
 
-                        # Stream tool call arguments as they arrive (differentiate between MCP and function calls)
-                        if tool_call.function and tool_call.function.arguments:
-                            tool_call_item_id = tool_call_item_ids[tool_call.index]
-                            self.sequence_number += 1
-
-                            # Check if this is an MCP tool call
-                            is_mcp_tool = tool_call.function.name and tool_call.function.name in self.mcp_tool_to_server
-                            if is_mcp_tool:
-                                # Emit MCP-specific argument delta event
-                                yield OpenAIResponseObjectStreamResponseMcpCallArgumentsDelta(
-                                    delta=tool_call.function.arguments,
-                                    item_id=tool_call_item_id,
-                                    output_index=len(output_messages),
-                                    sequence_number=self.sequence_number,
-                                )
-                            else:
-                                # Emit function call argument delta event
+                            if delta_arguments:
+                                tool_call_argument_deltas.setdefault(tool_call.index, []).append(delta_arguments)
+                                self.sequence_number += 1
                                 yield OpenAIResponseObjectStreamResponseFunctionCallArgumentsDelta(
-                                    delta=tool_call.function.arguments,
+                                    delta=delta_arguments,
                                     item_id=tool_call_item_id,
-                                    output_index=tool_call_output_indices.get(tool_call.index, len(output_messages)),
+                                    output_index=tool_call_output_indices[tool_call.index],
                                     sequence_number=self.sequence_number,
                                 )
-
-                            # Accumulate arguments for final response (only for subsequent chunks)
-                            if not is_new_tool_call and response_tool_call is not None:
-                                # Both should have functions since we're inside the tool_call.function check above
-                                assert response_tool_call.function is not None
-                                assert tool_call.function is not None
-                                response_tool_call.function.arguments = (
-                                    response_tool_call.function.arguments or ""
-                                ) + tool_call.function.arguments
+                        elif delta_arguments:
+                            tool_call_argument_deltas.setdefault(tool_call.index, []).append(delta_arguments)
 
             # Batched output safety validation — reasoning text is included in moderation
             # checks because reasoning events are user-visible in the stream.
@@ -1539,30 +1618,22 @@ class StreamingResponseOrchestrator:
                 yield event
             pending_guardrail_events.clear()
 
-        # Emit arguments.done events for completed tool calls (differentiate between MCP and function calls)
+        # Normalize empty tool call arguments and emit arguments.done for announced client function calls.
         for tool_call_index in sorted(chat_response_tool_calls.keys()):
             tool_call = chat_response_tool_calls[tool_call_index]
             # Ensure that arguments, if sent back to the inference provider, are not None
             if tool_call.function:
                 tool_call.function.arguments = tool_call.function.arguments or "{}"
+
+        for tool_call_index, output_index in sorted(tool_call_output_indices.items(), key=lambda entry: entry[1]):
+            tool_call = chat_response_tool_calls[tool_call_index]
             tool_call_item_id = tool_call_item_ids[tool_call_index]
-            final_arguments: str = tool_call.function.arguments or "{}" if tool_call.function else "{}"
-            func = chat_response_tool_calls[tool_call_index].function
-
-            tool_call_name = func.name if func else ""
-
-            # Check if this is an MCP tool call
-            is_mcp_tool = tool_call_name and tool_call_name in self.mcp_tool_to_server
+            final_arguments = tool_call.function.arguments or "{}" if tool_call.function else "{}"
             self.sequence_number += 1
-            done_event_cls = (
-                OpenAIResponseObjectStreamResponseMcpCallArgumentsDone
-                if is_mcp_tool
-                else OpenAIResponseObjectStreamResponseFunctionCallArgumentsDone
-            )
-            yield done_event_cls(
+            yield OpenAIResponseObjectStreamResponseFunctionCallArgumentsDone(
                 arguments=final_arguments,
                 item_id=tool_call_item_id,
-                output_index=tool_call_output_indices.get(tool_call_index, len(output_messages)),
+                output_index=output_index,
                 sequence_number=self.sequence_number,
             )
 
@@ -1666,7 +1737,45 @@ class StreamingResponseOrchestrator:
             service_tier=chunk_service_tier,
             reasoning_content="".join(reasoning_text_accumulated) if reasoning_text_accumulated else None,
             reasoning_item_id=reasoning_item_id if reasoning_output_index is not None else None,
+            reasoning_output_index=reasoning_output_index,
+            message_output_index=message_output_index if message_index_assigned else None,
+            tool_call_output_indices=tool_call_output_indices,
+            tool_call_argument_deltas=tool_call_argument_deltas,
         )
+
+    def _is_client_function_tool_call(self, tool_call: OpenAIChatCompletionToolCall) -> bool:
+        """Return True when a streamed tool call will surface as a client-side function_call output item."""
+        if not self.ctx.response_tools or not tool_call.function or not tool_call.function.name:
+            return False
+        if is_function_tool_call(tool_call, self.ctx.response_tools):
+            return True
+        name = tool_call.function.name
+        if name in _SERVER_SIDE_BUILTIN_TOOL_NAMES or name in self.mcp_tool_to_server:
+            return False
+        return any(t.type == "function" or (t.type == "namespace" and t.tools) for t in self.ctx.response_tools)
+
+    def _match_tool_call_index(
+        self,
+        tool_call: OpenAIChatCompletionToolCall,
+        completion_result_data: ChatCompletionResult,
+        used_indices: set[int],
+    ) -> tuple[int | None, str | None]:
+        """Resolve a tool call back to its streamed chunk index and item_id."""
+        for index in sorted(completion_result_data.tool_calls.keys()):
+            if index in used_indices:
+                continue
+            response_tool_call = completion_result_data.tool_calls.get(index)
+            if response_tool_call is None:
+                continue
+            same_name = (
+                not response_tool_call.function
+                or not tool_call.function
+                or response_tool_call.function.name == tool_call.function.name
+            )
+            if response_tool_call.id == tool_call.id and same_name:
+                used_indices.add(index)
+                return index, completion_result_data.tool_call_item_ids.get(index)
+        return None, None
 
     def _function_call_identity(self, name: str | None) -> tuple[str, str | None]:
         """Map a chat-layer tool name back to the (bare name, namespace) to emit.
@@ -1716,8 +1825,11 @@ class StreamingResponseOrchestrator:
         completion_result_data: ChatCompletionResult,
         output_messages: list[OpenAIResponseOutput],
         next_turn_messages: list,
+        used_tool_call_indices: set[int] | None = None,
     ) -> AsyncIterator[OpenAIResponseObjectStream]:
         """Coordinate execution of both function and non-function tool calls."""
+        matched_indices = used_tool_call_indices if used_tool_call_indices is not None else set()
+
         # Execute non-function tool calls
         for tool_call in non_function_tool_calls:
             # if total calls made to built-in and mcp tools exceed max_tool_calls
@@ -1733,20 +1845,13 @@ class StreamingResponseOrchestrator:
                 next_turn_messages.append(skipped_call_message)
                 continue
 
-            # Find the item_id for this tool call
-            matching_item_id = None
-            for index, item_id in completion_result_data.tool_call_item_ids.items():
-                response_tool_call = completion_result_data.tool_calls.get(index)
-                if response_tool_call and response_tool_call.id == tool_call.id:
-                    matching_item_id = item_id
-                    break
-
-            # Use a fallback item_id if not found
+            tc_index, matching_item_id = self._match_tool_call_index(tool_call, completion_result_data, matched_indices)
             if not matching_item_id:
                 matching_item_id = f"tc_{uuid.uuid4()}"
 
-            self.sequence_number += 1
-            if tool_call.function.name and tool_call.function.name in self.mcp_tool_to_server:
+            item_output_index = len(output_messages)
+            is_mcp_tool = bool(tool_call.function.name and tool_call.function.name in self.mcp_tool_to_server)
+            if is_mcp_tool:
                 item: OpenAIResponseOutput = OpenAIResponseOutputMessageMCPCall(
                     arguments="",
                     name=tool_call.function.name,
@@ -1767,12 +1872,33 @@ class StreamingResponseOrchestrator:
             else:
                 raise ValueError(f"Unsupported tool call: {tool_call.function.name}")
 
+            self.sequence_number += 1
             yield OpenAIResponseObjectStreamResponseOutputItemAdded(
                 response_id=self.response_id,
                 item=item,
-                output_index=len(output_messages),
+                output_index=item_output_index,
                 sequence_number=self.sequence_number,
             )
+
+            if is_mcp_tool:
+                buffered_deltas = (
+                    completion_result_data.tool_call_argument_deltas.get(tc_index, ()) if tc_index is not None else ()
+                )
+                for delta in buffered_deltas:
+                    self.sequence_number += 1
+                    yield OpenAIResponseObjectStreamResponseMcpCallArgumentsDelta(
+                        delta=delta,
+                        item_id=matching_item_id,
+                        output_index=item_output_index,
+                        sequence_number=self.sequence_number,
+                    )
+                self.sequence_number += 1
+                yield OpenAIResponseObjectStreamResponseMcpCallArgumentsDone(
+                    arguments=tool_call.function.arguments or "{}",
+                    item_id=matching_item_id,
+                    output_index=item_output_index,
+                    sequence_number=self.sequence_number,
+                )
 
             # Execute tool call with streaming
             tool_call_log = None
@@ -1781,7 +1907,7 @@ class StreamingResponseOrchestrator:
                 tool_call,
                 self.ctx,
                 self.sequence_number,
-                len(output_messages),
+                item_output_index,
                 matching_item_id,
                 self.mcp_tool_to_server,
             ):
@@ -1816,20 +1942,42 @@ class StreamingResponseOrchestrator:
             # Track number of calls made to built-in and mcp tools
             self.accumulated_builtin_tool_calls += 1
 
-        # Execute function tool calls (client-side)
+        # Finalize any unannounced client-side function tool calls (announced calls were
+        # already finalized in their in-stream announcement order above).
         for tool_call in function_tool_calls:
-            # Find the item_id for this tool call from our tracking dictionary
-            matching_item_id = None
-            for index, item_id in completion_result_data.tool_call_item_ids.items():
-                response_tool_call = completion_result_data.tool_calls.get(index)
-                if response_tool_call and response_tool_call.id == tool_call.id:
-                    matching_item_id = item_id
-                    break
-
-            # Use existing item_id or create new one if not found
+            tc_index, matching_item_id = self._match_tool_call_index(tool_call, completion_result_data, matched_indices)
             final_item_id = matching_item_id or f"fc_{uuid.uuid4()}"
-
             call_name, call_namespace = self._function_call_identity(tool_call.function.name)
+            was_announced = tc_index is not None and tc_index in completion_result_data.tool_call_output_indices
+            item_output_index = (
+                completion_result_data.tool_call_output_indices[tc_index]
+                if was_announced and tc_index is not None
+                else len(output_messages)
+            )
+            if not was_announced:
+                in_progress_item = OpenAIResponseOutputMessageFunctionToolCall(
+                    arguments="",
+                    call_id=tool_call.id or "",
+                    name=call_name,
+                    id=final_item_id,
+                    status="in_progress",
+                    namespace=call_namespace,
+                )
+                self.sequence_number += 1
+                yield OpenAIResponseObjectStreamResponseOutputItemAdded(
+                    response_id=self.response_id,
+                    item=in_progress_item,
+                    output_index=item_output_index,
+                    sequence_number=self.sequence_number,
+                )
+                self.sequence_number += 1
+                yield OpenAIResponseObjectStreamResponseFunctionCallArgumentsDone(
+                    arguments=tool_call.function.arguments or "{}",
+                    item_id=final_item_id,
+                    output_index=item_output_index,
+                    sequence_number=self.sequence_number,
+                )
+
             function_call_item = OpenAIResponseOutputMessageFunctionToolCall(
                 arguments=tool_call.function.arguments or "",
                 call_id=tool_call.id,

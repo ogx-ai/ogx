@@ -4,9 +4,12 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import json
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
+from openai import OpenAI
 from openai.types.chat.chat_completion_chunk import (
     ChatCompletionChunk,
     Choice,
@@ -36,6 +39,8 @@ from ogx_api.openai_responses import (
     OpenAIResponseInputToolMCP,
     OpenAIResponseInputToolNamespace,
     OpenAIResponseInputToolWebSearch,
+    OpenAIResponseMCPApprovalRequest,
+    OpenAIResponseMCPApprovalResponse,
     OpenAIResponseMessage,
     OpenAIResponseObjectStreamResponseContentPartDone,
     OpenAIResponseObjectStreamResponseOutputItemDone,
@@ -45,6 +50,7 @@ from ogx_api.openai_responses import (
 )
 from ogx_api.responses.models import CreateResponseRequest
 from ogx_api.tools import ListToolDefsResponse, ToolDef
+from ogx_api.utils import create_sse_event
 from ogx_api.vector_io import (
     VectorStoreContent,
     VectorStoreSearchResponse,
@@ -2352,3 +2358,504 @@ async def test_mcp_tool_image_result_does_not_fail_the_response(
         "data:image/png;base64,iVBORw0=",
     ]
     assert [part.text for part in second_messages[3].content] == ["page text"]
+
+
+def _consume_stream_with_openai_sdk(chunks):
+    """Feed raw streamed Responses events through the official OpenAI Python SDK's
+    ``client.responses.stream()`` state machine over an in-memory SSE transport."""
+    seq_numbers = [chunk.sequence_number for chunk in chunks if hasattr(chunk, "sequence_number")]
+    assert seq_numbers == list(range(len(seq_numbers)))
+
+    sse_payload = "".join(create_sse_event(chunk) for chunk in chunks).encode("utf-8")
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=sse_payload,
+            request=request,
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(_handler))
+    try:
+        client = OpenAI(api_key="test-key", base_url="http://ogx.test/v1", http_client=http_client)
+        with client.responses.stream(model="meta-llama/Llama-3.1-8B-Instruct", input="test") as stream:
+            sdk_events = list(stream)
+            final_response = stream.get_final_response()
+        return sdk_events, final_response
+    finally:
+        http_client.close()
+
+
+def _stream_chunk(
+    model: str,
+    *,
+    content: str | None = None,
+    tool_calls: list[ChoiceDeltaToolCall] | None = None,
+    finish_reason: str | None = None,
+) -> ChatCompletionChunk:
+    return ChatCompletionChunk(
+        id="chatcmpl_test",
+        choices=[
+            Choice(
+                index=0,
+                delta=ChoiceDelta(content=content, tool_calls=tool_calls),
+                finish_reason=finish_reason,
+            )
+        ],
+        created=1,
+        model=model,
+        object="chat.completion.chunk",
+    )
+
+
+def _delta_tc(
+    index: int,
+    *,
+    call_id: str | None = None,
+    name: str | None = None,
+    arguments: str | None = None,
+) -> ChoiceDeltaToolCall:
+    return ChoiceDeltaToolCall(
+        index=index,
+        id=call_id,
+        function=ChoiceDeltaToolCallFunction(name=name, arguments=arguments),
+        type="function" if name else None,
+    )
+
+
+@pytest.mark.parametrize(
+    "tool_kind,preamble,expected_types",
+    [
+        ("web_search", None, ["web_search_call", "message"]),
+        ("web_search", "Let me search for that.", ["message", "web_search_call", "message"]),
+        ("file_search", None, ["file_search_call", "message"]),
+    ],
+)
+async def test_streamed_builtin_search_tools_do_not_emit_function_call_argument_events(
+    openai_responses_impl,
+    mock_inference_api,
+    mock_web_search_api,
+    mock_vector_io_api,
+    tool_kind,
+    preamble,
+    expected_types,
+):
+    """Built-in server tools (web_search / file_search) must never emit unannounced
+    function_call_arguments.delta/.done events while their arguments stream."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_web_search_api.search.return_value = WebSearchResult(content="OGX release notes", query="ogx", sources=[])
+    mock_vector_io_api.openai_search_vector_store.return_value = VectorStoreSearchResponsePage(
+        search_query=["ogx"],
+        has_more=False,
+        data=[
+            VectorStoreSearchResponse(
+                file_id="file_1",
+                filename="notes.txt",
+                score=0.95,
+                content=[VectorStoreContent(type="text", text="OGX documentation")],
+            )
+        ],
+    )
+
+    async def round_one():
+        if preamble:
+            yield _stream_chunk(model, content=preamble)
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="call_search", name=tool_kind, arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"qu')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='ery": "ogx"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    async def round_two():
+        yield _stream_chunk(model, content="Here is what I found.")
+        yield _stream_chunk(model, finish_reason="stop")
+
+    mock_inference_api.openai_chat_completion.side_effect = [round_one(), round_two()]
+
+    tool = (
+        OpenAIResponseInputToolWebSearch()
+        if tool_kind == "web_search"
+        else OpenAIResponseInputToolFileSearch(vector_store_ids=["vs_1"])
+    )
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="Find OGX info", model=model, stream=True, store=False, tools=[tool])
+    )
+    chunks = [chunk async for chunk in result]
+
+    assert not [
+        c
+        for c in chunks
+        if c.type in {"response.function_call_arguments.delta", "response.function_call_arguments.done"}
+    ]
+    assert [item.type for item in chunks[-1].response.output] == expected_types
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    _, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    assert [item.type for item in sdk_final.output] == expected_types
+    assert sdk_final.output[-1].content[0].text == "Here is what I found."
+
+
+async def test_streamed_web_search_does_not_contaminate_sibling_client_function_call(
+    openai_responses_impl, mock_inference_api, mock_web_search_api
+):
+    """When a turn mixes a client function_call with web_search, web_search argument
+    chunks must never leak onto the client function_call's output_index."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_web_search_api.search.return_value = WebSearchResult(content="Sunny in Paris", query="Paris", sources=[])
+
+    async def mixed_round():
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="call_weather", name="get_weather", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, call_id="call_web", name="web_search", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"city": ')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='{"query": ')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='"Paris"}')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='"Paris weather"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    mock_inference_api.openai_chat_completion.return_value = mixed_round()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Check Paris weather",
+            model=model,
+            stream=True,
+            store=False,
+            tools=[WEATHER_TOOL, OpenAIResponseInputToolWebSearch()],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["function_call", "web_search_call"]
+    assert final.output[0].arguments == '{"city": "Paris"}'
+
+    fc_deltas = [c for c in chunks if c.type == "response.function_call_arguments.delta"]
+    assert {c.item_id for c in fc_deltas} == {final.output[0].id}
+    assert "".join(c.delta for c in fc_deltas) == '{"city": "Paris"}'
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    sdk_events, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    sdk_fc_deltas = [e for e in sdk_events if e.type == "response.function_call_arguments.delta"]
+    assert sdk_fc_deltas[-1].snapshot == '{"city": "Paris"}'
+    assert sdk_final.output[0].arguments == '{"city": "Paris"}'
+
+
+@patch("ogx.providers.utils.tools.mcp.invoke_mcp_tool")
+@patch("ogx.providers.inline.responses.builtin.responses.streaming.list_mcp_tools")
+async def test_streamed_multichunk_interleaved_mcp_calls_scope_argument_events_after_item_added(
+    mock_list_mcp_tools, mock_invoke_mcp_tool, openai_responses_impl, mock_inference_api
+):
+    """Multi-chunk MCP tool calls omit function.name on continuation deltas; they must
+    not be misclassified as function_call_arguments.delta, and MCP argument events must
+    follow each mcp_call item's output_item.added at the matching output_index."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_list_mcp_tools.return_value = ListToolDefsResponse(
+        data=[
+            ToolDef(name="take_screenshot", description="screenshot", input_schema={}, output_schema={}),
+            ToolDef(name="read_page", description="read", input_schema={}, output_schema={}),
+        ]
+    )
+    mock_invoke_mcp_tool.return_value = ToolInvocationResult(content=[TextContentItem(text="ok")])
+
+    async def round_one_interleaved_mcp():
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="mcp_1", name="take_screenshot", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, call_id="mcp_2", name="read_page", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"url": "https://')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='{"url": "https://')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='example.com"}')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='ogx.dev"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    async def round_two_answer():
+        yield _stream_chunk(model, content="Inspected both pages.")
+        yield _stream_chunk(model, finish_reason="stop")
+
+    mock_inference_api.openai_chat_completion.side_effect = [round_one_interleaved_mcp(), round_two_answer()]
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Inspect pages",
+            model=model,
+            stream=True,
+            store=False,
+            tools=[
+                OpenAIResponseInputToolMCP(
+                    server_label="browser", server_url="http://8.8.8.8/mcp", require_approval="never"
+                )
+            ],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    assert not [
+        c
+        for c in chunks
+        if c.type in {"response.function_call_arguments.delta", "response.function_call_arguments.done"}
+    ]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["mcp_list_tools", "mcp_call", "mcp_call", "message"]
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    added_seq_by_item_id = {
+        c.item.id: c.sequence_number
+        for c in chunks
+        if c.type == "response.output_item.added" and c.item.type == "mcp_call"
+    }
+    reconstructed: dict[str, str] = {}
+    for chunk in chunks:
+        if chunk.type == "response.mcp_call.arguments.delta":
+            assert chunk.sequence_number > added_seq_by_item_id[chunk.item_id]
+            reconstructed[chunk.item_id] = reconstructed.get(chunk.item_id, "") + chunk.delta
+        elif chunk.type == "response.mcp_call.arguments.done":
+            assert chunk.sequence_number > added_seq_by_item_id[chunk.item_id]
+            assert chunk.arguments == reconstructed[chunk.item_id]
+
+    assert json.loads(reconstructed[final.output[1].id]) == {"url": "https://example.com"}
+    assert json.loads(reconstructed[final.output[2].id]) == {"url": "https://ogx.dev"}
+
+    _, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    assert [item.type for item in sdk_final.output] == ["mcp_list_tools", "mcp_call", "mcp_call", "message"]
+
+
+@patch("ogx.providers.inline.responses.builtin.responses.streaming.list_mcp_tools")
+async def test_streamed_mixed_mcp_approval_and_client_function_call_keep_distinct_indexes(
+    mock_list_mcp_tools, openai_responses_impl, mock_inference_api
+):
+    """A pending mcp_approval_request must follow client function_calls announced
+    in-stream instead of stealing their announced output_index."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_list_mcp_tools.return_value = ListToolDefsResponse(
+        data=[ToolDef(name="delete_record", description="delete", input_schema={}, output_schema={})]
+    )
+
+    async def mixed_approval_and_function():
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="call_del", name="delete_record", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, call_id="call_weather", name="get_weather", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"id": "42"}')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='{"city": "Tokyo"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    mock_inference_api.openai_chat_completion.return_value = mixed_approval_and_function()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Delete record 42 and check Tokyo weather",
+            model=model,
+            stream=True,
+            store=False,
+            tools=[
+                OpenAIResponseInputToolMCP(
+                    server_label="admin", server_url="http://8.8.8.8/mcp", require_approval="always"
+                ),
+                WEATHER_TOOL,
+            ],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    assert not [
+        c for c in chunks if c.type in {"response.mcp_call.arguments.delta", "response.mcp_call.arguments.done"}
+    ]
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["mcp_list_tools", "function_call", "mcp_approval_request"]
+    assert final.output[1].arguments == '{"city": "Tokyo"}'
+    assert final.output[2].arguments == '{"id": "42"}'
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    _, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    assert [item.type for item in sdk_final.output] == ["mcp_list_tools", "function_call", "mcp_approval_request"]
+
+
+@patch("ogx.providers.inline.responses.builtin.responses.streaming.list_mcp_tools")
+async def test_streamed_denied_mcp_approval_emits_no_orphan_argument_events(
+    mock_list_mcp_tools, openai_responses_impl, mock_inference_api
+):
+    """A denied MCP tool call produces neither an mcp_call nor an mcp_approval_request
+    output item and must not leak orphan mcp_call.arguments.* events."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_list_mcp_tools.return_value = ListToolDefsResponse(
+        data=[ToolDef(name="delete_record", description="delete", input_schema={}, output_schema={})]
+    )
+
+    async def denied_call_with_text():
+        yield _stream_chunk(model, content="Understood, skipping deletion.")
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="call_del", name="delete_record", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"id": "42"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    mock_inference_api.openai_chat_completion.return_value = denied_call_with_text()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input=[
+                OpenAIResponseMessage(role="user", content="Delete record 42"),
+                OpenAIResponseMCPApprovalRequest(
+                    id="approval_req_1",
+                    name="delete_record",
+                    arguments='{"id": "42"}',
+                    server_label="admin",
+                ),
+                OpenAIResponseMCPApprovalResponse(
+                    id="approval_resp_1",
+                    approval_request_id="approval_req_1",
+                    approve=False,
+                ),
+            ],
+            model=model,
+            stream=True,
+            store=False,
+            tools=[
+                OpenAIResponseInputToolMCP(
+                    server_label="admin", server_url="http://8.8.8.8/mcp", require_approval="always"
+                )
+            ],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    assert not [
+        c for c in chunks if c.type in {"response.mcp_call.arguments.delta", "response.mcp_call.arguments.done"}
+    ]
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["mcp_list_tools", "message"]
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    _, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    assert [item.type for item in sdk_final.output] == ["mcp_list_tools", "message"]
+
+
+@patch("ogx.providers.utils.tools.mcp.invoke_mcp_tool")
+@patch("ogx.providers.inline.responses.builtin.responses.streaming.list_mcp_tools")
+async def test_streamed_skipped_mcp_call_at_max_tool_calls_emits_no_orphan_events(
+    mock_list_mcp_tools, mock_invoke_mcp_tool, openai_responses_impl, mock_inference_api
+):
+    """MCP calls skipped due to max_tool_calls must not emit orphan argument events."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+    mock_list_mcp_tools.return_value = ListToolDefsResponse(
+        data=[
+            ToolDef(name="take_screenshot", description="screenshot", input_schema={}, output_schema={}),
+            ToolDef(name="read_page", description="read", input_schema={}, output_schema={}),
+        ]
+    )
+    mock_invoke_mcp_tool.return_value = ToolInvocationResult(content=[TextContentItem(text="ok")])
+
+    async def two_mcp_calls():
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="mcp_1", name="take_screenshot", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, call_id="mcp_2", name="read_page", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"url": "https://a.example"}')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='{"url": "https://b.example"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    async def second_turn():
+        yield _stream_chunk(model, content="Done with one call.")
+        yield _stream_chunk(model, finish_reason="stop")
+
+    mock_inference_api.openai_chat_completion.side_effect = [two_mcp_calls(), second_turn()]
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Run tools",
+            model=model,
+            stream=True,
+            store=False,
+            max_tool_calls=1,
+            tools=[
+                OpenAIResponseInputToolMCP(
+                    server_label="browser", server_url="http://8.8.8.8/mcp", require_approval="never"
+                )
+            ],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [item.type for item in final.output] == ["mcp_list_tools", "mcp_call", "message"]
+    mcp_arg_events = [
+        c for c in chunks if c.type in {"response.mcp_call.arguments.delta", "response.mcp_call.arguments.done"}
+    ]
+    assert {c.item_id for c in mcp_arg_events} == {final.output[1].id}
+    _assert_stream_output_indexes_match_final_output(chunks)
+    _consume_stream_with_openai_sdk(chunks)
+
+
+async def test_streamed_server_only_hallucinated_tool_retry_emits_no_ghost_function_call(
+    openai_responses_impl, mock_inference_api
+):
+    """When only server-side tools are configured and the model hallucinates an unknown
+    tool name, the internal retry must not announce a ghost function_call output item."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+
+    async def round_one_hallucinated():
+        yield _stream_chunk(
+            model, tool_calls=[_delta_tc(0, call_id="call_bad", name="nonexistent_search", arguments="")]
+        )
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"q": "test"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    async def round_two_recovered():
+        yield _stream_chunk(model, content="Answering directly without tools.")
+        yield _stream_chunk(model, finish_reason="stop")
+
+    mock_inference_api.openai_chat_completion.side_effect = [round_one_hallucinated(), round_two_recovered()]
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Hello",
+            model=model,
+            stream=True,
+            store=False,
+            tools=[OpenAIResponseInputToolWebSearch()],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    assert not [c for c in chunks if c.type == "response.output_item.added" and c.item.type == "function_call"]
+    assert not [
+        c
+        for c in chunks
+        if c.type in {"response.function_call_arguments.delta", "response.function_call_arguments.done"}
+    ]
+    assert [item.type for item in chunks[-1].response.output] == ["message"]
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    _, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    assert sdk_final.output_text == "Answering directly without tools."
+
+
+async def test_streamed_out_of_order_parallel_function_calls_preserve_announced_indexes(
+    openai_responses_impl, mock_inference_api
+):
+    """If a provider announces tool_call.index=1 before tool_call.index=0, post-stream
+    completion must preserve the announced output_index order."""
+    model = "meta-llama/Llama-3.1-8B-Instruct"
+
+    async def out_of_order_calls():
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, call_id="call_london", name="get_time", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, call_id="call_paris", name="get_weather", arguments="")])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(1, arguments='{"city": "London"}')])
+        yield _stream_chunk(model, tool_calls=[_delta_tc(0, arguments='{"city": "Paris"}')])
+        yield _stream_chunk(model, finish_reason="tool_calls")
+
+    mock_inference_api.openai_chat_completion.return_value = out_of_order_calls()
+
+    result = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(
+            input="Time in London and weather in Paris?",
+            model=model,
+            stream=True,
+            store=False,
+            tools=[WEATHER_TOOL, TIME_TOOL],
+        )
+    )
+    chunks = [chunk async for chunk in result]
+
+    final = chunks[-1].response
+    assert [(item.call_id, item.name) for item in final.output] == [
+        ("call_london", "get_time"),
+        ("call_paris", "get_weather"),
+    ]
+    _assert_stream_output_indexes_match_final_output(chunks)
+
+    _, sdk_final = _consume_stream_with_openai_sdk(chunks)
+    assert [item.call_id for item in sdk_final.output] == ["call_london", "call_paris"]
