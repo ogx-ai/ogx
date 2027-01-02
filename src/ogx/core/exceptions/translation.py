@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from ogx.core.exceptions.mapping import translate_exception_to_http
 from ogx_api.common.errors import OGXError
+from ogx_api.router_utils import EnvelopedHTTPException
 
 
 def translate_exception(exc: Exception) -> HTTPException:
@@ -32,8 +33,17 @@ def translate_exception(exc: Exception) -> HTTPException:
             },
         )
 
+    if isinstance(exc, HTTPException):
+        return exc
+
     if isinstance(exc, OGXError):
-        return HTTPException(status_code=exc.status_code, detail=str(exc))
+        return EnvelopedHTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+            error_type=exc.error_type,
+            code=exc.code,
+            param=exc.param,
+        )
 
     # Translate generic exceptions to HTTPException
     http_exc = translate_exception_to_http(exc)

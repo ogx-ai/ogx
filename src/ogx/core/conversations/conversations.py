@@ -24,6 +24,7 @@ from ogx_api import (
     ConversationItemNotFoundError,
     ConversationNotFoundError,
     InvalidParameterError,
+    ItemAlreadyInConversationError,
     ServiceNotEnabledError,
 )
 from ogx_api.conversations import (
@@ -329,7 +330,7 @@ class ConversationServiceImpl(Conversations, ConversationItemSync):
                 item_dict["id"] = item_id
             else:
                 if item.id in copied_ids or await self._item_in_conversation(item.id, conversation_id):
-                    raise InvalidParameterError("items", item.id, "Item already in conversation.")
+                    raise ItemAlreadyInConversationError()
                 source = await self.sql_store.fetch_one(table=ITEMS_TABLE, where={"id": item.id})
                 if source is None:
                     item_id = self._generate_item_id(item)
