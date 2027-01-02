@@ -16,7 +16,9 @@ from ogx.providers.inline.vector_io.sqlite_vec.sqlite_vec import (
     _create_sqlite_connection,
 )
 from ogx.providers.utils.memory.vector_store import make_overlapped_chunks
+from ogx.providers.utils.vector_io.vector_utils import generate_chunk_id
 from ogx_api import Chunk, ChunkForDeletion, ChunkMetadata, EmbeddedChunk, QueryChunksResponse
+from ogx_api.filters import ComparisonFilter
 
 # This test is a unit test for the SQLiteVecVectorIOAdapter class. This should only contain
 # tests which are specific to this class. More general (API-level) tests should be placed in
@@ -966,3 +968,45 @@ async def test_duplicate_chunk_ids_across_batches_keep_single_last_wins_row(sqli
     dup_chunks = [c for c in response.chunks if c.chunk_id == "dup"]
     assert len(dup_chunks) == 1
     assert dup_chunks[0].content == "second version"
+
+
+def _team_chunk(index: int, team: str, embedding: np.ndarray) -> EmbeddedChunk:
+    chunk_id = generate_chunk_id(document_id=f"doc-{index}", chunk_text=f"chunk {index}")
+    return EmbeddedChunk(
+        content=f"chunk {index}",
+        chunk_id=chunk_id,
+        metadata={"team": team},
+        chunk_metadata=ChunkMetadata(
+            document_id=f"doc-{index}",
+            chunk_id=chunk_id,
+            created_timestamp=0,
+            updated_timestamp=0,
+            content_token_count=2,
+        ),
+        embedding=embedding.astype(np.float32).tolist(),
+        embedding_model="test-embedding-model",
+        embedding_dimension=len(embedding),
+    )
+
+
+async def test_query_vector_filter_returns_matches_outside_unfiltered_top_k(sqlite_vec_index, embedding_dimension):
+    """A metadata filter must rank the rows that pass it, not prune the unfiltered top k."""
+    query = np.ones(embedding_dimension, dtype=np.float32)
+    chunks = [_team_chunk(i, "eng", query + 0.01 * i) for i in range(10)]
+    for i in range(10, 13):
+        far = query.copy()
+        far[0] = 5.0 + i
+        chunks.append(_team_chunk(i, "legal", far))
+    await sqlite_vec_index.add_chunks(chunks)
+
+    legal = ComparisonFilter(type="eq", key="team", value="legal")
+    response = await sqlite_vec_index.query_vector(query, k=3, score_threshold=0.0, filters=legal)
+    assert [c.content for c in response.chunks] == ["chunk 10", "chunk 11", "chunk 12"]
+    assert response.scores == sorted(response.scores, reverse=True)
+
+    # A filter that every row passes ranks and scores exactly like the unfiltered search.
+    eng = ComparisonFilter(type="eq", key="team", value="eng")
+    unfiltered = await sqlite_vec_index.query_vector(query, k=3, score_threshold=0.0)
+    filtered = await sqlite_vec_index.query_vector(query, k=3, score_threshold=0.0, filters=eng)
+    assert [c.chunk_id for c in filtered.chunks] == [c.chunk_id for c in unfiltered.chunks]
+    assert filtered.scores == pytest.approx(unfiltered.scores)
