@@ -5,6 +5,7 @@
 # the root directory of this source tree.
 
 import base64
+import binascii
 import re
 from typing import Any
 
@@ -115,7 +116,17 @@ async def localize_image_content(uri: str) -> tuple[bytes, str] | None:
         if not match:
             raise ImageFetchError(f"Failed to parse image data URL: {uri[:40]}...", code="invalid_base64_image")
         fmt, image_data = match.groups()
-        content = base64.b64decode(image_data)
+        try:
+            content = base64.b64decode(image_data, validate=True)
+        except binascii.Error as e:
+            raise ImageFetchError(
+                f"Failed to decode base64 image data: {e}", code="invalid_base64_image"
+            ) from e
+        if not content:
+            raise ImageFetchError(
+                f"Failed to parse image data URL: empty image data for {uri[:40]}...",
+                code="empty_image_file",
+            )
         return content, fmt
     else:
         return None

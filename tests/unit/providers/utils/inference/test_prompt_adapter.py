@@ -194,3 +194,25 @@ class TestLocalizeImageContentSSRF:
 
         assert (content, fmt) == (b"img", "jpeg")
         assert captured["headers"]["User-Agent"].startswith("ogx/")
+
+
+class TestLocalizeImageContentDataURL:
+    async def test_valid_data_url_decodes(self):
+        # 1x1 PNG-like payload ("img" -> aW1n)
+        content, fmt = await localize_image_content("data:image/png;base64,aW1n")
+        assert (content, fmt) == (b"img", "png")
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "data:text/plain;base64,xyz",
+            "data:image/png;base64,AAAAA",
+            "data:image/png;base64,not_valid_base64_data!!!",
+            "data:image/png;base64,!!!",
+            "data:image/png;base64,",
+        ],
+    )
+    async def test_invalid_data_url_raises_invalid_base64_image(self, uri):
+        with pytest.raises(ImageFetchError) as exc_info:
+            await localize_image_content(uri)
+        assert exc_info.value.code == "invalid_base64_image"
