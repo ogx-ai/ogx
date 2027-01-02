@@ -4,6 +4,7 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -76,6 +77,9 @@ class OpenAIFilesImpl(Files):
         self.policy = policy
         self._client: AsyncOpenAI | None = None
         self._sql_store: AuthorizedSqlStore | None = None
+        # Set by the resolver when a vector_io API is configured: removes a file being deleted
+        # from every vector store that holds it, as OpenAI's DELETE /v1/files does.
+        self.remove_file_from_vector_stores: Callable[[str], Awaitable[None]] | None = None
 
     def _now(self) -> int:
         """Return current UTC timestamp as int seconds."""
@@ -230,6 +234,8 @@ class OpenAIFilesImpl(Files):
         file_id = request.file_id
         await self._delete_if_expired(file_id)
         _ = await self._get_file(file_id, action=Action.DELETE)
+        if self.remove_file_from_vector_stores is not None:
+            await self.remove_file_from_vector_stores(file_id)
         await self._delete_file(file_id)
         return OpenAIFileDeleteResponse(id=file_id, deleted=True)
 

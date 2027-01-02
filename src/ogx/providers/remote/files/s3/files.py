@@ -6,6 +6,7 @@
 
 import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -151,6 +152,9 @@ class S3FilesImpl(Files):
         self.policy = policy
         self._client: S3Client | None = None
         self._sql_store: AuthorizedSqlStore | None = None
+        # Set by the resolver when a vector_io API is configured: removes a file being deleted
+        # from every vector store that holds it, as OpenAI's DELETE /v1/files does.
+        self.remove_file_from_vector_stores: Callable[[str], Awaitable[None]] | None = None
 
     def _object_key(self, file_id: str) -> str:
         """Return the S3 object key for a file id, under the configured key prefix."""
@@ -320,6 +324,8 @@ class S3FilesImpl(Files):
         file_id = request.file_id
         await self._delete_if_expired(file_id)
         _ = await self._get_file(file_id, action=Action.DELETE)  # raises if not found
+        if self.remove_file_from_vector_stores is not None:
+            await self.remove_file_from_vector_stores(file_id)
         await self._delete_file(file_id)
         return OpenAIFileDeleteResponse(id=file_id, deleted=True)
 

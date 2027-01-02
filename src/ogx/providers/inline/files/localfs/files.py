@@ -24,6 +24,7 @@ Security boundaries
 import asyncio
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,9 @@ class LocalfsFilesImpl(Files):
         self.config = config
         self.policy = policy
         self.sql_store: AuthorizedSqlStore | None = None
+        # Set by the resolver when a vector_io API is configured: removes a file being deleted
+        # from every vector store that holds it, as OpenAI's DELETE /v1/files does.
+        self.remove_file_from_vector_stores: Callable[[str], Awaitable[None]] | None = None
 
     async def initialize(self) -> None:
         """Initialize the files provider by setting up storage directory and metadata database."""
@@ -312,6 +316,9 @@ class LocalfsFilesImpl(Files):
         await self._delete_if_expired(file_id)
         # Delete physical file
         _, file_path = await self._lookup_file_id(file_id, action=Action.DELETE)
+        # Before the file goes, so a failed cleanup leaves it in place and the delete can be retried.
+        if self.remove_file_from_vector_stores is not None:
+            await self.remove_file_from_vector_stores(file_id)
 
         def _delete_if_exists() -> None:
             if file_path.exists():

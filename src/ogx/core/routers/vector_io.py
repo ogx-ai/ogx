@@ -16,6 +16,7 @@ from ogx.core.datatypes import ModelWithOwner, VectorStoresConfig
 from ogx.core.routing_tables.common import _is_vector_io_impl
 from ogx.core.routing_tables.vector_stores import VectorStoresRoutingTable
 from ogx.log import get_logger
+from ogx.providers.utils.memory.openai_vector_store_mixin import OpenAIVectorStoreMixin
 from ogx.providers.utils.vector_io.filters import parse_filter
 from ogx.telemetry.vector_io_metrics import (
     create_vector_metric_attributes,
@@ -690,6 +691,17 @@ class VectorIORouter(VectorIO):
         except Exception:
             vector_deletes_total.add(1, {**metric_attrs, "status": "error"})
             raise
+
+    async def remove_file_from_all_vector_stores(self, file_id: str) -> None:
+        """Remove a file being deleted through the Files API from every vector store that holds it.
+
+        OpenAI's DELETE /v1/files/{file_id} also removes the file from all vector stores; the files
+        providers call this, through the hook the resolver injects, once that deletion is authorized.
+        """
+        logger.debug("VectorIORouter.remove_file_from_all_vector_stores", file_id=file_id)
+        for impl in self.routing_table.impls_by_provider_id.values():
+            if isinstance(impl, OpenAIVectorStoreMixin):
+                await impl.remove_file_from_all_vector_stores(file_id)
 
     async def health(self) -> dict[str, HealthResponse]:
         timeout = 1
