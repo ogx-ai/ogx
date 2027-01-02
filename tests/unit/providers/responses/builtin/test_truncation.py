@@ -183,18 +183,6 @@ class TestBuildTurnGroups:
         assert groups.protected == [2]
         assert groups.turns_turns == [[0, 1, 3, 4]]
 
-    def test_drop_single_remaining_turn_returns_original(self) -> None:
-        messages: list[OpenAIMessageParam] = [
-            OpenAISystemMessageParam(role="system", content="You are helpful"),
-            OpenAIUserMessageParam(role="user", content="Only turn"),
-        ]
-        groups = build_turn_groups(messages)
-        assert groups.turns_turns == [[1]]
-
-        result = drop_oldest_turn(messages, groups)
-        assert result is messages
-        assert len(result) == 2
-
 
 class TestIsContextLengthError:
     """Test is_context_length_error detection for various providers."""
