@@ -84,10 +84,20 @@ OGX_LOGGING=all=debug ogx run starter
 
 # Log to file
 OGX_LOG_FILE=/tmp/ogx.log ogx run starter
+
+# JSON on stderr
+OGX_LOG_FORMAT=json ogx run starter
 ```
 
 Categories: `all`, `core`, `server`, `router`, `inference`, `tools`, `client`.
 Levels: `debug`, `info`, `warning`, `error`, `critical`.
+
+Exception tracebacks contain exception types and stack locations (file, line,
+and function), including chained exceptions. They omit exception messages,
+source lines, and local variables. Key-based redaction does not sanitize free
+text in log messages or other values, and stack locations may disclose file
+paths. Avoid putting sensitive data in log messages and protect log access.
+File output uses the console format even when stderr is configured for JSON.
 
 Job workers configure their own logging in spawned processes, using the server's
 category levels and the inherited `OGX_LOG_FORMAT` and `OGX_LOG_FILE` settings.
