@@ -21,6 +21,7 @@ from ogx.core.datatypes import (
 )
 from ogx.core.server.auth import AuthenticationMiddleware
 from ogx.core.server.auth_providers import (
+    OAuth2TokenAuthProvider,
     get_attributes_from_claims,
 )
 
@@ -883,6 +884,38 @@ def test_failed_introspection_authentication(introspection_client, invalid_api_k
     response = introspection_client.get("/test", headers={"Authorization": f"Bearer {invalid_api_key}"})
     assert response.status_code == 401
     assert "Token introspection failed: 500" in response.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "identity, expected_principal",
+    [
+        ({"sub": "my-user", "username": "my-name"}, "my-user"),
+        ({"sub": "", "username": "my-name"}, "my-name"),
+        ({"username": "my-name"}, "my-name"),
+    ],
+)
+async def test_introspection_principal_falls_back_to_username(
+    mock_introspection_endpoint, identity, expected_principal
+):
+    provider = OAuth2TokenAuthProvider(
+        OAuth2TokenAuthConfig(
+            introspection=OAuth2IntrospectionConfig(
+                url=mock_introspection_endpoint, client_id="myclient", client_secret="abcdefg"
+            ),
+        )
+    )
+    response = MockResponse(200, {"active": True, **identity})
+    with patch("httpx2.AsyncClient.post", new=AsyncMock(return_value=response)):
+        user = await provider.validate_token("token")
+    assert user.principal == expected_principal
+
+
+def test_introspection_without_sub_or_username_is_rejected(introspection_client, valid_api_key):
+    response = MockResponse(200, {"active": True, "client_id": "myclient"})
+    with patch("httpx2.AsyncClient.post", new=AsyncMock(return_value=response)):
+        result = introspection_client.get("/test", headers={"Authorization": f"Bearer {valid_api_key}"})
+    assert result.status_code == 401
+    assert "neither 'sub' nor 'username'" in result.json()["error"]["message"]
 
 
 @patch("httpx2.AsyncClient.post", new=mock_introspection_active)
