@@ -4,7 +4,11 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
@@ -32,10 +36,13 @@ from ogx_api.inference import (
 from ogx_api.openai_responses import (
     ListOpenAIResponseInputItem,
     OpenAIResponseCompaction,
+    OpenAIResponseInput,
     OpenAIResponseInputFunctionToolCallOutput,
     OpenAIResponseInputMessageContentText,
+    OpenAIResponseMCPApprovalRequest,
     OpenAIResponseMCPApprovalResponse,
     OpenAIResponseMessage,
+    OpenAIResponseObject,
     OpenAIResponseOutputMessageContentOutputText,
     OpenAIResponseOutputMessageFunctionToolCall,
     OpenAIResponseOutputMessageMCPCall,
@@ -45,7 +52,8 @@ from ogx_api.openai_responses import (
     OpenAIResponseTextFormatJSONSchema,
     OpenAIResponseTextFormatText,
 )
-from ogx_api.responses.models import CreateResponseRequest
+from ogx_api.responses.models import ContextManagement, CreateResponseRequest
+from tests.unit.providers.responses.builtin.fixtures import load_chat_completion_fixture
 from tests.unit.providers.responses.builtin.test_openai_responses_helpers import fake_stream
 
 
@@ -1149,4 +1157,112 @@ async def test_create_openai_response_with_function_call_input_stores_ids(
     assert len({item.id for item in stored_input}) == 3
 
 
-# End of file
+@pytest.fixture
+async def sqlite_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, openai_responses_impl, mock_inference_api
+) -> AsyncIterator[tuple[ResponsesStore, list[str]]]:
+    backend_name = f"sql_responses_{uuid4().hex}"
+    register_sqlstore_backends({backend_name: SqliteSqlStoreConfig(db_path=str(tmp_path / "responses.db"))})
+    store = ResponsesStore(
+        ResponsesStoreReference(backend=backend_name, table_name="responses"), policy=default_policy()
+    )
+    await store.initialize()
+    read_ids: list[str] = []
+    orig_fetch_one = store.sql_store.fetch_one
+
+    async def counting_fetch_one(table: str, *args: Any, **kwargs: Any) -> dict[str, Any] | None:
+        row = await orig_fetch_one(table, *args, **kwargs)
+        if table == "responses" and row is not None and "response_object" in row:
+            read_ids.append(row["response_object"]["id"])
+        return row
+
+    monkeypatch.setattr(store.sql_store, "fetch_one", counting_fetch_one)
+    openai_responses_impl.responses_store = store
+    mock_inference_api.openai_chat_completion.side_effect = lambda p: (
+        fake_stream() if p.stream else load_chat_completion_fixture("simple_chat_completion.yaml")
+    )
+    try:
+        yield store, read_ids
+    finally:
+        await store.shutdown()
+
+
+async def _store_completed_turn(
+    store: ResponsesStore, resp_id: str, text: str, out: list[Any], msgs: list[Any], prev: str | None = None
+) -> None:
+    resp = OpenAIResponseObject(
+        id=resp_id, created_at=1, model="m", status="completed", previous_response_id=prev, output=out, store=True
+    )
+    user_msg: list[OpenAIResponseInput] = [OpenAIResponseMessage(id=f"in-{resp_id}", role="user", content=text)]
+    await store.store_response_object(resp, user_msg, msgs, incremental_input=prev is not None)
+
+
+async def test_previous_response_turn_reads_only_last_row(sqlite_store, openai_responses_impl, mock_inference_api):
+    store, read_ids = sqlite_store
+    prev_id: str | None = None
+    for idx in range(5):
+        read_ids.clear()
+        req = CreateResponseRequest(input=f"Turn {idx}", model="m", previous_response_id=prev_id, store=True)
+        resp = await openai_responses_impl.create_openai_response(req)
+        if prev_id is not None:
+            assert set(read_ids) <= {prev_id, resp.id}
+        prev_id = resp.id
+    sent = mock_inference_api.openai_chat_completion.call_args_list[-1].args[0].messages
+    assert [m.content for m in sent if m.role == "user"] == [f"Turn {i}" for i in range(5)]
+    assert prev_id is not None
+    assert len((await store.list_response_input_items(prev_id, order=Order.asc)).data) == 9
+
+
+async def test_previous_response_reconstructs_when_context_management_set(sqlite_store, openai_responses_impl):
+    store, _ = sqlite_store
+    r1 = await openai_responses_impl.create_openai_response(CreateResponseRequest(input="T1", model="m", store=True))
+    r2 = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="T2", model="m", previous_response_id=r1.id, store=True)
+    )
+    cm = [ContextManagement(type="compaction", compact_threshold=1)]
+    r3 = await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="T3", model="m", previous_response_id=r2.id, context_management=cm, store=True)
+    )
+    stored = await store.get_response_object(r3.id, reconstruct_input=False)
+    assert stored.input_storage_mode is None
+    msgs = [i for i in stored.input if isinstance(i, OpenAIResponseMessage) and isinstance(i.content, list)]
+    texts = [p.text for i in msgs for p in i.content if isinstance(p, OpenAIResponseInputMessageContentText)]
+    assert texts == ["T1", "T2", "T3"]
+
+
+async def test_previous_response_reconstructs_legacy_row_without_messages(
+    sqlite_store, openai_responses_impl, mock_inference_api
+):
+    store, _ = sqlite_store
+    await _store_completed_turn(store, "r1", "Q1", [OpenAIResponseMessage(id="o1", role="assistant", content="A1")], [])
+    await _store_completed_turn(
+        store, "r2", "Q2", [OpenAIResponseMessage(id="o2", role="assistant", content="A2")], [], "r1"
+    )
+    await openai_responses_impl.create_openai_response(
+        CreateResponseRequest(input="Q3", model="m", previous_response_id="r2", store=True)
+    )
+    sent = mock_inference_api.openai_chat_completion.call_args.args[0].messages
+    got = [m.content if isinstance(m.content, str) else m.content[0].text for m in sent]
+    assert got == ["Q1", "A1", "Q2", "A2", "Q3"]
+
+
+async def test_previous_response_reconstructs_only_for_older_mcp_approval(sqlite_store, openai_responses_impl):
+    store, read_ids = sqlite_store
+    req_old = OpenAIResponseMCPApprovalRequest(id="mcpr_old", name="run_tool", arguments="{}", server_label="srv")
+    req_new = OpenAIResponseMCPApprovalRequest(id="mcpr_new", name="run_tool", arguments="{}", server_label="srv")
+    m1 = [OpenAIUserMessageParam(content="Run old")]
+    await _store_completed_turn(store, "r1", "Run old", [req_old], m1)
+    await _store_completed_turn(
+        store, "r2", "Run new", [req_new], [*m1, OpenAIUserMessageParam(content="Run new")], "r1"
+    )
+    cases: list[tuple[list[OpenAIResponseInput], set[str]]] = [
+        ([OpenAIResponseMCPApprovalResponse(approval_request_id="mcpr_new", approve=True)], set()),
+        ([req_old, OpenAIResponseMCPApprovalResponse(approval_request_id="mcpr_old", approve=True)], set()),
+        ([OpenAIResponseMCPApprovalResponse(approval_request_id="mcpr_old", approve=True)], {"r1"}),
+    ]
+    for inp, expected_ancestors in cases:
+        read_ids.clear()
+        await openai_responses_impl.create_openai_response(
+            CreateResponseRequest(input=inp, model="m", previous_response_id="r2", store=False)
+        )
+        assert (set(read_ids) - {"r2"}) == expected_ancestors
