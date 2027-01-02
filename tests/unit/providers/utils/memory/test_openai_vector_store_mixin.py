@@ -23,11 +23,12 @@ from ogx.providers.utils.memory.openai_vector_store_mixin import (
     OpenAIVectorStoreMixin,
 )
 from ogx_api import (
+    OpenAIUpdateVectorStoreFileRequest,
     OpenAIUpdateVectorStoreRequest,
     VectorStoreChunkingStrategyAuto,
     VectorStoreNotFoundError,
 )
-from ogx_api.vector_io.models import Chunk, ChunkMetadata, OpenAIAttachFileRequest
+from ogx_api.vector_io.models import Chunk, ChunkMetadata, EmbeddedChunk, OpenAIAttachFileRequest
 
 
 def _make_store_info():
@@ -348,6 +349,110 @@ class TestOpenAIVectorStoreMixin:
         assert result.usage_bytes == 0
         assert mock_inference_api.openai_embeddings.await_count == 2
         mixin.insert_chunks.assert_not_awaited()
+
+
+class _IndexedMixin(MockVectorStoreMixin):
+    """Mixin backed by an in-memory chunk index keyed by chunk_id."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.index: dict[str, EmbeddedChunk] = {}
+        self.fail_next_insert = False
+
+    async def insert_chunks(self, request):
+        if self.fail_next_insert:
+            self.fail_next_insert = False
+            raise RuntimeError("insert failed")
+        for chunk in request.chunks:
+            self.index[chunk.chunk_id] = chunk
+
+    async def delete_chunks(self, request):
+        for chunk in request.chunks:
+            self.index.pop(chunk.chunk_id, None)
+
+
+class TestUpdateVectorStoreFileAttributes:
+    """Updating a file's attributes must also re-index its chunks with the new metadata."""
+
+    @pytest.fixture
+    def kvstore(self):
+        data: dict[str, str] = {}
+        kv = AsyncMock()
+
+        async def _set(key, value, expiration=None):
+            data[key] = value
+
+        kv.set = AsyncMock(side_effect=_set)
+        kv.get = AsyncMock(side_effect=lambda key: data.get(key))
+        kv.delete = AsyncMock(side_effect=lambda key: data.pop(key, None))
+        kv.values_in_range = AsyncMock(
+            side_effect=lambda start, end: [v for k, v in sorted(data.items()) if start <= k < end]
+        )
+        return kv
+
+    async def _attached_mixin(self, kvstore, attributes):
+        files_api = AsyncMock()
+        files_api.openai_retrieve_file.return_value = MagicMock(filename="b.txt")
+        file_processor_api = AsyncMock()
+        file_processor_api.process_file.return_value = MagicMock(
+            chunks=[
+                Chunk(content=f"chunk {i}", chunk_id=f"c{i}", chunk_metadata=ChunkMetadata(chunk_id=f"c{i}"))
+                for i in range(2)
+            ],
+            metadata={},
+        )
+        inference_api = AsyncMock()
+        inference_api.openai_embeddings.side_effect = _fake_embeddings
+        mixin = _IndexedMixin(
+            inference_api=inference_api,
+            files_api=files_api,
+            kvstore=kvstore,
+            file_processor_api=file_processor_api,
+        )
+        store_info = _make_store_info()
+        store_info["metadata"] = {"embedding_model": "m", "embedding_dimension": "1"}
+        mixin.openai_vector_stores["vs"] = store_info
+        result = await mixin.openai_attach_file_to_vector_store(
+            vector_store_id="vs",
+            request=OpenAIAttachFileRequest(file_id="f1", attributes=attributes),
+        )
+        assert result.status == "completed", result.last_error
+        return mixin
+
+    async def test_update_attributes_reindexes_chunk_metadata(self, kvstore):
+        mixin = await self._attached_mixin(kvstore, {"kind": "b", "team": "x"})
+        embeddings_before = {cid: c.embedding for cid, c in mixin.index.items()}
+
+        result = await mixin.openai_update_vector_store_file(
+            "vs", "f1", OpenAIUpdateVectorStoreFileRequest(attributes={"kind": "z"})
+        )
+
+        assert result.attributes == {"kind": "z"}
+        assert set(mixin.index) == {"c0", "c1"}
+        for chunk in mixin.index.values():
+            assert chunk.metadata["kind"] == "z"
+            assert "team" not in chunk.metadata
+            assert chunk.metadata["filename"] == "b.txt"
+            assert chunk.metadata["file_id"] == "f1"
+        assert {cid: c.embedding for cid, c in mixin.index.items()} == embeddings_before
+        mixin.inference_api.openai_embeddings.assert_awaited_once()
+
+        stored = await mixin._load_openai_vector_store_file_contents("vs", "f1")
+        assert all(c["metadata"]["kind"] == "z" and "team" not in c["metadata"] for c in stored)
+
+    async def test_update_attributes_restores_old_chunks_when_insert_fails(self, kvstore):
+        mixin = await self._attached_mixin(kvstore, {"kind": "b"})
+        mixin.fail_next_insert = True
+
+        with pytest.raises(RuntimeError, match="insert failed"):
+            await mixin.openai_update_vector_store_file(
+                "vs", "f1", OpenAIUpdateVectorStoreFileRequest(attributes={"kind": "z"})
+            )
+
+        assert set(mixin.index) == {"c0", "c1"}
+        assert all(c.metadata["kind"] == "b" for c in mixin.index.values())
+        file_info = await mixin._load_openai_vector_store_file("vs", "f1")
+        assert file_info["attributes"] == {"kind": "b"}
 
 
 def _fake_embeddings(params):

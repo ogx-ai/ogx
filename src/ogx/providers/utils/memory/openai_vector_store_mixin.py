@@ -1630,8 +1630,48 @@ class OpenAIVectorStoreMixin(ABC):
             raise ValueError(f"File {file_id} not found in vector store {vector_store_id}")
 
         file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+        old_attributes = file_info.get("attributes") or {}
+        dict_chunks = await self._load_openai_vector_store_file_contents(vector_store_id, file_id)
         file_info["attributes"] = request.attributes
-        await self._update_openai_vector_store_file(vector_store_id, file_id, file_info)
+
+        if not dict_chunks:
+            await self._update_openai_vector_store_file(vector_store_id, file_id, file_info)
+            return VectorStoreFileObject(**file_info)
+
+        # Search filters and result attributes read the attributes copied into each chunk's metadata
+        # at attach time, so the chunks are re-indexed (reusing their stored embeddings) with the new ones.
+        old_chunks = [EmbeddedChunk.model_validate(c) for c in dict_chunks]
+        new_chunks = []
+        for chunk in old_chunks:
+            metadata = {k: v for k, v in chunk.metadata.items() if k not in old_attributes}
+            metadata.update(request.attributes)
+            for key in ("filename", "file_id"):
+                if key in chunk.metadata:
+                    metadata[key] = chunk.metadata[key]
+            new_chunks.append(chunk.model_copy(update={"metadata": metadata}))
+
+        chunks_for_deletion = []
+        for chunk in old_chunks:
+            document_id = chunk.metadata.get("document_id") or (
+                chunk.chunk_metadata.document_id if chunk.chunk_metadata else None
+            )
+            if document_id:
+                chunks_for_deletion.append(ChunkForDeletion(chunk_id=str(chunk.chunk_id), document_id=document_id))
+            else:
+                logger.warning("Chunk has no document_id, skipping deletion", chunk_id=chunk.chunk_id)
+
+        if chunks_for_deletion:
+            await self.delete_chunks(DeleteChunksRequest(vector_store_id=vector_store_id, chunks=chunks_for_deletion))
+        try:
+            await self.insert_chunks(InsertChunksRequest(vector_store_id=vector_store_id, chunks=new_chunks))
+        except Exception:
+            logger.exception("Failed to re-index file chunks with updated attributes, restoring previous chunks")
+            await self.insert_chunks(InsertChunksRequest(vector_store_id=vector_store_id, chunks=old_chunks))
+            raise
+
+        await self._save_openai_vector_store_file(
+            vector_store_id, file_id, file_info, [c.model_dump() for c in new_chunks]
+        )
         return VectorStoreFileObject(**file_info)
 
     async def openai_delete_vector_store_file(
