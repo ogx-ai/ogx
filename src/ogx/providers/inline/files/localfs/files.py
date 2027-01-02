@@ -110,7 +110,7 @@ class LocalfsFilesImpl(Files):
         # Initialize SQL store for metadata
         self.sql_store = await authorized_sqlstore(self.config.metadata_store, self.policy)
         await self.sql_store.create_table(
-            "openai_files",
+            self.config.metadata_store.table_name,
             {
                 "id": ColumnDefinition(type=ColumnType.STRING, primary_key=True),
                 "filename": ColumnType.STRING,
@@ -135,7 +135,7 @@ class LocalfsFilesImpl(Files):
         if not self.sql_store:
             return
 
-        row = await self.sql_store.fetch_one("openai_files", where={"id": file_id})
+        row = await self.sql_store.fetch_one(self.config.metadata_store.table_name, where={"id": file_id})
         if row:
             expires_at = row.get("expires_at")
             file_path_value = row.get("file_path")
@@ -156,7 +156,7 @@ class LocalfsFilesImpl(Files):
                     await asyncio.to_thread(_delete)
                 except InvalidParameterError:
                     pass
-                await self.sql_store.delete("openai_files", where={"id": file_id})
+                await self.sql_store.delete(self.config.metadata_store.table_name, where={"id": file_id})
 
     _FILE_ID_PATTERN = re.compile(r"^file-[0-9a-f]{1,64}$")
 
@@ -202,7 +202,7 @@ class LocalfsFilesImpl(Files):
             raise RuntimeError("Files provider not initialized")
 
         where: dict[str, str | dict[str, int]] = {"id": file_id, "expires_at": {">": self._now()}}
-        row = await self.sql_store.fetch_one("openai_files", where=where, action=action)
+        row = await self.sql_store.fetch_one(self.config.metadata_store.table_name, where=where, action=action)
         if not row:
             raise OpenAIFileObjectNotFoundError(file_id)
 
@@ -258,7 +258,7 @@ class LocalfsFilesImpl(Files):
             "file_path": file_path.as_posix(),
         }
 
-        await self.sql_store.insert("openai_files", entry)
+        await self.sql_store.insert(self.config.metadata_store.table_name, entry)
 
         return _make_file_object(**entry)
 
@@ -283,7 +283,7 @@ class LocalfsFilesImpl(Files):
             where_conditions["purpose"] = purpose.value
 
         paginated_result = await self.sql_store.fetch_all(
-            table="openai_files",
+            table=self.config.metadata_store.table_name,
             where=where_conditions,
             order_by=[("created_at", order.value)],
             cursor=("id", after) if after else None,
@@ -321,7 +321,7 @@ class LocalfsFilesImpl(Files):
 
         # Delete metadata from database
         assert self.sql_store is not None, "Files provider not initialized"
-        await self.sql_store.delete("openai_files", where={"id": file_id})
+        await self.sql_store.delete(self.config.metadata_store.table_name, where={"id": file_id})
 
         return OpenAIFileDeleteResponse(
             id=file_id,
