@@ -87,6 +87,7 @@ class SqlStore(Protocol):
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
+        columns: Sequence[str] | None = None,
     ) -> PaginatedResponse: ...
 
     async def fetch_one(
@@ -96,6 +97,7 @@ class SqlStore(Protocol):
         where_sql: str | None = None,
         where_sql_params: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
+        columns: Sequence[str] | None = None,
     ) -> dict[str, SqlValue] | None: ...
 
     async def update(
@@ -124,6 +126,12 @@ class SqlStore(Protocol):
         column_type: ColumnType,
         nullable: bool = True,
     ) -> None: ...
+
+    def table_columns(self, table: str) -> set[str] | None:
+        """Column names for `table`, or None when the store cannot prove the schema (e.g. it has no
+        table concept, or the table is unknown to it). Callers must treat None as fail-closed."""
+
+        ...
 
     async def table_exists(self, table: str) -> bool: ...
 

@@ -317,12 +317,20 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         limit: int | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
         cursor: tuple[str, str] | None = None,
+        columns: Sequence[str] | None = None,
     ) -> PaginatedResponse:
         await self._ensure_engine()  # Lazy init in current event loop
         assert self.async_session is not None  # _ensure_engine guarantees this
         async with self.async_session() as session:
             table_obj = self.metadata.tables[table]
-            query = select(table_obj)
+            if columns is not None:
+                assert columns, "fetch_all columns must not be empty"
+                requested = list(dict.fromkeys(columns))
+                for col in requested:
+                    assert col in table_obj.c, f"column '{col}' not found in table '{table}'"
+                query = select(*(table_obj.c[col] for col in requested))
+            else:
+                query = select(table_obj)
 
             if where:
                 for key, value in where.items():
@@ -466,8 +474,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
         where_sql: str | None = None,
         where_sql_params: Mapping[str, SqlValue] | None = None,
         order_by: list[tuple[str, Literal["asc", "desc"]]] | None = None,
+        columns: Sequence[str] | None = None,
     ) -> dict[str, SqlValue] | None:
-        result = await self.fetch_all(table, where, where_sql, where_sql_params, limit=1, order_by=order_by)
+        result = await self.fetch_all(
+            table, where, where_sql, where_sql_params, limit=1, order_by=order_by, columns=columns
+        )
         if not result.data:
             return None
         return result.data[0]
@@ -624,6 +635,11 @@ class SqlAlchemySqlStoreImpl(SqlStore):
                 logger.debug("Column already exists, skipping", table=table, column=column_name)
             else:
                 raise RuntimeError(f"Failed to add column {column_name} to {table}") from e
+
+    def table_columns(self, table: str) -> set[str] | None:
+        """Return the columns of ``table`` as registered in this store's metadata, or None if unknown."""
+        table_obj = self.metadata.tables.get(table)
+        return set(table_obj.c.keys()) if table_obj is not None else None
 
     async def table_exists(self, table: str) -> bool:
         """Return whether ``table`` is present in the database, registered with this store or not."""

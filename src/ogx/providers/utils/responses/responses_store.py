@@ -198,6 +198,7 @@ class ResponsesStore:
                 "created_at": ColumnType.INTEGER,
                 "response_object": ColumnType.JSON,
                 "model": ColumnType.STRING,
+                "status": ColumnType.STRING,
                 "previous_response_id": ColumnType.STRING,
                 "input_storage_mode": ColumnType.STRING,
             },
@@ -211,6 +212,11 @@ class ResponsesStore:
         await self.sql_store.add_column_if_not_exists(
             self.reference.table_name,
             "input_storage_mode",
+            ColumnType.STRING,
+        )
+        await self.sql_store.add_column_if_not_exists(
+            self.reference.table_name,
+            "status",
             ColumnType.STRING,
         )
 
@@ -333,6 +339,7 @@ class ResponsesStore:
                 "id": data["id"],
                 "created_at": data["created_at"],
                 "model": data["model"],
+                "status": data["status"],
                 "previous_response_id": previous_response_id,
                 "input_storage_mode": storage_mode,
                 "response_object": data,
@@ -341,6 +348,7 @@ class ResponsesStore:
             update_columns=[
                 "created_at",
                 "model",
+                "status",
                 "previous_response_id",
                 "input_storage_mode",
                 "response_object",
@@ -372,6 +380,7 @@ class ResponsesStore:
                 "id": data["id"],
                 "created_at": data["created_at"],
                 "model": data["model"],
+                "status": data["status"],
                 "previous_response_id": previous_response_id,
                 "input_storage_mode": storage_mode,
                 "response_object": data,
@@ -448,6 +457,32 @@ class ResponsesStore:
             response.input = await self._reconstruct_full_input(response)
 
         return response
+
+    async def get_response_status(self, response_id: str) -> str:
+        """Get only the status of a response with automatic access control checking.
+
+        Projects the ``status`` column to avoid fetching and deserializing the
+        full ``response_object`` payload. Falls back to reading the full row for
+        pre-migration rows whose ``status`` column is ``NULL``.
+        """
+        row = await self.sql_store.fetch_one(
+            self.reference.table_name,
+            where={"id": response_id},
+            columns=["status"],
+        )
+
+        if not row:
+            # AuthorizedSqlStore returns None if the record doesn't exist OR access is denied,
+            # preserving indistinguishability between missing and unauthorized records.
+            raise ResponseNotFoundError(response_id) from None
+
+        status = row["status"]
+        if isinstance(status, str):
+            return status
+
+        # Pre-migration row created before the status column existed.
+        response = await self.get_response_object(response_id, reconstruct_input=False)
+        return response.status
 
     @staticmethod
     def _is_incremental_response(response: _OpenAIResponseObjectWithInputAndMessages) -> bool:
@@ -624,6 +659,7 @@ class ResponsesStore:
                 data={
                     "created_at": child_data["created_at"],
                     "model": child_data["model"],
+                    "status": child_data["status"],
                     "previous_response_id": child_previous_response_id,
                     "input_storage_mode": child_input_storage_mode,
                     "response_object": child_data,
@@ -699,6 +735,7 @@ class ResponsesStore:
             data={
                 "created_at": data["created_at"],
                 "model": data["model"],
+                "status": data["status"],
                 "previous_response_id": data.get("previous_response_id"),
                 "input_storage_mode": data.get("input_storage_mode"),
                 "response_object": data,
