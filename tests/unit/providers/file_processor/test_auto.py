@@ -5,6 +5,8 @@
 # the root directory of this source tree.
 
 import io
+import mimetypes
+import zipfile
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -94,12 +96,18 @@ async def test_legacy_routes_xlsx_to_markitdown(auto_processor):
 
 
 async def test_legacy_rejects_unsupported_format(auto_processor):
-    file = UploadFile(filename="test.xyz", file=io.BytesIO(b"some data"))
+    file = UploadFile(filename="test.xyz", file=io.BytesIO(b"\x00\x01\x02 binary blob"))
     request = ProcessFileRequest()
     with pytest.raises(HTTPException) as exc_info:
         await auto_processor.process_file(request, file=file)
     assert exc_info.value.status_code == 422
     assert "not supported" in exc_info.value.detail.lower()
+
+
+async def test_legacy_routes_text_with_unknown_extension_to_pypdf(auto_processor):
+    file = UploadFile(filename="notes.xyz", file=io.BytesIO(b"Plain text under an unfamiliar extension."))
+    result = await auto_processor.process_file(ProcessFileRequest(), file=file)
+    assert len(result.chunks) >= 1
 
 
 async def test_legacy_routes_file_id(auto_processor_with_files_api):
@@ -120,7 +128,7 @@ async def test_priority_exact_mime_match():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"docling": docling, "pypdf": pypdf})
 
-    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"pdf data"))
+    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"%PDF-1.4 data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -138,7 +146,7 @@ async def test_priority_first_provider_wins():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"provider_a": provider_a, "provider_b": provider_b})
 
-    file = UploadFile(filename="test.pdf", file=io.BytesIO(b"pdf data"))
+    file = UploadFile(filename="test.pdf", file=io.BytesIO(b"%PDF-1.4 data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -159,7 +167,7 @@ async def test_priority_fallthrough_to_second_provider():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"docling": docling, "markitdown": markitdown})
 
-    file = UploadFile(filename="data.xlsx", file=io.BytesIO(b"xlsx data"))
+    file = UploadFile(filename="data.xlsx", file=io.BytesIO(b"PK\x03\x04xlsx data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -207,7 +215,7 @@ async def test_priority_skips_provider_returning_none():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"bad": bad, "good": good})
 
-    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"pdf data"))
+    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"%PDF-1.4 data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -224,7 +232,7 @@ async def test_priority_skips_provider_missing_method():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"bad": bad, "good": good})
 
-    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"pdf data"))
+    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"%PDF-1.4 data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -269,7 +277,7 @@ async def test_autodiscover_uses_siblings_in_order():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"docling": docling, "pypdf": pypdf})
 
-    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"pdf data"))
+    file = UploadFile(filename="report.pdf", file=io.BytesIO(b"%PDF-1.4 data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -285,7 +293,7 @@ async def test_autodiscover_fallthrough():
     processor = AutoFileProcessor(config, MagicMock())
     processor.set_sibling_providers({"docling": docling, "markitdown": markitdown})
 
-    file = UploadFile(filename="data.xlsx", file=io.BytesIO(b"xlsx data"))
+    file = UploadFile(filename="data.xlsx", file=io.BytesIO(b"PK\x03\x04xlsx data"))
     request = ProcessFileRequest()
     result = await processor.process_file(request, file=file)
 
@@ -329,3 +337,83 @@ def test_markitdown_supported_mime_types():
     types = processor.supported_mime_types()
     assert types is MARKITDOWN_MIME_TYPES
     assert "application/vnd.openxmlformats-officedocument.wordprocessingml.document" in types
+
+
+# --- File type detection (issue #7269) ---
+
+
+@pytest.fixture
+def empty_os_mime_database(monkeypatch):
+    """Simulate a host with no MIME database, where mimetypes knows nothing."""
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *args, **kwargs: (None, None))
+    monkeypatch.setattr(mimetypes, "types_map", {})
+
+
+def _docx_bytes() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", b"")
+        archive.writestr("word/document.xml", b"")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    "filename,content,mime_type",
+    [
+        ("report.docx", _docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("notes.rtf", b"{\\rtf1\\ansi hello}", "application/rtf"),
+        ("clip.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ", "audio/x-wav"),
+        ("feed.rss", b'<?xml version="1.0"?><rss version="2.0"></rss>', "application/rss+xml"),
+    ],
+)
+async def test_priority_dispatch_does_not_depend_on_os_mime_database(
+    empty_os_mime_database, filename, content, mime_type
+):
+    backend = _make_provider("unstructured", {mime_type})
+    config = AutoFileProcessorConfig(priority=["unstructured"])
+    processor = AutoFileProcessor(config, MagicMock())
+    processor.set_sibling_providers({"unstructured": backend})
+
+    file = UploadFile(filename=filename, file=io.BytesIO(content))
+    result = await processor.process_file(ProcessFileRequest(), file=file)
+
+    assert result.metadata["processor"] == "unstructured"
+
+
+async def test_priority_dispatch_sniffs_content_over_extension():
+    docling = _make_provider("docling", {"application/pdf"})
+    pypdf = _make_provider("pypdf", {"text/*"})
+    config = AutoFileProcessorConfig(priority=["docling", "pypdf"])
+    processor = AutoFileProcessor(config, MagicMock())
+    processor.set_sibling_providers({"docling": docling, "pypdf": pypdf})
+
+    file = UploadFile(filename="scan.txt", file=io.BytesIO(b"%PDF-1.7\n..."))
+    result = await processor.process_file(ProcessFileRequest(), file=file)
+
+    assert result.metadata["processor"] == "docling"
+
+
+async def test_upload_is_rewound_for_the_backend():
+    async def read_everything(request, file):
+        return ProcessFileResponse(chunks=[], metadata={"read": (await file.read()).decode()})
+
+    backend = _make_provider("pypdf", {"text/*"})
+    backend.process_file = AsyncMock(side_effect=read_everything)
+    config = AutoFileProcessorConfig(priority=["pypdf"])
+    processor = AutoFileProcessor(config, MagicMock())
+    processor.set_sibling_providers({"pypdf": backend})
+
+    file = UploadFile(filename="readme.txt", file=io.BytesIO(b"full body"))
+    result = await processor.process_file(ProcessFileRequest(), file=file)
+
+    assert result.metadata["read"] == "full body"
+
+
+async def test_legacy_routes_docx_without_os_mime_database(empty_os_mime_database, auto_processor):
+    auto_processor.markitdown.process_file = AsyncMock(
+        return_value=ProcessFileResponse(chunks=[], metadata={"processor": "markitdown"})
+    )
+    file = UploadFile(filename="report.docx", file=io.BytesIO(_docx_bytes()))
+    result = await auto_processor.process_file(ProcessFileRequest(), file=file)
+
+    assert result.metadata["processor"] == "markitdown"

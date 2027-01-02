@@ -4,8 +4,6 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
-import mimetypes
-from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, UploadFile
@@ -13,12 +11,12 @@ from fastapi import HTTPException, UploadFile
 from ogx.log import get_logger
 from ogx.providers.inline.file_processor.markitdown.config import MarkItDownFileProcessorConfig
 from ogx.providers.inline.file_processor.markitdown.markitdown_processor import (
-    MARKITDOWN_MIME_FALLBACKS,
     MARKITDOWN_MIME_TYPES,
     MarkItDownFileProcessor,
 )
 from ogx.providers.inline.file_processor.pypdf.config import PyPDFFileProcessorConfig
 from ogx.providers.inline.file_processor.pypdf.pypdf import PyPDFFileProcessor
+from ogx.providers.utils.files.file_type import detect_mime_type
 from ogx_api.file_processors import ProcessFileRequest, ProcessFileResponse
 from ogx_api.files import RetrieveFileRequest
 
@@ -122,9 +120,14 @@ class AutoFileProcessor:
         file: UploadFile | None = None,
     ) -> ProcessFileResponse:
         filename = await self._resolve_filename(request, file)
-        mime_type, _ = mimetypes.guess_type(filename)
-        if mime_type is None:
-            mime_type = MARKITDOWN_MIME_FALLBACKS.get(Path(filename).suffix.lower())
+        content: bytes | None = None
+        if file is not None:
+            content = await file.read()
+            # The selected backend reads the upload again.
+            await file.seek(0)
+        # For file_id requests only the stored filename is consulted; downloading the
+        # content here would fetch it twice, since the backend fetches it as well.
+        mime_type = detect_mime_type(filename, content)
         mime_category = mime_type.split("/")[0] if (mime_type and "/" in mime_type) else None
 
         if self._using_priority:
