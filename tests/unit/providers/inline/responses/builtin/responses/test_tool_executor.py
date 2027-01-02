@@ -115,12 +115,10 @@ class TestUntrustedToolOutputDelimiting:
         assert "attacker-controlled snippet" in wrapped[0].text
         assert wrapped[1] is image_part
 
-    async def test_mcp_tool_output_is_not_delimited(self, tool_executor):
-        """Only the named untrusted-source tools get wrapped -- an MCP tool's
-        own return value must pass through unchanged, since MCP output isn't
-        this fix's scope (the issue and its one comment both scope the fix to
-        web_search/file_search) and wrapping it could break existing callers
-        that parse the raw content."""
+    async def test_listed_mcp_tool_output_is_delimited(self, tool_executor):
+        """#7267: MCP tool output originates from an external server, so a tool
+        resolved via mcp_tool_to_server must get the untrusted wrapper -- same
+        injection surface as web_search/file_search results."""
         function = SimpleNamespace(name="some_mcp_tool", arguments="{}")
         result = ToolInvocationResult(content="42")
         mcp_tool_to_server = {
@@ -131,7 +129,7 @@ class TestUntrustedToolOutputDelimiting:
 
         _output_message, input_message = await tool_executor._build_result_messages(
             function=function,
-            tool_call_id="call_1",
+            _id="call_1",
             item_id="item_1",
             tool_kwargs={},
             ctx=None,
@@ -139,6 +137,38 @@ class TestUntrustedToolOutputDelimiting:
             result=result,
             has_error=False,
             mcp_tool_to_server=mcp_tool_to_server,
+        )
+
+        assert isinstance(input_message.content, str)
+        assert _UNTRUSTED_TOOL_OUTPUT_HEADER in input_message.content
+        assert _UNTRUSTED_TOOL_OUTPUT_FOOTER in input_message.content
+        assert "42" in input_message.content
+        header_idx = input_message.content.index(_UNTRUSTED_TOOL_OUTPUT_HEADER)
+        footer_idx = input_message.content.index(_UNTRUSTED_TOOL_OUTPUT_FOOTER)
+        payload_idx = input_message.content.index("42")
+        assert header_idx < payload_idx < footer_idx
+
+    async def test_unlisted_non_mcp_tool_output_is_not_delimited(self, tool_executor):
+        """A tool absent from both _UNTRUSTED_CONTENT_TOOL_NAMES and
+        mcp_tool_to_server keeps passing through unchanged (negative control
+        for the mcp_tool_to_server gate)."""
+        function = SimpleNamespace(name="some_local_tool", arguments="{}")
+        result = ToolInvocationResult(content="42")
+
+        _output_message, input_message = await tool_executor._build_result_messages(
+            function=function,
+            _id="call_1",
+            item_id="item_1",
+            tool_kwargs={},
+            ctx=None,
+            error_exc=None,
+            result=result,
+            has_error=False,
+            mcp_tool_to_server={
+                "some_other_mcp_tool": OpenAIResponseInputToolMCP(
+                    server_label="test-server", server_url="https://mcp.example.com"
+                )
+            },
         )
 
         assert input_message.content == "42"

@@ -606,7 +606,9 @@ class ToolExecutor:
                 msg_content = content_list
             else:
                 raise ValueError(f"Unknown result content type: {type(result_content)}")
-            if function.name in _UNTRUSTED_CONTENT_TOOL_NAMES:
+            if function.name in _UNTRUSTED_CONTENT_TOOL_NAMES or (
+                mcp_tool_to_server and function.name in mcp_tool_to_server
+            ):
                 msg_content = _wrap_untrusted_tool_output(msg_content)
             input_message = OpenAIToolMessageParam(content=msg_content, tool_call_id=tool_call_id)
         else:
