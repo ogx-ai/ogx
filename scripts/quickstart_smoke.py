@@ -27,6 +27,7 @@ Usage:
   uv run --no-project python scripts/quickstart_smoke.py --list
   uv run --no-project python scripts/quickstart_smoke.py --backend ollama --server secure
   uv run --no-project python scripts/quickstart_smoke.py --wheels dist --backend ollama
+  uv run --no-project python scripts/quickstart_smoke.py --backend ollama --agent none
 
 Environment:
   QUICKSTART_OLLAMA_CMD  command that replaces `ollama` in the page's commands
@@ -84,6 +85,14 @@ def _combinations(manifest: dict[str, Any]) -> list[Selection]:
                 expanded.append({**selection, dimension["id"]: option["id"]})
         selections = expanded
     return selections
+
+
+def _selected(selection: Selection, filters: dict[str, list[str]]) -> bool:
+    """Whether the selection passes every filter; `none` matches a dimension the selection does not have.
+
+    `--agent none` selects every use case without a coding agent, including ones added later.
+    """
+    return all(not values or selection.get(dim, "none") in values for dim, values in filters.items())
 
 
 def _unsupported_reason(manifest: dict[str, Any], selection: Selection) -> str | None:
@@ -357,7 +366,7 @@ def _parse_args() -> argparse.Namespace:
             f"--{dimension}",
             action="append",
             default=[],
-            help=f"Only run combinations with this {dimension} (repeatable)",
+            help=f"Only run combinations with this {dimension}, or `none` for those without one (repeatable)",
         )
     return parser.parse_args()
 
@@ -369,9 +378,7 @@ def main() -> int:
     manifest = json.loads(STEPS_FILE.read_text())
     filters = {"backend": args.backend, "server": args.server, "use_case": args.use_case, "agent": args.agent}
 
-    selections = [
-        s for s in _combinations(manifest) if all(not values or s.get(dim) in values for dim, values in filters.items())
-    ]
+    selections = [s for s in _combinations(manifest) if _selected(s, filters)]
     if args.list:
         for selection in selections:
             reason = _unsupported_reason(manifest, selection)
