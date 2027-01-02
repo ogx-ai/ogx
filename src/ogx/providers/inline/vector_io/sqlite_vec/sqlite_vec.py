@@ -335,7 +335,7 @@ class SQLiteVecIndex(EmbeddingIndex):
         return operator.join(clauses), params
 
     async def query_vector(
-        self, embedding: "NDArray", k: int, score_threshold: float, filters: Filter | None = None
+        self, embedding: "NDArray", k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """
         Performs vector-based search using a virtual table for vector similarity.
@@ -371,7 +371,7 @@ class SQLiteVecIndex(EmbeddingIndex):
         for row in rows:
             _id, chunk_json, distance = row
             score = 1.0 / distance if distance != 0 else float("inf")
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
             try:
                 chunk_data = json.loads(chunk_json)
@@ -384,7 +384,7 @@ class SQLiteVecIndex(EmbeddingIndex):
         return QueryChunksResponse(chunks=chunks, scores=scores)
 
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """
         Performs keyword-based search using SQLite FTS5 for relevance-ranked full-text search.
@@ -423,7 +423,7 @@ class SQLiteVecIndex(EmbeddingIndex):
             # BM25 scores returned by sqlite-vec are NEGATED (i.e., more relevant = more negative).
             # This design is intentional to simplify sorting by ascending score.
             # Reference: https://alexgarcia.xyz/blog/2024/sqlite-vec-hybrid-search/index.html
-            if score > -score_threshold:
+            if score_threshold is not None and score > -score_threshold:
                 continue
             try:
                 chunk_data = json.loads(chunk_json)
@@ -442,7 +442,7 @@ class SQLiteVecIndex(EmbeddingIndex):
         embedding: "NDArray",
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str = RERANKER_TYPE_RRF,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -492,7 +492,9 @@ class SQLiteVecIndex(EmbeddingIndex):
         top_k_items = sorted_items[:k]
 
         # Filter by score threshold
-        filtered_items = [(doc_id, score) for doc_id, score in top_k_items if score >= score_threshold]
+        filtered_items = [
+            (doc_id, score) for doc_id, score in top_k_items if score_threshold is None or score >= score_threshold
+        ]
 
         # Create a map of chunk_id to embedded_chunk for both responses
         chunk_map = {ec.chunk_id: ec for ec in vector_response.chunks + keyword_response.chunks}

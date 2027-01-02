@@ -230,7 +230,7 @@ class ElasticsearchIndex(EmbeddingIndex):
         return QueryChunksResponse(chunks=chunks, scores=scores)
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Filter | None = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """Vector search using kNN."""
         if filters is not None:
@@ -251,7 +251,7 @@ class ElasticsearchIndex(EmbeddingIndex):
         return await self._results_to_chunks(results.body)
 
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """Keyword search using match query."""
         if filters is not None:
@@ -277,7 +277,7 @@ class ElasticsearchIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,

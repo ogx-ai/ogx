@@ -217,7 +217,7 @@ class InfinispanIndex(EmbeddingIndex):
         log.info(f"Successfully deleted {len(chunks_for_deletion)} chunks")
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Filter | None = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """
         Perform vector similarity search using Infinispan's vector search capabilities.
@@ -328,7 +328,7 @@ class InfinispanIndex(EmbeddingIndex):
             score = hit.get("score()", 1.0)
 
             # Filter by score threshold
-            if score >= score_threshold:
+            if score_threshold is None or score >= score_threshold:
                 chunks.append(chunk)
                 scores.append(score)
 
@@ -339,7 +339,7 @@ class InfinispanIndex(EmbeddingIndex):
         self,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         filters: Filter | None = None,
     ) -> QueryChunksResponse:
         """
@@ -454,7 +454,7 @@ class InfinispanIndex(EmbeddingIndex):
             score = hit.get("score()", 1.0)
 
             # Filter by score threshold
-            if score >= score_threshold:
+            if score_threshold is None or score >= score_threshold:
                 chunks.append(chunk)
                 scores.append(score)
 
@@ -466,7 +466,7 @@ class InfinispanIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -519,7 +519,9 @@ class InfinispanIndex(EmbeddingIndex):
         top_k_items = heapq.nlargest(k, combined_scores.items(), key=lambda x: x[1])
 
         # Filter by score threshold
-        filtered_items = [(doc_id, score) for doc_id, score in top_k_items if score >= score_threshold]
+        filtered_items = [
+            (doc_id, score) for doc_id, score in top_k_items if score_threshold is None or score >= score_threshold
+        ]
 
         # Create a map of chunk_id to chunk for both responses
         chunk_map = {c.chunk_id: c for c in vector_response.chunks + keyword_response.chunks}

@@ -308,7 +308,7 @@ class FaissIndex(EmbeddingIndex):
         }
 
     async def query_vector(
-        self, embedding: "NDArray", k: int, score_threshold: float, filters: Filter | None = None
+        self, embedding: "NDArray", k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """
         Performs vector-based search using Faiss similarity search.
@@ -338,7 +338,7 @@ class FaissIndex(EmbeddingIndex):
             if i < 0:
                 continue
             score = 1.0 / float(d) if d != 0 else float("inf")
-            if score < score_threshold:
+            if score_threshold is not None and score < score_threshold:
                 continue
             chunks.append(self.chunk_by_index[int(i)])
             scores.append(score)
@@ -346,7 +346,7 @@ class FaissIndex(EmbeddingIndex):
         return QueryChunksResponse(chunks=chunks, scores=scores)
 
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         raise NotImplementedError(
             "Keyword search is not supported - underlying DB FAISS does not support this search mode"
@@ -357,7 +357,7 @@ class FaissIndex(EmbeddingIndex):
         embedding: "NDArray",
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,

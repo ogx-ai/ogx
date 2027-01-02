@@ -242,7 +242,7 @@ class MilvusIndex(EmbeddingIndex):
         return operator.join(clauses)
 
     async def query_vector(
-        self, embedding: NDArray, k: int, score_threshold: float, filters: Any = None
+        self, embedding: NDArray, k: int, score_threshold: float | None, filters: Any = None
     ) -> QueryChunksResponse:
         # Translate filters to Milvus expression format
         filter_expr = self._translate_filters(filters) if filters else None
@@ -257,7 +257,7 @@ class MilvusIndex(EmbeddingIndex):
 
         # Only apply radius threshold if score_threshold is meaningful
         # For cosine similarity, distance ranges from 0 (identical) to 2 (opposite)
-        if score_threshold > 0:
+        if score_threshold is not None and score_threshold > 0:
             search_kwargs["search_params"] = {"params": {"radius": score_threshold}}
 
         if filter_expr:
@@ -269,7 +269,7 @@ class MilvusIndex(EmbeddingIndex):
         return QueryChunksResponse(chunks=chunks, scores=scores)
 
     async def query_keyword(
-        self, query_string: str, k: int, score_threshold: float, filters: Filter | None = None
+        self, query_string: str, k: int, score_threshold: float | None, filters: Filter | None = None
     ) -> QueryChunksResponse:
         """
         Perform BM25-based keyword search using Milvus's built-in full-text search.
@@ -305,8 +305,12 @@ class MilvusIndex(EmbeddingIndex):
                 scores.append(res["distance"])  # BM25 score from Milvus
 
             # Filter by score threshold
-            filtered_chunks = [chunk for chunk, score in zip(chunks, scores, strict=False) if score >= score_threshold]
-            filtered_scores = [score for score in scores if score >= score_threshold]
+            filtered_chunks = [
+                chunk
+                for chunk, score in zip(chunks, scores, strict=False)
+                if score_threshold is None or score >= score_threshold
+            ]
+            filtered_scores = [score for score in scores if score_threshold is None or score >= score_threshold]
 
             return QueryChunksResponse(chunks=filtered_chunks, scores=filtered_scores)
 
@@ -315,7 +319,9 @@ class MilvusIndex(EmbeddingIndex):
             # Fallback to simple text search
             return await self._fallback_keyword_search(query_string, k, score_threshold)
 
-    async def _fallback_keyword_search(self, query_string: str, k: int, score_threshold: float) -> QueryChunksResponse:
+    async def _fallback_keyword_search(
+        self, query_string: str, k: int, score_threshold: float | None
+    ) -> QueryChunksResponse:
         """
         Fallback to simple text search when BM25 search is not available.
         """
@@ -336,7 +342,7 @@ class MilvusIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -355,7 +361,7 @@ class MilvusIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -419,7 +425,7 @@ class MilvusIndex(EmbeddingIndex):
         embedding: NDArray,
         query_string: str,
         k: int,
-        score_threshold: float,
+        score_threshold: float | None,
         reranker_type: str,
         reranker_params: dict[str, Any] | None = None,
         filters: Filter | None = None,
@@ -450,7 +456,9 @@ class MilvusIndex(EmbeddingIndex):
         )
 
         top_k_items = heapq.nlargest(k, combined_scores.items(), key=lambda x: x[1])
-        filtered_items = [(doc_id, score) for doc_id, score in top_k_items if score >= score_threshold]
+        filtered_items = [
+            (doc_id, score) for doc_id, score in top_k_items if score_threshold is None or score >= score_threshold
+        ]
 
         chunk_map = {c.chunk_id: c for c in vector_response.chunks + keyword_response.chunks}
 
