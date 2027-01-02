@@ -147,6 +147,8 @@ def convert_single_message(msg: AnthropicMessage) -> list[dict[str, Any]]:
                             {"type": "image_url", "image_url": {"url": _image_source_to_url(b.source)}}
                         )
                 tool_content = "\n".join(text_pieces)
+            if block.is_error:
+                tool_content = f"Error: {tool_content}" if tool_content else "Error"
             tool_messages.append(
                 {
                     "role": "tool",
