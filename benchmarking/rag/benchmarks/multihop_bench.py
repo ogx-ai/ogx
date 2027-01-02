@@ -12,7 +12,7 @@ import logging  # allow-direct-logging
 
 from datasets import load_dataset
 from lib.ingest import ingest_corpus
-from lib.metrics import answer_metrics, retrieval_metrics
+from lib.metrics import answer_metrics, majority_baseline_metrics, retrieval_metrics
 from lib.query import rag_query_batch
 from lib.search import search_queries
 from lib.utils import IDMapping
@@ -113,7 +113,18 @@ class MultiHOPBenchmark(BenchmarkRunner):
 
         all_predictions = {qid: r["prediction"] for qid, r in per_query.items()}
         all_ground_truths = {qid: r["ground_truth"] for qid, r in per_query.items()}
-        metrics = answer_metrics(all_predictions, all_ground_truths)
+        answer_scores = answer_metrics(all_predictions, all_ground_truths)
+        baseline = majority_baseline_metrics(all_ground_truths)
+        f1 = answer_scores["f1"]
+        baseline_f1 = float(baseline["majority_baseline_f1"])
+        metrics = {**answer_scores, **baseline, "below_majority_baseline": f1 < baseline_f1}
+        if f1 <= baseline_f1:
+            logger.warning(
+                "MultiHOP F1 %.4f does not beat the majority-answer baseline %.4f (constant %r); see ogx-ai/ogx#6647.",
+                f1,
+                baseline_f1,
+                baseline["majority_answer"],
+            )
 
         # Build qrels from evidence docs
         qrels = {}
