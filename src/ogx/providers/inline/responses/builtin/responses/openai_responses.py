@@ -67,6 +67,8 @@ from ogx_api import (
     OpenAIResponseInputMessageContentText,
     OpenAIResponseInputTool,
     OpenAIResponseInputToolChoice,
+    OpenAIResponseMCPApprovalRequest,
+    OpenAIResponseMCPApprovalResponse,
     OpenAIResponseMessage,
     OpenAIResponseObject,
     OpenAIResponseObjectStream,
@@ -328,6 +330,8 @@ class OpenAIResponsesImpl:
         tools: list[OpenAIResponseInputTool] | None,
         previous_response_id: str | None,
         conversation: str | None,
+        *,
+        reconstruct_input: bool = False,
     ) -> tuple[
         str | list[OpenAIResponseInput],
         list[OpenAIMessageParam],
@@ -345,13 +349,40 @@ class OpenAIResponsesImpl:
         inherited_skills: list[str] | None = None
         if previous_response_id:
             previous_response: _OpenAIResponseObjectWithInputAndMessages = (
-                await self.responses_store.get_response_object(previous_response_id)
+                await self.responses_store.get_response_object(
+                    previous_response_id,
+                    reconstruct_input=reconstruct_input,
+                )
             )
             if previous_response.status in ("queued", "in_progress"):
                 raise ValueError(
                     f"Response {previous_response_id} is still {previous_response.status}. "
                     "Cannot use an incomplete background response as previous_response_id."
                 )
+            if (
+                not reconstruct_input
+                and previous_response.input_storage_mode == "incremental"
+                and previous_response.previous_response_id
+            ):
+                need_reconstruct = not previous_response.messages
+                if not need_reconstruct and not isinstance(input, str):
+                    approval_ids = {
+                        item.approval_request_id
+                        for item in input
+                        if isinstance(item, OpenAIResponseMCPApprovalResponse)
+                    }
+                    if approval_ids:
+                        known_request_ids = {
+                            item.id
+                            for item in (*previous_response.input, *previous_response.output, *input)
+                            if isinstance(item, OpenAIResponseMCPApprovalRequest)
+                        }
+                        need_reconstruct = bool(approval_ids - known_request_ids)
+                if need_reconstruct:
+                    previous_response = await self.responses_store.get_response_object(
+                        previous_response_id,
+                        reconstruct_input=True,
+                    )
             previous_usage = previous_response.usage
             inherited_skills = previous_response.skills
             all_input = await self._prepend_previous_response(input, previous_response)
@@ -1283,7 +1314,11 @@ class OpenAIResponsesImpl:
             previous_usage,
             inherited_skills,
         ) = await self._process_input_with_previous_response(
-            request.input, request.tools, request.previous_response_id, request.conversation
+            request.input,
+            request.tools,
+            request.previous_response_id,
+            request.conversation,
+            reconstruct_input=bool(request.context_management),
         )
 
         # Inherit skills from previous response if not explicitly provided
