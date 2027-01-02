@@ -4,10 +4,12 @@
 # This source code is licensed under the terms described in the LICENSE file in
 # the root directory of this source tree.
 
+import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from ogx.core.access_control.datatypes import Action
 from ogx.core.datatypes import TenancyConfig, TenancyMode
@@ -27,7 +29,7 @@ from ogx_api import (
     VectorStoreChunkingStrategyAuto,
     VectorStoreNotFoundError,
 )
-from ogx_api.vector_io.models import Chunk, ChunkMetadata, OpenAIAttachFileRequest
+from ogx_api.vector_io.models import Chunk, ChunkMetadata, OpenAIAttachFileRequest, OpenAIUpdateVectorStoreFileRequest
 
 
 def _make_store_info():
@@ -827,6 +829,152 @@ class TestMetadataStoreEnforcement:
         mixin._policy = [MagicMock()]
 
         await mixin.initialize_openai_vector_stores()
+
+
+class TestVectorStoreFileDeletionRace:
+    @staticmethod
+    def _file_info(file_id: str) -> dict:
+        return {
+            "id": file_id,
+            "usage_bytes": 1,
+            "created_at": 1,
+            "vector_store_id": "vs_1",
+            "status": "completed",
+            "chunking_strategy": {"type": "auto"},
+        }
+
+    @staticmethod
+    def _mixin() -> MockVectorStoreMixin:
+        mixin = MockVectorStoreMixin(inference_api=AsyncMock(), files_api=AsyncMock(), kvstore=AsyncMock())
+        store = _make_full_store_info("vs_1", "store")
+        store["file_ids"] = ["file_deleted", "file_healthy"]
+        store["file_counts"].update(total=2, completed=2)
+        store["usage_bytes"] = 2
+        mixin.openai_vector_stores["vs_1"] = store
+        return mixin
+
+    async def test_list_skips_missing_metadata_and_keeps_healthy_files(self):
+        mixin = self._mixin()
+        mixin._load_openai_vector_store_file = AsyncMock(
+            side_effect=lambda store_id, file_id: {} if file_id == "file_deleted" else self._file_info(file_id)
+        )
+
+        with patch("ogx.providers.utils.memory.openai_vector_store_mixin.logger") as logger:
+            response = await mixin.openai_list_files_in_vector_store("vs_1")
+
+        assert [file.id for file in response.data] == ["file_healthy"]
+        logger.warning.assert_called_once_with(
+            "Vector store file metadata is missing, skipping", vector_store_id="vs_1", file_id="file_deleted"
+        )
+
+    async def test_list_returns_empty_page_when_all_metadata_is_missing(self):
+        mixin = self._mixin()
+        mixin._load_openai_vector_store_file = AsyncMock(return_value={})
+
+        response = await mixin.openai_list_files_in_vector_store("vs_1")
+
+        assert response.data == []
+        assert response.has_more is False
+        assert response.first_id == response.last_id == ""
+
+    async def test_list_with_snapshot_taken_before_concurrent_delete(self):
+        mixin = self._mixin()
+        files = {file_id: self._file_info(file_id) for file_id in ["file_deleted", "file_healthy"]}
+        list_started = asyncio.Event()
+        resume_list = asyncio.Event()
+        listing_task = None
+
+        async def load_file(store_id, file_id):
+            if asyncio.current_task() is listing_task and file_id == "file_deleted":
+                list_started.set()
+                await resume_list.wait()
+            return files.get(file_id, {})
+
+        async def delete_file(store_id, file_id):
+            del files[file_id]
+
+        mixin._load_openai_vector_store_file = AsyncMock(side_effect=load_file)
+        mixin._load_openai_vector_store_file_contents = AsyncMock(return_value=[])
+        mixin._delete_openai_vector_store_file_from_storage = AsyncMock(side_effect=delete_file)
+        mixin._save_openai_vector_store = AsyncMock()
+
+        listing_task = asyncio.create_task(mixin.openai_list_files_in_vector_store("vs_1"))
+        try:
+            await asyncio.wait_for(list_started.wait(), timeout=5)
+            await mixin.openai_delete_vector_store_file("vs_1", "file_deleted")
+            resume_list.set()
+            response = await asyncio.wait_for(listing_task, timeout=5)
+        finally:
+            if not listing_task.done():
+                listing_task.cancel()
+                await asyncio.gather(listing_task, return_exceptions=True)
+
+        assert [file.id for file in response.data] == ["file_healthy"]
+        assert mixin.openai_vector_stores["vs_1"]["file_ids"] == ["file_healthy"]
+
+    async def test_list_while_deleted_file_still_in_store_metadata(self):
+        mixin = self._mixin()
+        files = {file_id: self._file_info(file_id) for file_id in ["file_deleted", "file_healthy"]}
+        metadata_deleted = asyncio.Event()
+
+        async def delete_file(store_id, file_id):
+            del files[file_id]
+            metadata_deleted.set()
+
+        mixin._load_openai_vector_store_file = AsyncMock(side_effect=lambda store_id, file_id: files.get(file_id, {}))
+        mixin._load_openai_vector_store_file_contents = AsyncMock(return_value=[])
+        mixin._delete_openai_vector_store_file_from_storage = AsyncMock(side_effect=delete_file)
+        mixin._save_openai_vector_store = AsyncMock()
+
+        deletion_task = None
+        try:
+            async with mixin._get_vector_store_lock("vs_1"):
+                deletion_task = asyncio.create_task(mixin.openai_delete_vector_store_file("vs_1", "file_deleted"))
+                await asyncio.wait_for(metadata_deleted.wait(), timeout=5)
+                response = await mixin.openai_list_files_in_vector_store("vs_1")
+                assert [file.id for file in response.data] == ["file_healthy"]
+
+            await asyncio.wait_for(deletion_task, timeout=5)
+        finally:
+            if deletion_task is not None and not deletion_task.done():
+                deletion_task.cancel()
+                await asyncio.gather(deletion_task, return_exceptions=True)
+
+    @pytest.mark.parametrize("operation", ["retrieve", "update", "delete", "attach"])
+    async def test_missing_metadata_reports_file_not_found(self, operation):
+        mixin = self._mixin()
+        mixin._load_openai_vector_store_file = AsyncMock(return_value={})
+        mixin._update_openai_vector_store_file = AsyncMock()
+        mixin._delete_openai_vector_store_file_from_storage = AsyncMock()
+
+        with pytest.raises(ValueError, match="File file_deleted not found in vector store vs_1"):
+            if operation == "retrieve":
+                await mixin.openai_retrieve_vector_store_file("vs_1", "file_deleted")
+            elif operation == "update":
+                await mixin.openai_update_vector_store_file(
+                    "vs_1", "file_deleted", OpenAIUpdateVectorStoreFileRequest(attributes={"key": "value"})
+                )
+            elif operation == "delete":
+                await mixin.openai_delete_vector_store_file("vs_1", "file_deleted")
+            else:
+                await mixin.openai_attach_file_to_vector_store("vs_1", OpenAIAttachFileRequest(file_id="file_deleted"))
+
+        mixin._update_openai_vector_store_file.assert_not_awaited()
+        mixin._delete_openai_vector_store_file_from_storage.assert_not_awaited()
+
+    async def test_list_propagates_storage_errors(self):
+        mixin = self._mixin()
+        mixin._load_openai_vector_store_file = AsyncMock(side_effect=RuntimeError("storage unavailable"))
+
+        with pytest.raises(RuntimeError, match="storage unavailable"):
+            await mixin.openai_list_files_in_vector_store("vs_1")
+
+    async def test_list_does_not_hide_invalid_metadata(self):
+        mixin = self._mixin()
+        mixin._load_openai_vector_store_file = AsyncMock(return_value={"id": "file_deleted"})
+
+        with pytest.raises(ValidationError):
+            await mixin.openai_list_files_in_vector_store("vs_1")
 
 
 class TestFileBatchCleanup:

@@ -558,6 +558,12 @@ class OpenAIVectorStoreMixin(ABC):
             stored_data = await self.kvstore.get(key)
             return json.loads(stored_data) if stored_data else {}
 
+    async def _load_openai_vector_store_file_or_raise(self, store_id: str, file_id: str) -> dict[str, Any]:
+        file_info = await self._load_openai_vector_store_file(store_id, file_id)
+        if not file_info:
+            raise ValueError(f"File {file_id} not found in vector store {store_id}")
+        return file_info
+
     async def _load_openai_vector_store_file_contents(self, store_id: str, file_id: str) -> list[dict[str, Any]]:
         """Load vector store file contents from persistent storage."""
         if self.metadata_store:
@@ -1323,7 +1329,7 @@ class OpenAIVectorStoreMixin(ABC):
                 "File is already attached to vector store, skipping", file_id=file_id, vector_store_id=vector_store_id
             )
             # Return existing file object
-            file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+            file_info = await self._load_openai_vector_store_file_or_raise(vector_store_id, file_id)
             return VectorStoreFileObject(**file_info)
 
         attributes = request.attributes or {}
@@ -1538,6 +1544,13 @@ class OpenAIVectorStoreMixin(ABC):
         file_objects: list[VectorStoreFileObject] = []
         for file_id in store_info["file_ids"]:
             file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+            if not file_info:
+                logger.warning(
+                    "Vector store file metadata is missing, skipping",
+                    vector_store_id=vector_store_id,
+                    file_id=file_id,
+                )
+                continue
             file_object = VectorStoreFileObject(**file_info)
             if filter and file_object.status != filter:
                 continue
@@ -1588,7 +1601,7 @@ class OpenAIVectorStoreMixin(ABC):
         if file_id not in store_info["file_ids"]:
             raise ValueError(f"File {file_id} not found in vector store {vector_store_id}")
 
-        file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+        file_info = await self._load_openai_vector_store_file_or_raise(vector_store_id, file_id)
         return VectorStoreFileObject(**file_info)
 
     async def openai_retrieve_vector_store_file_contents(
@@ -1629,7 +1642,7 @@ class OpenAIVectorStoreMixin(ABC):
         if file_id not in store_info["file_ids"]:
             raise ValueError(f"File {file_id} not found in vector store {vector_store_id}")
 
-        file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+        file_info = await self._load_openai_vector_store_file_or_raise(vector_store_id, file_id)
         file_info["attributes"] = request.attributes
         await self._update_openai_vector_store_file(vector_store_id, file_id, file_info)
         return VectorStoreFileObject(**file_info)
@@ -1644,7 +1657,7 @@ class OpenAIVectorStoreMixin(ABC):
         if file_id not in store_info["file_ids"]:
             raise ValueError(f"File {file_id} not found in vector store {vector_store_id}")
 
-        file_info = await self._load_openai_vector_store_file(vector_store_id, file_id)
+        file_info = await self._load_openai_vector_store_file_or_raise(vector_store_id, file_id)
         file = VectorStoreFileObject(**file_info)
 
         dict_chunks = await self._load_openai_vector_store_file_contents(vector_store_id, file_id)
