@@ -16,6 +16,7 @@ from ogx.providers.inline.vector_io.faiss.faiss import (
     FaissVectorIOAdapter,
 )
 from ogx_api import Chunk, ChunkMetadata, EmbeddedChunk, Files, HealthStatus, QueryChunksResponse, VectorStore
+from ogx_api.filters import ComparisonFilter, CompoundFilter
 
 # This test is a unit test for the FaissVectorIOAdapter class. This should only contain
 # tests which are specific to this class. More general (API-level) tests should be placed in
@@ -510,3 +511,63 @@ async def test_health_failure():
         assert isinstance(response, dict)
         assert response["status"] == HealthStatus.ERROR
         assert response["message"] == "Health check failed: Test error"
+
+
+def _mixed_type_chunks(embedding_dimension: int) -> list[EmbeddedChunk]:
+    """One chunk per attribute set; "odd" stores year and draft with another type, "nokey" lacks them."""
+    attributes = {
+        "old": {"year": 2019, "draft": False},
+        "new": {"year": 2024, "draft": True},
+        "odd": {"year": "unknown", "draft": "n/a"},
+        "nokey": {},
+    }
+    return [
+        EmbeddedChunk(
+            content=name,
+            chunk_id=name,
+            metadata={"document_id": name, **attrs},
+            chunk_metadata=ChunkMetadata(chunk_id=name, document_id=name),
+            embedding=[1.0] + [0.0] * (embedding_dimension - 1),
+            embedding_model="test-model",
+            embedding_dimension=embedding_dimension,
+        )
+        for name, attrs in attributes.items()
+    ]
+
+
+@pytest.mark.parametrize(
+    "filter_obj, expected",
+    [
+        (ComparisonFilter(type="gt", key="year", value=2000), {"old", "new"}),
+        (ComparisonFilter(type="gte", key="year", value=2019), {"old", "new"}),
+        (ComparisonFilter(type="lt", key="year", value=2020), {"old"}),
+        (ComparisonFilter(type="lte", key="year", value=2024), {"old", "new"}),
+        (ComparisonFilter(type="gt", key="year", value="a"), {"odd"}),
+        (ComparisonFilter(type="ne", key="year", value=2024), {"old", "odd"}),
+        (ComparisonFilter(type="in", key="draft", value=[]), set()),
+        (ComparisonFilter(type="nin", key="draft", value=[]), {"old", "new", "odd"}),
+        (
+            CompoundFilter(
+                type="and",
+                filters=[
+                    ComparisonFilter(type="gt", key="year", value=2000),
+                    ComparisonFilter(type="eq", key="draft", value=True),
+                ],
+            ),
+            {"new"},
+        ),
+    ],
+)
+async def test_range_filters_skip_chunks_storing_the_key_with_another_type(embedding_dimension, filter_obj, expected):
+    """A chunk storing the key with another type does not match a range filter, instead of raising."""
+    idx = await FaissIndex.create(dimension=embedding_dimension)
+    await idx.add_chunks(_mixed_type_chunks(embedding_dimension))
+
+    response = await idx.query_vector(
+        embedding=np.array([1.0] + [0.0] * (embedding_dimension - 1), dtype=np.float32),
+        k=10,
+        score_threshold=-1.0,
+        filters=filter_obj,
+    )
+
+    assert {c.chunk_id for c in response.chunks} == expected

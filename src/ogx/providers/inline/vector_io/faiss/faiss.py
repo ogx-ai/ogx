@@ -93,13 +93,24 @@ def _list_op(mv: Any, fv: Any, *, negate: bool) -> bool:
     return (mv not in fv) if negate else (mv in fv)
 
 
+def _orderable(mv: Any, fv: Any) -> bool:
+    """Whether a stored metadata value and a filter value can be range-compared.
+
+    A chunk storing the key with another type (e.g. year "unknown" against a numeric
+    filter) does not match, instead of raising TypeError for the whole query.
+    """
+    if isinstance(mv, int | float) and isinstance(fv, int | float):
+        return True
+    return isinstance(mv, str) and isinstance(fv, str)
+
+
 _COMPARISON_OPS: dict[str, Any] = {
     "eq": lambda mv, fv: mv == fv,
     "ne": lambda mv, fv: mv != fv,
-    "gt": lambda mv, fv: mv > fv,
-    "gte": lambda mv, fv: mv >= fv,
-    "lt": lambda mv, fv: mv < fv,
-    "lte": lambda mv, fv: mv <= fv,
+    "gt": lambda mv, fv: _orderable(mv, fv) and mv > fv,
+    "gte": lambda mv, fv: _orderable(mv, fv) and mv >= fv,
+    "lt": lambda mv, fv: _orderable(mv, fv) and mv < fv,
+    "lte": lambda mv, fv: _orderable(mv, fv) and mv <= fv,
     "in": lambda mv, fv: _list_op(mv, fv, negate=False),
     "nin": lambda mv, fv: _list_op(mv, fv, negate=True),
 }
