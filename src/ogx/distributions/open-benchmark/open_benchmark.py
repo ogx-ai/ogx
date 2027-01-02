@@ -53,7 +53,7 @@ def get_inference_providers() -> tuple[list[Provider], dict[str, list[ProviderMo
             "anthropic",
             [
                 ProviderModelEntry(
-                    provider_model_id="claude-3-5-sonnet-latest",
+                    provider_model_id="claude-sonnet-5-5",
                     model_type=ModelType.llm,
                 )
             ],
@@ -63,7 +63,7 @@ def get_inference_providers() -> tuple[list[Provider], dict[str, list[ProviderMo
             "gemini",
             [
                 ProviderModelEntry(
-                    provider_model_id="gemini/gemini-1.5-flash",
+                    provider_model_id="gemini/gemini-3.6-flash",
                     model_type=ModelType.llm,
                 )
             ],
